@@ -1,0 +1,279 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { on, once } from "node:events";
+import { mkdtemp, rm, rmdir } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { test } from "node:test";
+import { Wallet } from "ethers";
+import { createHivePolicy, HIVE_LIMITS } from "../founding/policy.mjs";
+import { createHiveHandler, createMoopCheck, openHiveLedger } from "../founding/service.mjs";
+import { MOOP_CONFIG } from "../js/config.js";
+import { cidIdentity } from "../js/cid.js";
+import { COMPANION_API_VERSION } from "../js/companion-config.js";
+import { feedBlockCid } from "../js/gateway.js";
+import { parseFeedJson } from "../js/feeds.js";
+import { createRequest, makeSignedEnvelope, parseRequestContent, REQUEST_DOMAIN, REQUEST_TYPES } from "../js/requests.js";
+
+const owner = Wallet.createRandom();
+const other = Wallet.createRandom();
+const originalCid = "QmT78zSuBmuS4z925WZfrqQ1qHaJ56DQaTfyMUF7F8ff5o";
+const alias = cidIdentity(originalCid);
+const epoch = 1_800_000_000;
+const cidFor = (label) => feedBlockCid(Buffer.from(label));
+const bytes = (mb) => String(mb * 1_000_000);
+
+test("both startup modes retain an isolated Founding Hive configuration", { timeout: 20_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pinhive-startup-"));
+  try {
+    for (const combined of [false, true]) {
+      const portFinder = createServer();
+      portFinder.listen(0, "127.0.0.1");
+      await once(portFinder, "listening");
+      const port = portFinder.address().port;
+      await new Promise((resolve) => portFinder.close(resolve));
+      const origin = `http://127.0.0.1:${port}`;
+      const args = combined ? ["--input-type=module", "-e", `
+        import { runLocalEnvironment } from "./companion/start.mjs";
+        const { companion } = await runLocalEnvironment({
+          dev: true, companionPort: 0, readPhrase: async () => "isolated startup test phrase"
+        });
+        console.log("Test companion ready " + companion.address().port);
+      `] : ["tools/dev.mjs"];
+      const child = spawn(process.execPath, args, {
+        cwd: new URL("../", import.meta.url), windowsHide: true, stdio: ["ignore", "pipe", "inherit"],
+        env: {
+          ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}),
+          PINHIVE_FOUNDING_HIVE: "1", PINHIVE_DEV_PORT: String(port),
+          PINHIVE_ETHEREUM_RPC: "http://127.0.0.1:1", PINHIVE_KUBO_RPC: "http://127.0.0.1:1",
+          PINHIVE_HIVE_LEDGER: join(directory, "test-ledger.json"), PINHIVE_HIVE_DONATION_BYTES: "1200000000"
+        }
+      });
+      const exited = once(child, "exit");
+      const stdout = createInterface({ input: child.stdout });
+      const controller = AbortSignal.timeout(7_000);
+      try {
+        let companionPort;
+        for await (const [line] of on(stdout, "line", { signal: controller })) {
+          if (combined) {
+            companionPort = /^Test companion ready (\d+)$/.exec(line)?.[1];
+            if (companionPort) break;
+          } else if (line.includes(origin)) break;
+        }
+        const summary = await fetch(`${origin}/api/hive`, { signal: controller });
+        assert.equal(summary.status, 200);
+        assert.equal((await summary.json()).donation, "1200000000");
+        assert.equal((await fetch(`${origin}/api/hive/feed`, { signal: controller })).status, 204);
+        if (combined) {
+          const health = `http://127.0.0.1:${companionPort}/health`;
+          const approved = await fetch(health, { headers: { Origin: origin }, signal: controller });
+          assert.equal(approved.status, 200);
+          assert.equal((await approved.json()).apiVersion, COMPANION_API_VERSION);
+          assert.equal((await fetch(health, { headers: { Origin: "http://localhost" }, signal: controller })).status, 403);
+        }
+      } finally {
+        stdout.close();
+        child.kill();
+        await exited;
+      }
+    }
+  } finally {
+    await rmdir(directory);
+  }
+});
+
+async function signed(cid, signer = owner, at = epoch) {
+  const request = createRequest(parseRequestContent(cid, "Founding Hive fixture"), signer.address, at);
+  return makeSignedEnvelope(request, await signer.signTypedData(REQUEST_DOMAIN, REQUEST_TYPES, request));
+}
+
+function fixture(options = {}) {
+  const sizes = new Map();
+  const time = { value: epoch };
+  let saved;
+  const policy = createHivePolicy({
+    now: () => time.value,
+    measureContent: async (cid) => sizes.get(cid),
+    checkEligibility: async () => true,
+    persist: async (state) => { saved = state; },
+    ...options
+  });
+  return { policy, sizes, time, saved: () => saved, submit: (envelope) => policy.submit(JSON.stringify(envelope)) };
+}
+
+test("balances are cumulative per wallet while aliases and independent requesters share one content demand", async () => {
+  const { policy, sizes, submit } = fixture();
+  const [second, third] = await Promise.all([cidFor("second"), cidFor("third")]);
+  sizes.set(alias, bytes(40)).set(second, bytes(35)).set(third, bytes(30));
+  const first = await signed(originalCid);
+  const result = await submit(first);
+  assert.equal(result.status, "accepted");
+  assert.equal(policy.allowance(owner.address, null).remaining, bytes(60));
+  const repeated = await submit(first);
+  assert.deepEqual(repeated, result);
+  const equivalent = await signed(alias);
+  await assert.rejects(submit(equivalent), /already has an active or pending request/);
+  await submit(await signed(second));
+  assert.equal(policy.allowance(owner.address, null).remaining, bytes(25));
+  const excessive = await signed(third);
+  await assert.rejects(submit(excessive), /remaining active request allowance/);
+  await submit(await signed(alias, other));
+  const totals = policy.overview();
+  assert.equal(totals.accepted, 3);
+  assert.equal(totals.uniqueAccepted, 2);
+  assert.equal(totals.uniqueAcceptedBytes, bytes(75));
+  assert.equal(policy.allowance(other.address, null).remaining, bytes(60));
+  assert.equal((await parseFeedJson(await policy.acceptedFeed(), epoch)).entries.length, 3);
+});
+
+test("unknown and falsely declared sizes cannot be admitted or published", async () => {
+  const { policy, sizes, submit } = fixture();
+  const request = await signed(originalCid);
+  await assert.rejects(submit({ ...request, size: 1 }), /complete signed request/);
+  const tampered = { ...request, request: { ...request.request, bytes: 1 } };
+  await assert.rejects(submit(tampered), /complete signed request/);
+  const pending = await submit(request);
+  assert.equal(pending.status, "pending-size");
+  assert.equal(pending.bytes, null);
+  assert.equal(policy.allowance(owner.address, null).remaining, bytes(100));
+  assert.equal(await policy.acceptedFeed(), null);
+  sizes.set(alias, bytes(101));
+  await assert.rejects(submit(request), /maximum size for a single request/);
+  assert.equal(policy.overview().accepted, 0);
+  sizes.set(alias, bytes(100));
+  assert.equal((await submit(request)).status, "accepted");
+  assert.equal(policy.allowance(owner.address, null).remaining, "0");
+});
+
+test("cancellation and expiry free allowance without allowing an old signature to be replayed", async () => {
+  const { policy, sizes, submit, time } = fixture();
+  sizes.set(alias, bytes(100));
+  const original = await signed(alias);
+  await submit(original);
+  await policy.manage("cancel", original.request.requestId);
+  assert.equal(policy.allowance(owner.address, original.request.requestId).request.status, "cancelled");
+  assert.equal((await submit(original)).status, "cancelled");
+  assert.equal(policy.allowance(owner.address, null).remaining, bytes(100));
+  const renewed = await signed(alias);
+  await submit(renewed);
+  time.value = renewed.request.expiresAt;
+  assert.equal(policy.allowance(owner.address, renewed.request.requestId).request.status, "expired");
+  assert.equal(policy.allowance(owner.address, null).remaining, bytes(100));
+  await assert.rejects(submit(renewed), /expired/);
+  assert.equal((await submit(await signed(alias, owner, time.value))).status, "accepted");
+});
+
+test("the enforced donation reservation is independent of admission and does not imply a pin", async () => {
+  const { policy, sizes, submit } = fixture({ limits: { ...HIVE_LIMITS, donation: 100_000_000n } });
+  sizes.set(alias, bytes(100));
+  const first = await signed(originalCid);
+  await submit(first);
+  assert.equal((await policy.manage("reserve", originalCid)).status, "reserved");
+  assert.equal((await policy.manage("reserve", alias)).status, "reserved");
+  assert.equal(policy.overview().remainingDonation, "0");
+  const anotherCid = await cidFor("founding reservation");
+  sizes.set(anotherCid, bytes(100));
+  const another = await signed(anotherCid, other);
+  assert.equal((await submit(another)).status, "accepted");
+  assert.equal((await parseFeedJson(await policy.acceptedFeed(), epoch)).entries.length, 2);
+  await assert.rejects(policy.manage("reserve", anotherCid), /storage reservation allowance/);
+  await policy.manage("cancel", first.request.requestId);
+  assert.equal(policy.overview().remainingDonation, "0");
+  await policy.manage("release", alias);
+  assert.equal(policy.overview().remainingDonation, bytes(100));
+  const fullMetadata = fixture({ limits: { ...HIVE_LIMITS, metadata: 32 } });
+  fullMetadata.sizes.set(alias, bytes(1));
+  await assert.rejects(fullMetadata.submit(first), /metadata allowance is full/);
+  assert.equal(fullMetadata.policy.overview().accepted, 0);
+});
+
+test("admission serializes overlapping work and preserves its prior state on failed commits", async () => {
+  const gate = Promise.withResolvers();
+  const start = Promise.withResolvers();
+  const { policy, sizes, submit } = fixture({
+    checkEligibility: async () => { start.resolve(); return gate.promise; },
+    persist: async () => { throw new Error("disk full"); }
+  });
+  sizes.set(alias, bytes(20));
+  const request = await signed(alias);
+  const running = submit(request);
+  await start.promise;
+  await assert.rejects(submit(request), /checking another request/);
+  gate.resolve(true);
+  await assert.rejects(running, /disk full/);
+  assert.equal(policy.overview().accepted, 0);
+  assert.equal(policy.allowance(owner.address, null).remaining, bytes(100));
+});
+
+test("persisted request replay decisions survive restart and a stale process cannot overwrite them", async (context) => {
+  const directory = await mkdtemp(join(tmpdir(), "pinhive-ledger-"));
+  const path = join(directory, "ledger.json");
+  context.after(async () => {
+    await rm(path, { force: true });
+    await rmdir(directory);
+  });
+  const first = await openHiveLedger(path, HIVE_LIMITS.metadata);
+  const stale = await openHiveLedger(path, HIVE_LIMITS.metadata);
+  const source = fixture({ persist: first.persist });
+  source.sizes.set(alias, bytes(40));
+  const signedRequest = await signed(alias);
+  await source.submit(signedRequest);
+  await assert.rejects(stale.persist({ version: 1, requests: [], reservations: [] }), /Another process changed/);
+  const restored = await openHiveLedger(path, HIVE_LIMITS.metadata);
+  const fresh = fixture({ initialState: restored.state, persist: restored.persist });
+  assert.equal((await fresh.submit(signedRequest)).status, "accepted");
+  assert.equal(fresh.policy.allowance(owner.address, null).remaining, bytes(60));
+});
+
+test("independent eligibility reads Ethereum mainnet and the configured token contract", async () => {
+  let chain = "0x1";
+  let balance = 10n ** 18n;
+  const calls = [];
+  const verify = createMoopCheck("https://rpc.example.org/mainnet", async (url, options) => {
+    assert.equal(url.href, "https://rpc.example.org/mainnet");
+    assert.equal(options.redirect, "error");
+    const body = JSON.parse(options.body);
+    calls.push(body);
+    const result = body.method === "eth_chainId" ? chain : `0x${balance.toString(16).padStart(64, "0")}`;
+    return Response.json({ jsonrpc: "2.0", id: 1, result });
+  });
+  assert.equal(await verify(owner.address), true);
+  assert.equal(calls[1].params[0].to, MOOP_CONFIG.tokenAddress);
+  assert.ok(calls[1].params[0].data.endsWith(owner.address.slice(2).toLowerCase()));
+  balance--;
+  assert.equal(await verify(owner.address), false);
+  chain = "0x89";
+  await assert.rejects(verify(owner.address), /not on Ethereum mainnet/);
+  assert.throws(() => createMoopCheck("http://rpc.example.org/"), /Use an HTTPS/);
+  const denied = fixture({ checkEligibility: async () => false });
+  await assert.rejects(denied.submit(await signed(originalCid)), /needs at least 1 MOOP/);
+});
+
+test("the development API requires exact origin, bounds the body, and protects operator changes", async (context) => {
+  const { policy, sizes } = fixture();
+  sizes.set(alias, bytes(40));
+  let handler;
+  const server = createServer((request, response) => void handler(request, response));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  context.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const operatorToken = "a".repeat(64);
+  handler = createHiveHandler({ origin, operatorToken, policy });
+  const envelope = await signed(originalCid);
+  const post = (path, value, site = origin, token) => fetch(`${origin}/api/hive${path}`, {
+    method: "POST", headers: { "content-type": "application/json", Origin: site,
+      ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(value)
+  });
+  assert.equal((await post("/requests", envelope, "https://other.example")).status, 403);
+  assert.equal((await post("/requests", "a".repeat(8_193))).status, 413);
+  const accepted = await post("/requests", envelope);
+  assert.equal((await accepted.json()).status, "accepted");
+  const id = envelope.request.requestId;
+  assert.equal((await post("/manage", { action: "cancel", value: id })).status, 403);
+  assert.equal((await post("/manage", { action: "cancel", value: id }, origin, operatorToken)).status, 200);
+  const find = await fetch(`${origin}/api/hive/requests?${new URLSearchParams({ wallet: owner.address, id })}`);
+  assert.equal((await find.json()).request.status, "cancelled");
+});

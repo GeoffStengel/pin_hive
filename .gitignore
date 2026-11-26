@@ -1,0 +1,10 @@
+node_modules/
+playwright-report/
+test-results/
+.pinhive/
+
+docs/DIRECTORY_TREE.md
+docs/DOCUMENT_TREE.md
+pinhive_env.sh
+pinhive_env.sh.gpg
+temp_env.sh

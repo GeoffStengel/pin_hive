@@ -1,0 +1,139 @@
+# Community Feed Protocol
+
+A snapshot packages existing [Pin Request Protocol v1](PIN_REQUEST_PROTOCOL.md) envelopes. Files are UTF-8 JSON with 1–100 request records and a maximum size of 256 KiB. Publishers share immutable CIDs directly. Each reader chooses which snapshots and publisher wallets to follow. The protocol requires neither a shared registry nor an Ethereum transaction.
+
+| Field | Value |
+| --- | --- |
+| `formatVersion` | `1` for an unsigned snapshot or `2` for a publisher-signed snapshot |
+| `createdAt` | Positive integer Unix seconds in the JavaScript date range. This is the publisher's asserted snapshot creation time. Local publication has separate Kubo evidence. |
+| `feedId` | `sha256:` followed by 64 lowercase hex digits |
+| `publisher` | In v1, an optional object with one field, `name`. In v2, an object with a required checksummed Ethereum `address` and optional `name`. Display names are self-declared, trimmed, single-line text of up to 80 UTF-16 code units. |
+| `previousFeedId` | Optional `sha256:` identifier of a previous snapshot |
+| `sequence` | v2 only. Required positive safe integer chosen by the publisher. |
+| `previousSnapshotCid` | v2 only. Optional canonical base32 CIDv1 with the raw codec and SHA-256. Requires `sequence` of at least 2. |
+| `publisherSignature` | v2 only. Required 65-byte hexadecimal Ethereum EIP-712 signature. |
+| `requests` | Ordered list of records with `requestId` and `envelope`. The request ID must equal the ID in `envelope.request`. |
+
+## Feed identity
+
+Remove the top-level `feedId` before hashing. For v2, also remove `publisherSignature`. Serialize the remaining parsed JSON recursively with object keys sorted in ascending UTF-16 code-unit order and array order preserved. Use ECMAScript `JSON.stringify` formatting for property names, strings, finite numbers, booleans, and `null`. Use commas and colons as separators with no extra whitespace. Hash the UTF-8 bytes with SHA-256 and prefix the lowercase hex digest with `sha256:`. The app rejects nesting deeper than 16 levels and nonfinite numbers. Producers should emit each object key once.
+
+Changing array order, metadata, or an envelope changes the feed ID. Formatting differences and object key order have no effect on the feed ID. The IPFS CID separately hashes the exact exported bytes, including the publisher signature and formatting. An unsigned manifest supplies no publisher authentication. The version, sequence and previous references describe a snapshot, and the current importer validates the individual reference fields without fetching or verifying a chain of predecessors.
+
+For v2, sign the EIP-712 domain `{ name: "PinHive Feed Snapshot", version: "1", chainId: 1 }` and the primary type `FeedSnapshot` with one field, `bytes32 digest`. The value is `0x` followed by the feed ID's hex digest. Recover the signer and compare it with `publisher.address`. A malformed or mismatched publisher signature rejects the manifest. The publisher signature authenticates who signed that snapshot. A reader establishes trust separately by choosing an expected wallet address out of band. A publisher can include requests signed by other wallets. [EIP-712](https://eips.ethereum.org/EIPS/eip-712)
+
+## Verification and import
+
+The importer validates the manifest and any publisher signature before processing entries. Each signed request uses the original EIP-712 domain and payload unchanged. The report keeps valid requests available alongside errors for invalid, expired, duplicate, or conflicting entries. Expired requests remain browsable and ineligible for import into My Pin Requests. Duplicate messages are identified by the EIP-712 message digest across snapshots. Different verified messages with the same signed ID are flagged as a conflict and cannot be added from Explore. The local catalog independently rejects a reused ID and preserves the saved request. Explore groups equivalent CIDv0 and CIDv1 roots for display while retaining each distinct request and signer.
+
+PinHive checks the selected account, Ethereum mainnet, and the 1 MOOP minimum at request review and rechecks eligibility before requesting a signature. The request binds the chain and MOOP contract, and the signing browser can retain its own timestamped balance observation in local request history. The existing envelope carries no independently verifiable token-balance attestation. Import verifies the signed chain and token fields, signature and expiry. Current or historical on-chain balance requires its own check. Publisher signing checks the wallet and chain and can aggregate signed requests without a MOOP balance. Reading feeds and volunteering require no wallet.
+
+Feed import, browsing, and personal pin tracking work on an already loaded page or from a locally served copy without internet access. Each profile and origin has its own catalog. `pinhive-feeds-v1` keeps the existing collection format and limits of 12 feeds and 1.5 MiB. Source metadata adds optional subscription time, expected publisher and last successful gateway-check time. Existing raw CID feeds can be refreshed, and legacy records with no recorded check show **Unavailable**. Existing request, contribution, and preference keys remain compatible. Web Locks serialize local changes where supported. Browser quota errors preserve previously saved records.
+
+## Network discovery and trust
+
+The user-initiated lookup uses HTTPS at `ipfs.io`, omits credentials and referrers, refuses redirects, times out after 12 seconds, and caps streamed response bytes at 256 KiB. Only one feed lookup runs at a time per tab. Paste a raw CIDv1 with SHA-256, a native `ipfs://` link, or a path or subdomain gateway link to that root. PinHive extracts the CID and fixes the request destination to `ipfs.io`. Pasted hosts, queries, and fragments are discarded. PinHive recomputes the CID before parsing the feed. **Import Pin Request Feed** can also verify the exact file against an expected CID offline. The CID can differ from the one produced by importing the same bytes as a UnixFS file. [IPFS Trustless Gateway Specification](https://specs.ipfs.tech/http-gateways/trustless-gateway/)
+
+**Check for New Pin Requests** checks the same immutable CID and preserves the saved bytes and previous successful check on failure. When a publisher releases a new version, subscribe to its new CID. Copy the native link to share the immutable address. Exchange any trusted publisher wallet separately over a channel you already trust. Publisher names, titles, and other imported metadata render as text. Feed discovery and refresh cannot pin request content or run it.
+
+Ordinary IPNS discovery is still a one-time gateway lookup marked **Network source unverified**. To follow future revisions, open **Explore → Manage Sources → Follow a Pin Request Publisher**. Get its IPNS name, publisher wallet, and raw checkpoint CID together from a channel you already trust. PinHive retrieves the checkpoint by CID, verifies its exact bytes and v2 publisher signature, then saves the subscription in this browser. Each publisher uses its own entry within the existing local feed limit. Reading and refreshing a subscription require no wallet.
+
+On **Check for New Pin Requests**, PinHive asks the fixed gateway for the IPNS name and validates the returned snapshot against the saved publisher wallet and last snapshot. It rejects lower sequences, a different CID at the same sequence, invalid or conflicting request records, and newer snapshots that cannot link back to the saved CID. Missing predecessors are retrieved by their raw CIDs. Each step must link to the previous CID and increment the publisher sequence by one. Up to four revisions are checked per refresh, with a six-second bound per lookup. If the chain is longer, ask the publisher for a closer trusted checkpoint. A failed refresh keeps the last valid snapshot. The browser verifies signed feed continuity and does not verify the gateway's raw IPNS record, expiry, TTL, or freshness. A gateway can withhold a newer valid snapshot. Use an independently shared raw CID for recovery. [IPNS record specification](https://specs.ipfs.tech/ipns/ipns-record/)
+
+A signed request, a snapshot containing it, a Kubo-local publication, a retrieval, and an independently retained remote copy are separate observations. Gateway retrieval alone gives evidence about the returned bytes. Volunteer reports and provider discovery do not establish remote retention.
+
+## Publication and sharing
+
+From **My Hive → My Pin Requests**, select **Publish in a Pin Request Feed**, review the snapshot, and choose **Publish Pin Requests to IPFS**. The compatible paired companion validates the exact UTF-8 JSON and rejects invalid, conflicting, or duplicate request records. Valid historical signatures remain eligible for publication and still display their expiry. For v2, the whole manifest also needs a valid publisher signature.
+
+In **My Hive → My Publications → Publish Pin Requests**, choose your signed requests or the Founding Hive's accepted requests, then continue through publisher identification and review. The selected count reflects the source. Size totals include distinct CID roots with a known measurement. Unmeasured roots remain unknown. Founding Hive acceptance and local IPFS publication are separate observations.
+
+### Publication versions
+
+**Sign as Pin Request Publisher** requests a separate wallet signature with no token transfer. Under the hood, **Publication Version**, **Previous Publication CID**, and **Previous Pin Request Feed ID** still use the v2 fields `sequence`, `previousSnapshotCid`, and `previousFeedId`. Version 1 starts a history with both previous identifiers blank. The automatic suggestion follows the single verified local head for the active wallet. When continuing a history it fills both identifiers from that exact predecessor. Prepared, saved-only, and failed attempts do not advance it.
+
+More than one verified head, unreadable saved history, or a potentially conflicting imported publication requires an explicit choice in **Advanced Publishing Details**. If you previously published manually or from another profile or device, verify the exact predecessor and enter its next version and raw CID there. Enter the preceding feed ID when known. To start a separate history, explicitly set version 1 with blank previous identifiers. Reusing a wallet for independent histories does not merge them.
+
+Before preparing and confirming an automatic publication, PinHive rechecks the suggested predecessor. Browser Web Locks serialize guarded approval for that wallet across tabs where supported. Separate devices, old clients, and manual publication have independent state. Preserve earlier exact exports and coordinate a single publishing writer for each stable name.
+
+Review the public-sharing warning and the raw CID before approving. The browser independently calculates the CID and the companion binds the exact bytes to a one-use approval, the bearer session, and the observed local Kubo node. A verified result means Kubo returned the matching CID, the node holds a recursive pin, and the node's offline block readback hashes to that CID. Already-retained snapshots are verified without a second write. A timeout leaves publication uncertain. Retry the exact snapshot to check local retention. [Companion security and pairing](LOCAL_COMPANION.md#community-snapshots) · [Kubo block RPC](https://docs.ipfs.tech/reference/kubo/rpc/#api-v0-block-put)
+
+Cancel, Escape, and backdrop dismissal close an unapproved review and keep the preview in the workspace. After approval the browser shows progress while Kubo works. Leaving the workspace does not stop that work. Save or export an unsigned or publisher-signed snapshot before closing the tab if you need to keep the preview.
+
+The result provides **Copy CID**, **Copy share link**, **View Pin Request Feed**, and **Return to My Pin Requests**. Publication evidence is saved with the local snapshot as the observed CID, peer, and time. Saved previews and retained feeds appear under **My Publications**. Reader subscriptions are managed under **Explore → Manage Sources**. If the same record is both retained and subscribed, removing either association preserves the other. Gateway availability can change, and independent retention requires evidence from another node.
+
+### Manual fallback
+
+Under **JSON and manual publication** use **Export Pin Request Feed** or **Copy exact JSON**. For a byte-for-byte file, prefer the download. Some editors or clipboard tools may change encoding, whitespace, or trailing newlines. Compare the resulting raw CID before sharing. If the companion is unavailable and you choose to publish manually, the following Git Bash commands write only the selected feed snapshot. Set `FEED` to the downloaded filename and `IPFS` to your local Kubo binary if needed.
+
+```bash
+IPFS="$(cygpath -u "$LOCALAPPDATA")/Programs/IPFS Desktop/resources/app.asar.unpacked/node_modules/kubo/kubo/ipfs.exe"
+ipfs_local() { MSYS2_ARG_CONV_EXCL='--api=' "$IPFS" --api=/ip4/127.0.0.1/tcp/5001 "$@"; }
+FEED="/c/Users/your-user/Downloads/community-feed-<feed-id>.json"
+CID="$(ipfs_local block put --cid-codec=raw --mhtype=sha2-256 --pin -- "$FEED")"
+printf '%s\n' "$CID"
+ipfs_local --offline pin ls --type=recursive "$CID"
+```
+
+If you choose to announce that public snapshot immediately on Kubo 0.36.0, run `ipfs_local routing provide "$CID"`. Gateway retrieval still depends on network reachability. [Kubo block commands](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-block-put) · [Kubo provider announcements](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-routing-provide)
+
+### Stable publisher names
+
+Choose **Sign as Pin Request Publisher** and start at version 1 for a new v2 history. For each revision, use the same wallet and check that the suggested next version and predecessor match that history. Use **Advanced Publishing Details** for a manually maintained chain. Keep older exact publications available so readers can verify links from their checkpoints. Independent publishers can use their own wallets, IPNS keys, and schedules. The optional local admission ledger is separate from publisher identity. [Founding Hive operation](FOUNDING_HIVE.md)
+
+For an approved public snapshot, use Kubo to generate a dedicated publisher key once and publish the already-retained raw CID. Kubo signs the name record with its IPNS key. Run these in Git Bash after setting `IPFS` as in the manual fallback. The `MSYS2_ARG_CONV_EXCL` assignment prevents Git Bash from treating the `/ipfs/…` argument as a Windows path.
+
+```bash
+ipfs_local key gen pinhive-feed
+CID='REPLACE_WITH_THE_VERIFIED_RAW_SNAPSHOT_CID'
+MSYS2_ARG_CONV_EXCL='*' "$IPFS" --api=/ip4/127.0.0.1/tcp/5001 \
+  name publish --key=pinhive-feed "/ipfs/$CID"
+```
+
+Share the resulting IPNS name, publisher wallet, and a recent raw checkpoint CID through a trusted channel. Keep the dedicated key private. Decide how to republish the IPNS record before it expires using your Kubo deployment. No PinHive browser action moves the name or accesses the IPNS private key. [Kubo name publish reference](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-name-publish)
+
+#### Moving a publisher to a new computer
+
+1. Stop the old publisher before activating its replacement. Back up the optional admission ledger, exact historical snapshots, and the last accepted feed sequence and raw CID. Separately record the current signed IPNS record sequence and retain the publishing repository state. The feed and IPNS record sequences are independent.
+2. Transfer the dedicated IPNS key through encrypted storage with restricted permissions using Kubo `key export` and `key import`. Use the operator's normal wallet recovery to retain the same Ethereum publisher address. Verify that the destination's dedicated IPNS key has the same identifier before publishing. Never put either secret in PinHive or the ledger.
+3. Preserve or explicitly advance the IPNS record sequence. Use `name publish --sequence` only when the destination's Kubo lists that option. If the version cannot set it, preserve the publishing repository's IPNS state or validate that the destination can obtain the current signed name record and advance it correctly before switching. Test this on a dedicated name before moving a production identity.
+4. Make the exact snapshots needed by readers available from the new node. Publish the next signed feed sequence with the old raw CID as its previous link. Check an existing subscriber from another browser after the switch. A lost IPNS key requires a new name. A changed Ethereum signing wallet needs a new trusted checkpoint and a new subscription. [Kubo key export](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-key-export) · [Kubo key import](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-key-import)
+
+## Live community discovery tests
+
+The automated suites use controlled signed fixtures and mocked wallets, gateways, and Kubo. Earlier read-only checks with Kubo 0.36.0 verified the existing 20-byte fixture's recursive pin and offline block hash. The live publication procedures require operator approval and an API v5 companion for in-app publication.
+
+### Two-revision publisher subscription
+
+1. Start the optional local Founding Hive and run its submission and receipt checks with a benign fixture already present on the publisher node. Keep the requester unpaired. Review the accepted requests while leaving the original content untouched. [Local pilot procedure](FOUNDING_HIVE.md#local-pilot-and-next-infrastructure)
+2. With a dedicated test IPNS key, sign a first snapshot with sequence `1`, explicitly approve publication of the feed, and record its verified raw CID. Publish the test name to that CID using Kubo. Public routing and gateways can take time to resolve the new address.
+3. In a fresh wallet-free browser profile, follow the test name using the publisher's wallet and the first CID. Check that the requests appear as signed and that independent copies are unverified.
+4. Sign a second snapshot with sequence `2` and the first CID in **Previous Publication CID**. Explicitly publish the new feed and move the test name to it. In the reader, choose **Check for New Pin Requests** and verify sequence `2`, the updated request list, and persistence after a page reload. Simulate an unavailable gateway after the refresh and confirm that the reader retains sequence `2` and reports the error.
+5. If testing voluntary preservation, use a wallet-free reader and an existing test pin to confirm the **Already pinned** path. Cancel any new content pin review unless a separate content write has been approved. Check that receiving or refreshing the feed never initiates a content pin.
+
+### Single-node live test
+
+1. **Connect.** Open IPFS Desktop and stop any older companion from its own terminal. Start PinHive with `winpty node.exe companion/start.mjs --dev` and open `http://127.0.0.1:8000`. Confirm the header detects the service before starting a pin. Pair through the header, refresh the same tab, and confirm it reconnects. Record the Peer ID and choose a benign already-pinned CID, such as the existing 20-byte fixture.
+2. **Prepare and publish.** In **Pin → Request Pin to Hive**, sign and save the request with an eligible mainnet wallet. In **My Hive → My Pin Requests**, choose **Publish in a Pin Request Feed** and preview it. Publisher signing is optional. Select **Publish Pin Requests to IPFS** and dismiss the first review to confirm the snapshot remains available. When you approve public sharing, reopen the review and select **Confirm publication**. Record the verified CID and copy the share link. Optionally check the feed's recursive pin through Kubo with `pin ls --type=recursive`.
+3. **Discover.** Open a fresh browser profile without a wallet and load the same PinHive URL. Under **Explore → Manage Sources → Discover from IPFS or IPNS**, fetch the share link. If the gateway cannot retrieve it, use `ipfs_local --offline block get "$CID" > fetched-feed.json` with the helper above. Under **Import Pin Request Feed**, upload that file and enter the expected CID. For a signed snapshot, optionally enter the publisher wallet you verified in the first profile.
+4. **Verify.** Check the expected requester, request ID, and one active discovered request. To check with a separate verifier, copy the request JSON to `verified-request.json` in the PinHive folder and run the following from Git Bash with Node.js and the project dependencies available.
+
+   ```bash
+   node --input-type=module -e '
+     import { readFileSync } from "node:fs";
+     import { verifyTypedData } from "ethers";
+     import { REQUEST_DOMAIN, REQUEST_TYPES } from "./js/requests.js";
+     const { request, signature } = JSON.parse(readFileSync("verified-request.json", "utf8"));
+     console.log(verifyTypedData(REQUEST_DOMAIN, REQUEST_TYPES, request, signature));
+   '
+   ```
+
+   Compare the recovered wallet with the first profile's requester. Explore reports expiry separately.
+5. **Check without a content write.** Pair the isolated tab and note its contribution count. Pairing it replaces the first profile's companion session. Select **Review and Pin** for the existing content. Expect **Already pinned**, the same Node ID, and no new contribution. If a confirmation appears, cancel and check the CID and node. Both profiles share one Kubo node and have separate browser histories.
+
+### Separate two-node test
+
+1. Use two independently configured Kubo repositories with distinct Peer IDs and local RPCs. Prefer separate machines. On node A, prepare a new benign content fixture and record its exact checksum. Publish a signed preservation request in an immutable feed snapshot from node A.
+2. On node B, use offline checks to establish that the fixture is absent and has no recursive pin. In a wallet-free browser on B, discover the snapshot by CID, verify its publisher and request separately, then select **Review and Pin**. Approve exactly one content pin once the correct CID and node are shown.
+3. Confirm B's recursive `pin ls` and read the entire fixture back on B with Kubo offline. Compare the checksum and record both Peer IDs, the time, each node's pin evidence and the contribution count in B's browser. Confirm an Explore retry shows **Already pinned** without a second contribution.
+4. Repeat the offline check after restarting B, and record whether B can serve the fixture while A is unavailable. This establishes retention and independent operation for the test interval. Ongoing replica verification requires its own infrastructure. [Controlled independent Kubo test](LOCAL_COMPANION.md#independent-network-retrieval-test)
