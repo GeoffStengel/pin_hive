@@ -54,5 +54,7 @@ export const server = createServer({
 server.maxConnections = 32;
 server.listen(port, COMPANION_HOST);
 await once(server, "listening");
-console.log(`PinHive development server at ${origin}/`);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  console.log(`PinHive development server at ${origin}/`);
+}
 /* END: Loopback-only static development server */

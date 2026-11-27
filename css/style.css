@@ -1,7 +1,7 @@
 
 /* =========================================================
    PINHIVE — APPLICATION STYLES
-   Version: 0.9.8
+   Version: 0.9.10
    ========================================================= */
 
 /* START: Design system */
@@ -16,6 +16,8 @@
   --text: #edf6f2;
   --muted: #9eb3af;
   --accent: #a7e46d;
+  --allocation-measured: var(--accent);
+  --allocation-remaining: #437679;
   --accent-hover: #c2f58d;
   --accent-text: #122012;
   --danger: #ffb0a6;
@@ -261,17 +263,68 @@ body {
 #back-to-pin { margin-bottom: 8px; }
 .pin-choice { flex: 1 1 128px; min-width: 0; }
 .pin-choice .button { width: 100%; gap: 4px; padding-inline: 6px; font-size: 0.85rem; line-height: 1.25; }
+
+/* START: Pin Entry Actions Layout */
+
+#pin-entry-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+}
+
+/* END: Pin Entry Actions Layout */
+
+/* START: Compact CID Health Button */
+#open-cid-health {
+    width: fit-content;
+    min-height: 44px;
+    flex: 0 0 auto;
+    align-self: center;
+    margin-inline: auto;
+    padding: 6px 12px;
+    font-size: 0.85rem;
+    font-weight: 500;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--accent);
+    transition: background-color 0.2s ease,
+                border-color 0.2s ease;
+    grid-column: 1 / -1;
+    justify-self: center;            
+}
+
+#open-cid-health:hover {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: var(--accent);
+}
+
+#open-cid-health:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+/* END: Compact CID Health Button */
+
 .pin-choice-icon { flex: none; width: 16px; height: 16px; }
 .pin-choice p { margin: 4px 0 2px; font-size: 0.77rem; }
 .pin-operation { margin-top: 10px; }
 #local-pin-heading { margin: 0; font-size: 1.05rem; }
 .pin-progress { display: flex; gap: 8px; align-items: center; }
 .workspace .pin-progress h2 { margin: 0; }
-#request-panel > p { margin: 0 0 8px; font-size: 0.83rem; }
+.request-eligibility {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+.request-eligibility p[data-eligible="true"] { color: var(--accent); }
 .storage-preferences { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .storage-preferences > .form-field { flex: 1 1 140px; margin: 0; }
 .storage-preferences #preferences-message { flex: 1 0 100%; }
-.capacity-panel { margin-top: 8px; }
 .pin-history-context {
   display: flex;
   flex-wrap: wrap;
@@ -350,11 +403,13 @@ body {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-raised);
+  display: none !important;
 }
 .storage-allocation-bar span { flex-basis: 0; min-width: 0; }
-.allocation-measured { background: var(--accent); }
-.allocation-remaining { background: #437679; }
-.allocation-reserved { background: repeating-linear-gradient(135deg, #536768, #536768 3px, #304547 3px, #304547 6px); }
+.allocation-measured { background: var(--allocation-measured); }
+.allocation-remaining { background: var(--allocation-remaining); }
+.storage-allocation-bar[data-unknown="true"] { background: var(--border); }
+.storage-allocation-bar[data-unknown="true"] > span { visibility: hidden; }
 #storage-overage { margin-top: 6px; }
 .cid-grid:empty { display: none; }
 .form-message:empty { display: none; }
@@ -373,7 +428,7 @@ body {
 #wallet-dropdown {
   position: fixed;
   inset: var(--wallet-top, 48px) max(8px, var(--wallet-right, 8px)) auto auto;
-  width: min(350px, calc(100% - max(8px, var(--wallet-right, 8px)) - 8px));
+  width: min(380px, calc(100% - max(8px, var(--wallet-right, 8px)) - 8px));
   max-height: calc(100dvh - var(--wallet-top, 48px) - 8px);
   margin: 0;
   padding: 10px;
@@ -384,11 +439,13 @@ body {
   overflow: auto;
   overflow-wrap: anywhere;
 }
+@media (max-width: 440px) {
+  #wallet-dropdown { right: 8px; width: calc(100% - 16px); }
+}
 .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .dialog-header h2 { margin: 0; font-size: 1.16rem; }
 #app-settings .request-import { margin-block: 6px; }
 .wallet-connection { margin: 0 0 5px; color: var(--muted); font-size: 0.84rem; }
-.wallet-connection strong { transition-property: none; }
 .wallet-connection [data-tone="success"] { color: var(--accent); }
 .wallet-connection [data-tone="error"] { color: var(--danger); }
 #settings-wallet-button { margin-block: 6px; }
@@ -689,25 +746,29 @@ textarea:focus {
 .community-request-card .request-statuses:empty { display: none; }
 .storage-plan-summary { justify-content: flex-start; margin-bottom: 10px; }
 .storage-plan-ring {
-  width: 64px;
-  height: 64px;
+  --ring-size: clamp(96px, 25vw, 116px);
+  width: var(--ring-size);
+  height: var(--ring-size);
   flex: none;
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: conic-gradient(var(--accent) var(--plan-used, 0%), var(--border) 0);
+  background: conic-gradient(var(--allocation-measured) var(--plan-used, 0%), var(--allocation-remaining) 0);
 }
-.storage-plan-ring span {
+.storage-plan-ring[data-unknown="true"], .storage-plan-ring[data-empty-plan="true"] { background: var(--border); }
+.storage-plan-ring > span {
   display: grid;
-  width: 50px;
-  height: 50px;
+  width: calc(var(--ring-size) - 18px);
+  height: calc(var(--ring-size) - 18px);
   place-items: center;
   border-radius: 50%;
   background: var(--surface-raised);
+  padding: 4px;
+  text-align: center;
+  line-height: 1.15;
+  font-size: clamp(.9rem, 3.9vw, 1.15rem);
   font-weight: 750;
 }
-.storage-preferences input[type="range"] { min-height: 44px; accent-color: var(--accent); }
-#storage-reserve-percent { color: var(--accent); font-weight: 700; }
 @media (max-width: 359px) {
   #community-feeds > h1 { font-size: 1.12rem; }
   .hive-art { min-height: 54px; }
@@ -771,6 +832,8 @@ textarea:focus {
   border-radius: 12px;
   background: var(--surface);
 }
+
+#request-recovery { margin-top: 8px; }
 
 .request-import form {
   margin-top: 14px;
@@ -897,32 +960,38 @@ textarea:focus {
 }
 /* END: Request dashboard */
 
-/* START: Volunteer storage */
-.settings-panel {
-  padding: 4px 10px;
+/* START: Storage dashboard */
+.capacity-panel {
+  padding: 10px;
+  margin: 8px 0 16px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 12px;
+  background: var(--surface-raised);
 }
-
-.capacity-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border);
+.capacity-panel .storage-allocation-bar { min-height: 14px; margin-block: 10px; background: var(--surface); }
+#remaining-storage-value { color: var(--accent); }
+.storage-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
 }
-
-.capacity-row span {
+.storage-metrics > div { padding: 6px 8px; border-radius: 7px; background: var(--surface); }
+.storage-metrics dt {
   color: var(--muted);
-  font-size: 0.86rem;
+  font-size: .75rem;
 }
+.storage-metrics dd { margin: 0; font-weight: 750; font-variant-numeric: tabular-nums; }
+.storage-key::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 5px; border-radius: 2px; }
+.storage-key-measured::before { background: var(--allocation-measured); }
+#storage-remaining-label::before { background: var(--allocation-remaining); }
 
 .small-disclaimer {
-  margin: 18px 0 0;
+  margin: 8px 0 0;
   color: var(--muted);
   font-size: 0.76rem;
 }
-/* END: Volunteer storage */
+/* END: Storage dashboard */
 
 /* START: Reduced motion */
 @media (prefers-reduced-motion: reduce) {
@@ -952,24 +1021,16 @@ textarea:focus {
 
 .moop-eligibility-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 4px 8px;
   margin-bottom: 7px;
 }
 
-.moop-label {
-  color: var(--accent);
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .moop-eligibility h3 {
-  margin: 4px 0 0;
-  font-size: 1rem;
+  margin: 0;
+  font-size: .95rem;
 }
 
 .moop-status-badge {
@@ -996,9 +1057,10 @@ textarea:focus {
 
 .moop-eligibility-details {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 0.7fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
   gap: 6px;
 }
+.moop-eligibility-details > div:first-child { grid-column: 1 / -1; }
 
 .moop-eligibility-details > div {
   display: flex;
@@ -1044,13 +1106,6 @@ textarea:focus {
     padding: 7px;
   }
 
-  .moop-eligibility-details {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .moop-eligibility-details > div:first-child {
-    grid-column: 1 / -1;
-  }
 }
 /* END: MOOP eligibility panel */
 
@@ -1204,7 +1259,9 @@ textarea:focus {
   accent-color: var(--accent);
 }
 
-.hive-request { margin-top: 0.5rem; }
+.hive-request { display: grid; gap: 4px; margin-top: 0.4rem; }
+.hive-request .form-message { margin: 0; }
+.hive-receipt { font-weight: 650; }
 
 .feed-preview .cid-card {
   padding: 12px;
@@ -1337,3 +1394,35 @@ textarea:focus {
 @keyframes toast-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .loading-indicator { animation: none; } }
 /* END: CID health and compact notifications */
+
+
+/* START: Expandable Section Visual Hierarchy */
+
+/* Expandable section colors */
+:root {
+    --section-expanded: #203638;
+    --section-nested-expanded: #122124;
+}
+
+/* Collapsed sections */
+details.request-import:not([open]) {
+    background-color: var(--surface);
+}
+
+/* Expanded sections */
+details.request-import[open],
+details.request-card-details[open],
+details.pin-node-details[open],
+details.pin-record-details[open],
+details.pin-secondary-section[open],
+details.hive-measurement-details[open],
+details.health-reports[open] {
+    background-color: var(--section-expanded);
+}
+
+/* Expanded nested sections */
+details[open] details.request-import[open] {
+    background-color: var(--section-nested-expanded);
+}
+
+/* END: Expandable Section Visual Hierarchy */

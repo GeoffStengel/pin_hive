@@ -1,13 +1,14 @@
-import { parseCid } from "./cid.js";
+import { parseCid, parseCidInput } from "./cid.js";
 import { createPinTrackingStore, PIN_TRACKING_KEY, pinCommands } from "./community-store.js";
 import { action, appendContentView, copyText, element, showMessage } from "./dashboard.js";
 import { notify } from "./notifications.js";
 import { pinRecord } from "./pin-history.js";
 
 /* START: Manual pinning and personal status controls */
-export function initializeVolunteerPinning(openPin, localPinning, inspectHealth, selectSharedCid, resolveCidInput) {
+export function initializeVolunteerPinning(openPin, localPinning, inspectHealth, selectSharedCid, openManualTools) {
   const commandForm = document.getElementById("pin-command-form");
-  const input = document.getElementById("cid-input");
+  const input = document.getElementById("manual-pin-cid");
+  const rootButton = document.getElementById("use-manual-root");
   const output = document.getElementById("pin-command-output");
   const contentView = document.getElementById("pin-content-view");
   const list = document.getElementById("pin-command-list");
@@ -19,6 +20,7 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
   const personalPins = document.getElementById("personal-pins-list");
   const store = createPinTrackingStore();
   let selectedCid = null;
+  let pendingRoot = null;
   let saving = false;
 
   function refreshTracking() {
@@ -39,14 +41,12 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
     }
   }
 
-  function showCommands(value, title) {
+  function showCommands(value) {
     showMessage(message, "");
     try {
       const { cid } = parseCid(value);
       const commands = pinCommands(cid);
-      selectSharedCid(cid);
       selectedCid = cid;
-      localPinning.select(cid, title);
       contentView.replaceChildren();
       appendContentView(contentView, cid);
       contentView.append(action("Copy CID", () => void copyText(cid, "CID", message)));
@@ -61,23 +61,47 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
       refreshTracking();
     } catch (error) {
       selectedCid = null;
-      localPinning.select(null);
       output.hidden = true;
       showMessage(message, error.message, true);
       notify(error.message, { type: "error", announce: false });
     }
   }
 
-  input.addEventListener("input", () => {
+  function resetCommands() {
     selectedCid = null;
-    localPinning.select(null);
+    pendingRoot = null;
+    rootButton.hidden = true;
     output.hidden = true;
+    input.removeAttribute("aria-invalid");
     showMessage(message, "");
-  });
+  }
+
+  input.addEventListener("input", resetCommands);
   commandForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const target = resolveCidInput(message);
-    if (target) showCommands(target.cid);
+    resetCommands();
+    try {
+      const target = parseCidInput(input.value);
+      if (target.nestedPath) {
+        pendingRoot = target.cid;
+        rootButton.hidden = false;
+        showMessage(message, "This link points to a nested path. Choose Use root CID to work with the whole root.");
+        rootButton.focus();
+        return;
+      }
+      input.value = target.cid;
+      showCommands(target.cid);
+    } catch (error) {
+      input.setAttribute("aria-invalid", "true");
+      showMessage(message, error.message, true);
+      input.focus();
+    }
+  });
+  rootButton.addEventListener("click", () => {
+    if (!pendingRoot) return;
+    input.value = pendingRoot;
+    resetCommands();
+    showCommands(input.value);
   });
   trackingForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -99,20 +123,28 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
   });
   refreshTracking();
 
+  function openManual(cid, prepare = false) {
+    if (cid && input.value !== cid) {
+      input.value = cid;
+      resetCommands();
+    }
+    if (prepare) showCommands(cid);
+    openManualTools();
+  }
+
   function openInstructions(cid, title, mode, requestContext) {
-    openPin(mode ? "local" : "manual");
-    selectSharedCid(cid);
     if (mode) {
+      openPin("local");
+      selectSharedCid(cid);
       localPinning.select(cid, title, requestContext);
       localPinning.open(mode);
     } else {
-      showCommands(cid, title);
-      document.querySelector("#manual-pinning summary").focus();
+      openManual(cid, true);
     }
   }
 
   return {
-    openInstructions,
+    openInstructions, openManual,
     evidenceBadge: localPinning.evidenceBadge,
     sizeBadge: localPinning.sizeBadge,
     measuredSize: localPinning.measuredSize,

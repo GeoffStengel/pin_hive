@@ -45,8 +45,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!process.stdin.isTTY) {
       throw new Error("Start the companion in an interactive terminal. In Windows Git Bash, run winpty node.exe companion/start.mjs.");
     }
-    const { siteOrigin } = await runLocalEnvironment({ dev: process.argv.includes("--dev") });
+    const dev = process.argv.includes("--dev");
+    const { siteOrigin } = await runLocalEnvironment({ dev });
     console.log(`PinHive companion listening on http://${COMPANION_HOST}:${COMPANION_PORT} for ${siteOrigin}. Press Ctrl+C to stop.`);
+    if (dev) console.log(`Open PinHive at ${siteOrigin}/`);
   } catch (error) {
     console.error(error.code === "EADDRINUSE" ? `Port ${error.port} is already in use on loopback.` : error.message);
     process.exitCode = 1;

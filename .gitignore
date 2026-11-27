@@ -3,8 +3,27 @@ playwright-report/
 test-results/
 .pinhive/
 
+AGENTS.md
 docs/DIRECTORY_TREE.md
 docs/DOCUMENT_TREE.md
-pinhive_env.sh
+docs/SECURITY.md
+
+# ==================================================
+# Private Configuration
+# ==================================================
+
 pinhive_env.sh.gpg
+pinhive_env.sh
 temp_env.sh
+.pinhive/
+
+# ==================================================
+# Local Development Policies
+# ==================================================
+
+/AGENTS.md
+/docs/SECURITY.md
+
+# ==================================================
+# End Private Files and Local Development Policies
+# ==================================================

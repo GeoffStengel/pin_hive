@@ -25,10 +25,11 @@ const epoch = 1_800_000_000;
 const cidFor = (label) => feedBlockCid(Buffer.from(label));
 const bytes = (mb) => String(mb * 1_000_000);
 
-test("both startup modes retain an isolated Founding Hive configuration", { timeout: 20_000 }, async () => {
+test("static and combined startup expose the Founding Hive only when configured", { timeout: 20_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), "pinhive-startup-"));
   try {
-    for (const combined of [false, true]) {
+    for (const { combined, founding } of [{ combined: false, founding: false }, { combined: false, founding: true },
+      { combined: true, founding: true }]) {
       const portFinder = createServer();
       portFinder.listen(0, "127.0.0.1");
       await once(portFinder, "listening");
@@ -46,7 +47,7 @@ test("both startup modes retain an isolated Founding Hive configuration", { time
         cwd: new URL("../", import.meta.url), windowsHide: true, stdio: ["ignore", "pipe", "inherit"],
         env: {
           ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}),
-          PINHIVE_FOUNDING_HIVE: "1", PINHIVE_DEV_PORT: String(port),
+          PINHIVE_FOUNDING_HIVE: founding ? "1" : "0", PINHIVE_DEV_PORT: String(port),
           PINHIVE_ETHEREUM_RPC: "http://127.0.0.1:1", PINHIVE_KUBO_RPC: "http://127.0.0.1:1",
           PINHIVE_HIVE_LEDGER: join(directory, "test-ledger.json"), PINHIVE_HIVE_DONATION_BYTES: "1200000000"
         }
@@ -58,11 +59,17 @@ test("both startup modes retain an isolated Founding Hive configuration", { time
         let companionPort;
         for await (const [line] of on(stdout, "line", { signal: controller })) {
           if (combined) {
+            assert.ok(!line.includes("development server at"), "combined startup should wait before printing a site URL");
             companionPort = /^Test companion ready (\d+)$/.exec(line)?.[1];
             if (companionPort) break;
           } else if (line.includes(origin)) break;
         }
         const summary = await fetch(`${origin}/api/hive`, { signal: controller });
+        if (!founding) {
+          assert.equal(summary.status, 404);
+          assert.equal((await fetch(`${origin}/`, { signal: controller })).status, 200);
+          continue;
+        }
         assert.equal(summary.status, 200);
         assert.equal((await summary.json()).donation, "1200000000");
         assert.equal((await fetch(`${origin}/api/hive/feed`, { signal: controller })).status, 204);

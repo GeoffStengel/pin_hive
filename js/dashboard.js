@@ -48,8 +48,12 @@ export function requestJson(record) {
   return JSON.stringify(record, null, 2);
 }
 
-export function exportRequestJson(record, id) {
-  downloadJson(requestJson(record), `pin-request-${id.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 80)}.json`);
+export function requestJsonFile(record, id, title, labels = {}) {
+  return {
+    title, text: requestJson(record), clipboardLabel: "Request JSON",
+    filename: `pin-request-${id.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 80)}.json`,
+    copyLabel: "Copy JSON", downloadLabel: "Export JSON", ...labels
+  };
 }
 
 export function downloadJson(text, filename) {
@@ -117,20 +121,18 @@ export function appendContentView(target, cid) {
     "record-note muted-note"), link);
 }
 
-function createRequestCard(view, identity, status, editDraft, deleteRequest, expanded, volunteer, share, inFeed, hive) {
+function createRequestCard(view, identity, status, editDraft, deleteRequest, expanded, volunteer, share, inFeed, hive, openExport) {
   const { record, signed, verification, title, cid, validCid, requester, originalCid } = view;
   const card = element("article", null, "cid-card");
   card.dataset.requestId = record.id;
   const heading = element("h3", title);
   heading.dir = "auto";
   const statuses = element("div", null, "request-statuses");
-  statuses.append(element("span", signed ? "Signed" : "Draft", "cid-status"));
-  if (signed) {
-    statuses.append(element("span", verification.signer ? "Signature verified" : "Signature invalid",
-      verification.signer ? "cid-status status-verified" : "cid-status status-expired"));
-  }
+  const recordStatus = !signed ? "Draft saved locally" :
+    verification.signer ? "Signed and saved locally" : "Saved locally · signature invalid";
+  const statusTone = !signed ? "" : verification.signer ? " status-verified" : " status-expired";
+  statuses.append(element("span", recordStatus, `cid-status${statusTone}`));
   if (verification?.expired) statuses.append(element("span", "Expired", "cid-status status-expired"));
-  statuses.append(element("span", "Saved locally", "cid-status"));
   if (inFeed) statuses.append(element("span", inFeed, "cid-status"));
 
   const metadata = element("details", null, "request-card-details");
@@ -148,6 +150,7 @@ function createRequestCard(view, identity, status, editDraft, deleteRequest, exp
   if (ens) fields.splice(1, 0, [matchingWallet && identity.ens ? "Verified ENS" : "ENS at preparation", ens]);
   if (originalCid && originalCid !== cid) fields.push(["Original CID", originalCid]);
   if (signed) {
+    fields.push(["Request signature", verification.signer ? "Signature verified" : "Signature invalid"]);
     fields.push(["MOOP balance at preparation", preparation
       ? `Verified in this browser · ${formatMoopBalance(preparation.balance)} MOOP · ${formatRequestDate(preparation.checkedAt)}`
       : "No local check recorded"]);
@@ -156,8 +159,12 @@ function createRequestCard(view, identity, status, editDraft, deleteRequest, exp
       fields.push(["Source feed ID", record.sourceFeedId]);
     }
   }
+  if (validCid) fields.push(["Independent preservation", "Unverified"]);
   setRequestMetadata(metadataList, fields);
-  metadata.append(element("summary", "Request details"), metadataList);
+  metadata.append(element("summary", "Request details"), element("code", cid || "CID unavailable", "cid-value"), metadataList);
+  if (verification?.signer) {
+    metadata.append(element("p", "Submitting shares the signed request with the Founding Hive.", "record-note muted-note"));
+  }
 
   const actions = element("div", null, "cid-actions");
   if (validCid) {
@@ -167,15 +174,9 @@ function createRequestCard(view, identity, status, editDraft, deleteRequest, exp
     actions.append(action("Copy CID", () => void copyText(cid, "CID", status)),
       action("How to pin", () => volunteer.openInstructions(cid, title)));
   }
-  if (!signed || verification.signer) {
-    const exportable = signed ? record.envelope : record;
-    actions.append(
-      action("Copy JSON", () => void copyText(requestJson(exportable), "Request JSON", status)),
-      action("Export JSON", () => exportRequestJson(exportable, record.id))
-    );
-  }
   if (verification?.signer) actions.append(action("Publish in a Pin Request Feed", () => share(record.id)));
-  actions.append(action("Delete locally", async (event) => {
+  if (!signed) actions.append(action("Open draft", () => editDraft(record)));
+  metadata.append(action("Delete locally", async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
     try {
@@ -185,19 +186,22 @@ function createRequestCard(view, identity, status, editDraft, deleteRequest, exp
     }
   }));
 
-  card.append(heading, statuses, element("code", cid || "CID unavailable", "cid-value"));
-  if (validCid) card.append(volunteer.evidenceBadge(cid), volunteer.sizeBadge(cid));
+  card.append(heading, statuses);
+  if (verification?.signer) card.append(hive.requestActions(record.envelope, verification.expired));
+  if (validCid) card.append(volunteer.evidenceBadge(cid, "Local preservation not checked"), volunteer.sizeBadge(cid));
   if (!validCid && !signed) card.append(element("p", "Open this draft to correct its CID.", "record-note"));
-  metadata.append(actions);
-  if (verification?.signer) metadata.append(hive.requestActions(record.envelope, verification.expired));
-  if (!signed) card.append(action("Open draft", () => editDraft(record)));
+  if (!signed || verification.signer) {
+    const exportable = signed ? record.envelope : record;
+    actions.append(action("Request JSON tools", () => openExport(requestJsonFile(exportable, record.id, title))));
+  }
+  if (actions.childElementCount) card.append(actions);
   card.append(metadata);
   return card;
 }
 /* END: Local record display */
 
 /* START: Dashboard filters and signed JSON import */
-export function initializeDashboard(store, editDraft, onLocalRecords, volunteer, share, hive) {
+export function initializeDashboard(store, editDraft, onLocalRecords, volunteer, share, hive, openExport) {
   const search = document.querySelector("#cid-search");
   const filter = document.querySelector("#request-filter");
   const list = document.querySelector("#cid-list");
@@ -219,8 +223,7 @@ export function initializeDashboard(store, editDraft, onLocalRecords, volunteer,
   let feedMembership = new Map();
 
   function render() {
-    const expanded = new Set([...list.querySelectorAll(".cid-card")]
-      .filter((card) => card.querySelector("details").open).map((card) => card.dataset.requestId));
+    const expanded = new Set([...list.querySelectorAll(".request-card-details[open]")].map((details) => details.parentElement.dataset.requestId));
     const focused = document.activeElement;
     const focusedCard = list.contains(focused) ? focused.closest(".cid-card") : null;
     const focusedLabel = focusedCard ? focused.textContent : null;
@@ -235,7 +238,7 @@ export function initializeDashboard(store, editDraft, onLocalRecords, volunteer,
     });
     const cards = matches.map((view) => createRequestCard(
       view, identity, status, editDraft, deleteRequest, expanded.has(view.record.id), volunteer, share,
-      view.verification?.signer && feedMembership.get(signedRequestFingerprint(view.record.envelope)), hive
+      view.verification?.signer && feedMembership.get(signedRequestFingerprint(view.record.envelope)), hive, openExport
     ));
     list.replaceChildren(...cards);
     if (focusedCard) {

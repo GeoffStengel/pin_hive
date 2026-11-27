@@ -1,3 +1,5 @@
+import { copyText, downloadJson, showMessage } from "./dashboard.js";
+
 /* START: Hash routing and accessible workspace tabs */
 export function initializeWorkspaces(onLegacyPin) {
   const main = document.getElementById("main-content");
@@ -119,16 +121,22 @@ export function dismissibleDialog(dialog) {
 /* END: Modal dismissal and focus */
 
 /* START: Independent wallet controls and application settings */
-export function initializeSettings({ openManual, openMetrics }) {
+export function initializeSettings({ openPreferences }) {
   const get = (id) => document.getElementById(id);
   const dialog = get("app-settings");
   const connection = get("companion-connection");
-  const wallet = get("wallet-controls");
   const walletTrigger = get("connect-wallet-button");
+  const requestWalletTrigger = get("request-wallet-action");
   const walletDropdown = get("wallet-dropdown");
-  const preferences = get("storage-preferences");
   const sections = [...dialog.querySelectorAll("[data-settings-section]")];
+  const advanced = get("settings-advanced");
+  const exportTools = get("json-export-tools");
+  const exportStatus = get("advanced-export-message");
+  const copyJson = get("advanced-copy-json");
+  const download = get("advanced-download-json");
   const show = dismissibleDialog(dialog);
+  let pendingNavigation;
+  let selection;
 
   function positionWallet() {
     const trigger = walletTrigger.getBoundingClientRect();
@@ -137,46 +145,68 @@ export function initializeSettings({ openManual, openMetrics }) {
   }
   walletDropdown.addEventListener("beforetoggle", (event) => {
     const opening = event.newState === "open";
-    walletTrigger.setAttribute("aria-expanded", String(opening));
-    if (!opening) return;
-    get("wallet-dropdown-mount").append(wallet);
-    positionWallet();
-  });
-  walletDropdown.addEventListener("toggle", (event) => {
-    if (event.newState === "closed") get("request-wallet-mount").append(wallet);
+    for (const trigger of [walletTrigger, requestWalletTrigger]) trigger.setAttribute("aria-expanded", String(opening));
+    if (opening) positionWallet();
   });
   window.addEventListener("resize", () => {
     if (walletDropdown.matches(":popover-open")) positionWallet();
   });
 
-  function restoreControls() {
+  function restoreConnection() {
     if (dialog.open) return;
     get("inline-connection-mount").append(connection);
-    get("storage-preferences-mount").append(preferences);
   }
 
-  function open(section) {
+  function open(section, tool) {
     if (walletDropdown.matches(":popover-open")) walletDropdown.hidePopover();
     get("settings-connection-mount").append(connection);
-    get("settings-preferences-mount").append(preferences);
     for (const details of sections) details.open = details.dataset.settingsSection === section;
     show();
+    if (section === "advanced" && advanced.contains(tool)) {
+      tool.open = true;
+      tool.querySelector("summary").focus();
+    }
   }
 
-  for (const button of document.querySelectorAll("[data-open-settings]")) {
-    button.addEventListener("click", () => open(button.dataset.openSettings));
+  function openExport(file) {
+    selection = file;
+    get("advanced-export-selection").textContent = file.title;
+    get("advanced-export-actions").hidden = false;
+    get("advanced-feed-export-help").hidden = !file.feed;
+    copyJson.textContent = file.copyLabel;
+    download.textContent = file.downloadLabel;
+    showMessage(exportStatus, "");
+    open("advanced", exportTools);
   }
-  dialog.addEventListener("close", restoreControls);
-  get("open-manual-pinning").addEventListener("click", () => {
-    dialog.close();
-    restoreControls();
-    openManual();
+
+  function exportCurrent(callback) {
+    if (!selection || selection.available?.() === false) {
+      showMessage(exportStatus, "This selection is no longer available. Choose a request or feed again.", true);
+      return;
+    }
+    callback(selection);
+  }
+  copyJson.addEventListener("click", () => exportCurrent(({ text, clipboardLabel }) => void copyText(text, clipboardLabel, exportStatus)));
+  download.addEventListener("click", () => exportCurrent(({ text, filename }) => downloadJson(text, filename)));
+
+  for (const button of document.querySelectorAll("[data-open-settings]")) {
+    button.addEventListener("click", () => open(button.dataset.openSettings, get(button.dataset.advancedSection)));
+  }
+  dialog.addEventListener("close", () => {
+    restoreConnection();
+    const navigate = pendingNavigation;
+    pendingNavigation = undefined;
+    navigate?.();
   });
-  get("open-kubo-metrics").addEventListener("click", () => {
+  function navigate(activate) {
+    if (!dialog.open) {
+      activate();
+      return;
+    }
+    pendingNavigation = activate;
     dialog.close();
-    restoreControls();
-    openMetrics();
-  });
-  return { open };
+  }
+  get("open-storage-preferences").addEventListener("click", () => navigate(openPreferences));
+  return { open, openExport, navigate };
 }
 /* END: Independent wallet controls and application settings */

@@ -1,8 +1,8 @@
 # PinHive Development Roadmap
 
-PinHive explores community preservation of IPFS content. Requesters hold at least 1 MOOP on Ethereum mainnet. Volunteers choose what to pin and can participate without a wallet. The project targets three independent replicas per CID and aims to keep 50% storage headroom.
+PinHive explores community preservation of IPFS content. Requesters hold at least 1 MOOP on Ethereum mainnet. Volunteers choose what to pin and can participate without a wallet. The project targets three independent replicas per CID and plans to add independent disk headroom checks.
 
-## Delivered through v0.9.8
+## Delivered through v0.9.10
 
 - [x] Static GitHub Pages-compatible site, local dashboard, volunteer preferences, and capacity calculator.
 - [x] Ethereum mainnet wallet checks and read-only verification of at least 1 MOOP.
@@ -37,6 +37,10 @@ PinHive explores community preservation of IPFS content. Requesters hold at leas
 The decorative honeycomb may evolve into participant tiles once reliable evidence is available. [Future community reporting](DESIGN_GUIDELINES.md#future-community-reporting)
 
 See [Pin Request Protocol v1](PIN_REQUEST_PROTOCOL.md), [Community Feed Protocol](COMMUNITY_FEED_PROTOCOL.md), [Founding Hive](FOUNDING_HIVE.md), and [Local Companion](LOCAL_COMPANION.md) for verification rules and trust boundaries.
+
+- [x] Consolidated wallet verification, contextual Advanced Tools, evidence-based request progress, and a dashboard-first storage planner.
+
+- [x] Direct contribution plans with exact legacy migration, centralized Settings tools, and combined startup readiness feedback.
 
 ## PinHive Connect distribution
 

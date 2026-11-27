@@ -1,5 +1,18 @@
 # PinHive v0.9.5 quality and security audit
 
+## v0.9.10 migration and startup review
+
+- Legacy plans convert the previous effective allowance to exact bytes. Explicit saves use a separate key and leave the legacy record and contribution history intact.
+- Settings gives the existing JSON and diagnostic controls one home. Parsing, size checks, exact feed bytes, publication continuity, and approval rules still use the existing code paths.
+- Isolated startup covers both an unconfigured static site and a configured publisher, including the companion's exact-Origin behavior. Combined startup now advertises the site after the companion starts. The reported live environment was outside the fixture tests.
+
+## v0.9.9 interface and evidence review
+
+- The request workflow consumes the same wallet state as the dropdown. The signing path still rechecks network, account, and MOOP eligibility. Founding Hive admission continues to make its own eligibility check.
+- JSON imports, exact-byte exports, and manual feed recovery use the existing validation and size limits. The UI puts these actions under Advanced Tools.
+- Signed local records, publisher receipts, feed evidence, and checked local pins are displayed separately. Request status refresh retains its earlier result during failures in the current tab.
+- Storage presents the plan and its remaining capacity before the preferences. Changes update the display immediately. Saving remains explicit, and planning has no effect on the IPFS repository.
+
 ## v0.9.8 visual and evidence audit
 
 - The Living Hive keeps Founding Hive measurements and unverified community metrics visually distinct. Missing figures show dashes. Verified zeroes remain numeric. The reservation bar presents commitments and remaining capacity. Failure keeps the previous readings and their timestamp visible as stale.

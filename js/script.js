@@ -7,7 +7,7 @@ import { initializeLocalPinning } from "./local-pinning.js";
 import { initializeCidHealth } from "./health.js";
 import { pinRecord, setPinRecordStatus } from "./pin-history.js";
 import { formatStorageSize } from "./storage-size.js";
-import { calculateStoragePlan } from "./storage-plan.js";
+import { calculateStoragePlan, parsePlanMegabytes, planMegabytes, readStoragePreference } from "./storage-plan.js";
 import { initializeHive } from "./hive.js";
 import { notify } from "./notifications.js";
 import { createWalletSession, discoverWalletProviders, formatMoopBalance } from "./wallet.js";
@@ -15,8 +15,8 @@ import { initializeSettings, initializeWorkspaces } from "./workspaces.js";
 import { createRequestStore } from "./request-store.js";
 import { createRequest, currentUnixTime, parseRequestTitle, requireValidSignature, signRequest } from "./requests.js";
 import {
-  copyText, element, exportRequestJson, formatRequestDate, initializeDashboard,
-  requestJson, setRequestMetadata, showMessage
+  copyText, element, formatRequestDate, initializeDashboard,
+  requestJsonFile, setRequestMetadata, showMessage
 } from "./dashboard.js";
 
 /* START: Shared CID and Pin operations */
@@ -28,7 +28,6 @@ const backToPin = document.querySelector("#back-to-pin");
 const requestPanel = document.querySelector("#request-panel");
 const helpPanel = document.querySelector("#help-panel");
 const localPanel = document.querySelector("#local-pin-panel");
-const manualPanel = document.querySelector("#manual-pinning");
 const healthPanel = document.querySelector("#cid-health");
 const pinMessage = document.querySelector("#pin-cid-message");
 const requestOperation = document.querySelector("#request-preservation");
@@ -44,19 +43,21 @@ function showPinMode(mode) {
   healthPanel.hidden = mode !== "health";
   helpPanel.hidden = contextual;
   localPanel.hidden = mode !== "local";
-  pinEntry.hidden = manualPanel.hidden = mode === "local";
+  pinEntry.hidden = mode === "local";
   pinEntryHeading.hidden = mode === "local" || contextual;
   pinEntryActions.hidden = contextual;
   backToPin.hidden = !contextual;
   requestOperation.setAttribute("aria-expanded", String(mode === "request"));
   healthOperation.setAttribute("aria-expanded", String(mode === "health"));
   cidInput.readOnly = mode === "request" && Boolean(requestPanel.querySelector("#request-review:not([hidden]), #request-saved:not([hidden])"));
-  if (mode === "manual") manualPanel.open = true;
   showMessage(pinMessage, "");
   cidInput.removeAttribute("aria-invalid");
 }
 
-const workspaces = initializeWorkspaces(showPinMode);
+const workspaces = initializeWorkspaces((mode) => {
+  showPinMode(mode === "manual" ? "entry" : mode);
+  if (mode === "manual") queueMicrotask(() => volunteer.openManual(cidInput.value));
+});
 function openPin(mode) {
   workspaces.show("pin");
   showPinMode(mode);
@@ -121,23 +122,18 @@ cidInput.addEventListener("input", () => {
 const storageAmountSelect = document.querySelector("#storage-amount");
 const customStorageField = document.querySelector("#custom-storage-field");
 const customStorageAmount = document.querySelector("#custom-storage-amount");
-const spareCapacitySelect = document.querySelector("#spare-capacity");
 const savePreferencesButton = document.querySelector("#save-preferences-button");
 const preferencesMessage = document.querySelector("#preferences-message");
 const capacityValue = document.querySelector("#capacity-value");
-const reserveValue = document.querySelector("#reserve-value");
-const pinCapacityValue = document.querySelector("#pin-capacity-value");
 const pinCountValue = document.querySelector("#pin-count-value");
 const remainingStorageValue = document.querySelector("#remaining-storage-value");
+const remainingStorageLabel = document.querySelector("#storage-remaining-label");
 const storageMeasured = document.querySelector("#storage-measured");
 const storageMeasuredBytes = document.querySelector("#storage-measured-bytes");
 const allocationBar = document.querySelector("#storage-allocation-bar");
 const allocationMeasured = document.querySelector("#allocation-measured");
 const allocationRemaining = document.querySelector("#allocation-remaining");
-const allocationReserved = document.querySelector("#allocation-reserved");
-const reservePercentOutput = document.querySelector("#storage-reserve-percent");
 const planRing = document.querySelector("#storage-plan-ring");
-const planPercentage = document.querySelector("#storage-plan-percentage");
 const planDescription = document.querySelector("#storage-plan-description");
 const storageVerification = document.querySelector("#storage-verified-content");
 const storageOverage = document.querySelector("#storage-overage");
@@ -168,14 +164,9 @@ let selectedScope = null;
 let requestTitles = new Map();
 let verificationEntries = [];
 
-function formatMegabytes(megabytes) {
-  return formatStorageSize(Math.round(megabytes * 1_000_000));
-}
-
-function selectedStorageMb() {
-  if (storageAmountSelect.value !== "custom") return Number(storageAmountSelect.value);
-  if (!customStorageAmount.validity.valid || !customStorageAmount.value) return null;
-  return customStorageAmount.valueAsNumber;
+function selectedPlanBytes() {
+  if (storageAmountSelect.value !== "custom") return parsePlanMegabytes(storageAmountSelect.value);
+  return customStorageAmount.validity.valid ? parsePlanMegabytes(customStorageAmount.value) : null;
 }
 
 function scopedContributions(entries) {
@@ -196,7 +187,7 @@ function scopedContributions(entries) {
   }
   const source = labels.find(([node]) => node === selectedScope)?.[1] ?? "No saved contribution history.";
   storageSource.textContent = source;
-  historySource.textContent = source;
+  historySource.textContent = selectedScope === unassignedScope ? "Older records · node unknown" : "Viewing historical node records";
   historySource.hidden = !selectedScope || selectedScope === connectedNode;
   historyNode.hidden = !connectedNode;
   historyNode.querySelector("code").textContent = connectedNode ?? "";
@@ -204,22 +195,20 @@ function scopedContributions(entries) {
 }
 
 function renderAllocation(plan, allUnknown) {
-  allocationBar.hidden = !plan || plan.allowance === 0n;
+  allocationBar.hidden = !plan || plan.capacity === 0n;
   storageOverage.hidden = !plan || plan.overage === 0n;
+  planRing.dataset.unknown = String(!plan || allUnknown);
+  planRing.dataset.emptyPlan = String(plan?.capacity === 0n);
   if (plan) {
-    allocationMeasured.style.flexGrow = String(Number(plan.withinPlan) / 1_000_000);
-    allocationRemaining.style.flexGrow = String(Number(plan.remaining) / 1_000_000);
-    allocationReserved.style.flexGrow = String(Number(plan.reserve) / 1_000_000);
-    const measured = allUnknown ? "Measured size unknown" : `${formatStorageSize(plan.withinPlan)} measured within plan`;
-    allocationBar.setAttribute("aria-label", `${measured}, ${formatStorageSize(plan.remaining)} remaining, ${formatStorageSize(plan.reserve)} reserved.`);
+    allocationMeasured.style.flexGrow = String(Number(plan.withinPlan));
+    allocationRemaining.style.flexGrow = String(Number(plan.remaining));
+    allocationBar.dataset.unknown = String(allUnknown);
+    allocationBar.setAttribute("aria-label", allUnknown ? "Measured contributions and remaining capacity are unknown." :
+      `${formatStorageSize(plan.withinPlan)} measured within plan, ${formatStorageSize(plan.remaining)} remaining before any unmeasured pins.`);
     storageOverage.textContent = `${formatStorageSize(plan.overage)} above planned capacity.`;
   }
-  const percent = plan?.capacity && !allUnknown ? Number(plan.withinPlan) * 100 / Number(plan.capacity) : null;
-  const label = percent === null ? "—" : percent > 0 && percent < 1 ? "<1%" : `${Math.floor(percent)}%`;
-  planRing.style.setProperty("--plan-used", `${percent ?? 0}%`);
-  planPercentage.textContent = label;
-  planDescription.textContent = !plan ? "Plan unavailable" : plan.capacity === 0n ? "No planned pin capacity" :
-    allUnknown ? "Contribution size unknown" : `${label} of planned pin capacity measured`;
+  const fraction = plan?.capacity && !allUnknown ? Number(plan.withinPlan) / Number(plan.capacity) : 0;
+  planRing.style.setProperty("--plan-used", `${fraction * 100}%`);
 }
 
 function updateStorageVerification() {
@@ -246,12 +235,13 @@ function contributionSize(count, { measuredBytes, unknown }) {
 
 function describeStorageFit(bytes) {
   if (bytes == null) return "Size unknown. It may exceed your plan.";
-  const amount = selectedStorageMb();
+  const amount = selectedPlanBytes();
   if (amount === null || !connectedNode) return "Remaining planned capacity is unavailable.";
   try {
-    const planned = BigInt(Math.round(amount * (1 - Number(spareCapacitySelect.value) / 100) * 1_000_000));
-    const { measuredBytes, unknown } = summarizeContributions(contributions.list().filter(({ nodeId }) => nodeId === connectedNode));
-    const remaining = planned > measuredBytes ? planned - measuredBytes : 0n;
+    const entries = contributions.list().filter(({ nodeId }) => nodeId === connectedNode);
+    const { measuredBytes, unknown } = summarizeContributions(entries);
+    if (amount > 0n && unknown > 0 && unknown === entries.length) return "Remaining planned capacity is unknown because recorded sizes are unavailable.";
+    const { remaining } = calculateStoragePlan(amount, measuredBytes);
     const label = `${formatStorageSize(remaining)} planned remaining${unknown ? " before unmeasured pins" : ""}.`;
     return `${label} ${BigInt(bytes) > remaining ? "Content exceeds this estimate." : "Content fits within this estimate."}`;
   } catch {
@@ -291,20 +281,13 @@ function renderPinHistory(entries) {
 
 function updateStoragePreview() {
   customStorageField.hidden = storageAmountSelect.value !== "custom";
-  const storageMb = selectedStorageMb();
-  const reservePercent = Number(spareCapacitySelect.value);
-  reservePercentOutput.value = `${reservePercent}%`;
-  const reservedMb = storageMb * (reservePercent / 100);
-  const usableMb = storageMb - reservedMb;
+  const capacity = selectedPlanBytes();
+  const label = capacity === null ? "—" : formatStorageSize(capacity);
   const exploreContributions = document.getElementById("explore-contribution-count");
   exploreContributions.textContent = connectedNode ? "Contribution history unavailable" : "No IPFS node connected";
-
-  capacityValue.textContent = storageMb === null ? "—" : formatMegabytes(storageMb);
-  reserveValue.textContent = storageMb === null ? "—" : formatMegabytes(reservedMb);
-  pinCapacityValue.textContent = storageMb === null ? "—" : formatMegabytes(usableMb);
-  pinCountValue.textContent = storageMb === null ? "—" : String(Math.floor(usableMb / APP_CONFIG.maximumCidSizeMb));
-  frameCapacity.textContent = storageMb === null ? "Allowance needs a valid amount" :
-    `${formatMegabytes(usableMb)} of ${formatMegabytes(storageMb)} planned`;
+  capacityValue.textContent = label;
+  pinCountValue.textContent = capacity === null ? "—" : String(capacity / (BigInt(APP_CONFIG.maximumCidSizeMb) * 1_000_000n));
+  frameCapacity.textContent = capacity === null ? "Choose a valid contribution plan" : `${label} planned`;
 
   try {
     const allEntries = contributions.list();
@@ -314,9 +297,12 @@ function updateStoragePreview() {
     const totals = summarizeContributions(entries);
     const { measuredBytes, unknown } = totals;
     const allUnknown = unknown > 0 && unknown === entries.length;
-    const plan = calculateStoragePlan(storageMb, reservePercent, measuredBytes);
+    const plan = calculateStoragePlan(capacity, measuredBytes);
     renderAllocation(plan, allUnknown);
-    remainingStorageValue.textContent = !plan ? "—" : `${formatStorageSize(plan.remaining)}${unknown ? " before unmeasured pins" : ""}`;
+    remainingStorageValue.textContent = plan && (capacity === 0n || !allUnknown) ? formatStorageSize(plan.remaining) : "—";
+    planDescription.textContent = !plan ? "Plan unavailable" : capacity === 0n ? "No planned pin capacity" :
+      allUnknown ? "Contribution size unknown" : "";
+    remainingStorageLabel.textContent = plan && unknown && !allUnknown && capacity > 0n ? "Remaining before unmeasured pins" : "Remaining in your plan";
     storageMeasured.textContent = `${allUnknown ? "Size unknown" : formatStorageSize(measuredBytes)}${unknown ? ` · ${unknown} unmeasured` : ""}`;
     storageMeasuredBytes.textContent = allUnknown ? "Unavailable" : formatStorageSize(measuredBytes, { exact: true });
     const headerEntries = connectedNode ? allEntries.filter(({ nodeId }) => nodeId === connectedNode) : entries;
@@ -333,9 +319,11 @@ function updateStoragePreview() {
     renderPinHistory(entries);
   } catch (error) {
     remainingStorageValue.textContent = "Unavailable";
+    remainingStorageLabel.textContent = "Remaining in your plan";
     frameContributions.textContent = "Contribution history unavailable";
     storageMeasured.textContent = "Unavailable";
     storageMeasuredBytes.textContent = "Unavailable";
+    planDescription.textContent = "Contribution history unavailable";
     renderAllocation(null, true);
     verificationEntries = [];
     storageVerification.textContent = "Unavailable";
@@ -348,41 +336,34 @@ function updateStoragePreview() {
 }
 
 function loadStoragePreferences() {
-  let preferences;
   try {
-    preferences = JSON.parse(localStorage.getItem(APP_CONFIG.preferencesStorageKey));
+    const { bytes, custom } = readStoragePreference(localStorage);
+    const amount = planMegabytes(bytes);
+    if (!custom && [...storageAmountSelect.options].some((option) => option.value === amount)) {
+      storageAmountSelect.value = amount;
+    } else {
+      storageAmountSelect.value = "custom";
+      customStorageAmount.value = amount;
+    }
   } catch {
-    // Keep the defaults when preferences cannot be read.
-  }
-  const savedStorage = String(preferences?.storageMb ?? APP_CONFIG.defaultStorageMb);
-  const savedReserve = String(preferences?.spareCapacityPercent ?? APP_CONFIG.defaultSpareCapacityPercent);
-
-  if (preferences?.custom !== true && [...storageAmountSelect.options].some((option) => option.value === savedStorage)) {
-    storageAmountSelect.value = savedStorage;
-  } else if (Number.isInteger(preferences?.storageMb) && preferences.storageMb >= 0 && preferences.storageMb <= 10_000_000) {
     storageAmountSelect.value = "custom";
-    customStorageAmount.value = savedStorage;
-  }
-  if (["30", "40", "50"].includes(savedReserve)) {
-    spareCapacitySelect.value = savedReserve;
+    customStorageAmount.value = "";
+    showMessage(preferencesMessage, "Saved preferences could not be read. Choose a contribution amount to continue.", true);
   }
   updateStoragePreview();
 }
 
 function saveStoragePreferences() {
-  const storageMb = selectedStorageMb();
-  if (storageMb === null) {
-    showMessage(preferencesMessage, "Enter a whole number from 0 to 10,000,000 MB.", true);
+  const bytes = selectedPlanBytes();
+  if (bytes === null) {
+    showMessage(preferencesMessage, "Enter a contribution from 0 to 10,000,000 MB with up to six decimal places.", true);
     customStorageAmount.focus();
     return;
   }
-  const preferences = {
-    storageMb,
-    spareCapacityPercent: Number(spareCapacitySelect.value),
-    ...(storageAmountSelect.value === "custom" ? { custom: true } : {})
-  };
   try {
-    localStorage.setItem(APP_CONFIG.preferencesStorageKey, JSON.stringify(preferences));
+    localStorage.setItem(APP_CONFIG.preferencesStorageKey, JSON.stringify({
+      version: 2, planBytes: String(bytes), custom: storageAmountSelect.value === "custom"
+    }));
     showMessage(preferencesMessage, "Storage preferences saved in this browser.");
   } catch {
     showMessage(preferencesMessage, "Unable to save preferences in this browser.", true);
@@ -391,7 +372,6 @@ function saveStoragePreferences() {
 
 storageAmountSelect.addEventListener("change", updateStoragePreview);
 customStorageAmount.addEventListener("input", updateStoragePreview);
-spareCapacitySelect.addEventListener("input", updateStoragePreview);
 savePreferencesButton.addEventListener("click", saveStoragePreferences);
 for (const scope of scopeControls) {
   scope.addEventListener("change", () => {
@@ -439,8 +419,14 @@ const savedPublisher = document.querySelector("#request-saved-publisher");
 const signButton = document.querySelector("#sign-request-button");
 const editButton = document.querySelector("#edit-request-button");
 const recoveryActions = document.querySelector("#request-recovery");
-const copyPendingButton = document.querySelector("#copy-pending-button");
-const exportPendingButton = document.querySelector("#export-pending-button");
+
+function openAdvanced(id) {
+  settings.open("advanced", document.getElementById(id));
+}
+
+function openExport(file) {
+  settings.openExport(file);
+}
 
 const store = createRequestStore();
 const localPinning = initializeLocalPinning({
@@ -451,16 +437,17 @@ const localPinning = initializeLocalPinning({
     community.focusRequest(fingerprint);
   },
   openManual() {
-    openPin("manual");
-    manualPanel.querySelector("summary").focus();
+    volunteer.openManual(cidInput.value);
   }
 });
 const health = initializeCidHealth(localPinning, (cid) => {
-  selectSharedCid(cid);
-  openPin("health");
-  health.select(cid);
+  settings.navigate(() => {
+    selectSharedCid(cid);
+    openPin("health");
+    health.select(cid, true);
+  });
 }, resolveCidInput);
-const volunteer = initializeVolunteerPinning(openPin, localPinning, inspectHealth, selectSharedCid, resolveCidInput);
+const volunteer = initializeVolunteerPinning(openPin, localPinning, inspectHealth, selectSharedCid, () => openAdvanced("manual-pinning"));
 const hive = initializeHive();
 const community = initializeCommunityFeeds(store, () => dashboard.reload(), volunteer, {
   companion: localPinning, hive,
@@ -470,6 +457,8 @@ const community = initializeCommunityFeeds(store, () => dashboard.reload(), volu
     document.querySelector("#share-community-feed").focus();
   },
   onFeedMembership: (membership) => dashboard.setFeedMembership(membership),
+  openExport,
+  openPublisherTools: () => openAdvanced("feed-advanced"),
   preparePublisherSignature() {
     const snapshot = wallet.snapshot();
     if (!snapshot.address) throw new Error("Connect an Ethereum wallet to sign as a feed publisher.");
@@ -496,7 +485,7 @@ const dashboard = initializeDashboard(store, openDraft, (views, readable) => {
   requestTitles = new Map(views.filter(({ verification, validCid }) => verification?.signer && validCid)
     .map(({ cid, title }) => [cidIdentity(cid), title]));
   updateStoragePreview();
-}, volunteer, community.openComposer, hive);
+}, volunteer, community.openComposer, hive, openExport);
 workspaces.onChange((workspace, subsection) => {
   if (workspace !== "my-hive" || subsection !== "publications") community.leavePublications();
   if (workspace !== "pin" && !signing && !pendingSignature && !review && savedRequest.hidden) {
@@ -743,7 +732,7 @@ signButton.addEventListener("click", async () => {
     signing = false;
     updateRequestActions();
     if (!reviewPanel.hidden && !requestPanel.hidden && document.activeElement === document.body) {
-      (pendingSignature ? copyPendingButton : signButton).focus();
+      signButton.focus();
     }
   }
 });
@@ -758,11 +747,13 @@ document.querySelector("#prepare-another-request").addEventListener("click", () 
   showMessage(formStatus, "");
   cidInput.focus();
 });
-copyPendingButton.addEventListener("click", () => {
-  if (pendingSignature) void copyText(requestJson(pendingSignature.envelope), "Request JSON", formStatus);
-});
-exportPendingButton.addEventListener("click", () => {
-  if (pendingSignature) exportRequestJson(pendingSignature.envelope, pendingSignature.envelope.request.requestId);
+recoveryActions.addEventListener("click", () => {
+  if (!pendingSignature) return;
+  const current = pendingSignature;
+  const { title, requestId } = current.envelope.request;
+  openExport(requestJsonFile(current.envelope, requestId, title, {
+    copyLabel: "Copy signed JSON", downloadLabel: "Export signed JSON", available: () => current === pendingSignature
+  }));
 });
 /* END: Request review and signing */
 
@@ -782,6 +773,8 @@ const walletConnectionStatus = document.querySelector("#wallet-connection-status
 const settingsWalletButton = document.querySelector("#settings-wallet-button");
 const checkBalanceButton = document.querySelector("#check-moop-balance");
 const walletProviderSelect = document.querySelector("#wallet-provider-select");
+const requestWalletStatus = document.querySelector("#request-wallet-status");
+const requestWalletAction = document.querySelector("#request-wallet-action");
 const walletPauseKey = "pinhive-wallet-disconnected";
 const walletChoiceKey = "pinhive-wallet-provider";
 let walletProviders = [];
@@ -827,6 +820,20 @@ const walletConnectionLabels = {
   connectionDeclined: "Connection declined", connectionPending: "Approval pending"
 };
 
+const requestWalletMessages = {
+  eligible: "Eligible to submit a Pin Request.",
+  ineligible: "At least 1 MOOP is required to sign.",
+  wrongNetwork: "Switch your wallet to Ethereum mainnet.",
+  disconnected: "Connect a wallet to sign.",
+  unavailable: "An Ethereum browser wallet is required to sign.",
+  checking: "Checking MOOP eligibility…",
+  checkFailed: "MOOP eligibility could not be verified.",
+  connecting: "Approve the connection in your wallet.",
+  connectionPending: "Finish connecting in your wallet.",
+  connectionFailed: "Wallet connection failed.",
+  connectionDeclined: "Wallet connection declined."
+};
+
 function updateWalletDisplay({ status, connection, address, ens, balance, network, refreshing }) {
   walletStatus = status;
   const [label, message] = walletMessages[status];
@@ -847,6 +854,10 @@ function updateWalletDisplay({ status, connection, address, ens, balance, networ
   else walletExplorer.removeAttribute("href");
 
   const chooseWallet = walletProviders.length > 1 && !wallet.provider();
+  const context = chooseWallet ? "Choose a wallet to sign." : requestWalletMessages[status];
+  if (requestWalletStatus.textContent !== context) requestWalletStatus.textContent = context;
+  requestWalletStatus.dataset.eligible = String(status === "eligible");
+  requestWalletAction.hidden = status === "eligible";
   const connected = connection === "connected";
   const connecting = connection === "connecting";
   walletConnectionStatus.textContent = chooseWallet ? "Choose a wallet" : walletConnectionLabels[connection];
@@ -978,15 +989,9 @@ moreExistingPins.addEventListener("click", () => void loadExistingPins("next"));
 previousExistingPins.addEventListener("click", () => void loadExistingPins("previous"));
 
 const settings = initializeSettings({
-  openManual() {
-    openPin("manual");
-    manualPanel.querySelector("summary").focus();
-  },
-  openMetrics() {
+  openPreferences() {
     workspaces.show("storage");
-    const metrics = document.querySelector("#kubo-storage");
-    metrics.open = true;
-    metrics.querySelector("summary").focus();
+    document.querySelector("#storage-preferences-heading").focus();
   }
 });
 /* END: Authorized local pin inventory and settings */

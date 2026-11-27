@@ -7,7 +7,7 @@ import { initializeFeedPublication } from "./feed-publication.js";
 import { nextPublication } from "./publication-history.js";
 import { formatStorageSize } from "./storage-size.js";
 import {
-  action, appendContentView, copyText, downloadJson, element, formatRequestDate, requestJson,
+  action, appendContentView, copyText, element, formatRequestDate, requestJsonFile,
   setRequestMetadata, showMessage
 } from "./dashboard.js";
 
@@ -36,7 +36,7 @@ function badge(label, variation = "") {
 }
 
 function reportCard(report, {
-  preview = false, expanded = false, onSave, onRemove, onRefresh, onPublish, openRequests, status, reportConflict, sizeBadge
+  preview = false, expanded = false, onSave, onRemove, onRefresh, onPublish, openRequests, status, reportConflict, sizeBadge, openExport
 }) {
   const { feed, source, entries, text, publisherAddress, publication } = report;
   const card = element("article", null, "cid-card feed-card");
@@ -67,7 +67,6 @@ function reportCard(report, {
     ? new Date(source.lastRefreshAt).toLocaleString() : "Unavailable"]);
   if (publication) fields.push(["Local publication verified", new Date(publication.observedAt).toLocaleString()],
     ["Publishing node ID", publication.nodeId]);
-  setRequestMetadata(metadata, fields);
   const records = element("ol", null, "feed-report-list");
   for (const entry of entries) {
     const title = entry.envelope?.request.title ?? entry.id;
@@ -80,7 +79,7 @@ function reportCard(report, {
       const { request } = entry.envelope;
       row.append(sizeBadge(request.cid));
       if (preview) {
-        row.append(element("div", request.cid, "muted-note"), element("div", request.requester, "muted-note"));
+        fields.push([`Request ${entry.position} CID`, request.cid], [`Request ${entry.position} wallet`, request.requester]);
       } else if (entry.status !== "duplicate") {
         const link = element("a", "Inspect request", "content-gateway-link");
         link.href = `#feed-request-${entry.id}-${entry.fingerprint.slice(2)}`;
@@ -89,7 +88,10 @@ function reportCard(report, {
     }
     records.append(row);
   }
-  details.append(element("summary", "Pin Request Feed details"), metadata, records);
+  setRequestMetadata(metadata, fields);
+  details.append(element("summary", "Pin Request Feed details"), metadata);
+  if (preview && !publication) card.append(records);
+  else details.append(records);
   card.append(details);
 
   const controls = element("div", null, "cid-actions");
@@ -128,15 +130,12 @@ function reportCard(report, {
   }
   if (openRequests) controls.append(action("Return to My Pin Requests", openRequests));
   if (onRefresh) controls.append(action("Check for New Pin Requests", onRefresh));
-  if (!preview) controls.append(action("Remove Pin Request Feed", onRemove));
+  controls.append(action("Feed JSON and recovery", () => openExport({
+    title: heading, text, feed: true, clipboardLabel: "Feed JSON", copyLabel: "Copy exact JSON",
+    downloadLabel: "Export Pin Request Feed", filename: `community-feed-${feed.feedId.slice(7)}.json`
+  })));
+  if (onRemove) controls.append(action("Remove Pin Request Feed", onRemove));
   card.append(controls);
-  const advanced = element("details", null, "request-import");
-  const advancedActions = element("div", null, "cid-actions");
-  advancedActions.append(action("Copy exact JSON", () => void copyText(text, "Feed JSON", status)),
-    action("Export Pin Request Feed", () => downloadJson(text, `community-feed-${feed.feedId.slice(7)}.json`)));
-  advanced.append(element("summary", "JSON and manual publication"), advancedActions,
-    element("p", "Keep the exact JSON bytes if you publish with Kubo. Whitespace or trailing newlines can change the CID.", "record-note muted-note"));
-  card.append(advanced);
   return card;
 }
 /* END: Feed preview and verification reports */
@@ -180,7 +179,7 @@ function requesterEns(entry, local, identity) {
   return local?.fingerprint === entry.fingerprint ? local.preparation?.ens : null;
 }
 
-function communityRequestCard(entry, local, savedState, identity, status, volunteer, addRequest) {
+function communityRequestCard(entry, local, savedState, identity, status, volunteer, addRequest, openExport) {
   const { request } = entry.envelope;
   const card = element("article", null, "cid-card community-request-card");
   card.id = `feed-request-${entry.id}-${entry.fingerprint.slice(2)}`;
@@ -228,17 +227,17 @@ function communityRequestCard(entry, local, savedState, identity, status, volunt
     viewContent, volunteer.cardActions(request.cid, request.title));
 
   const controls = element("div", null, "cid-actions");
-  controls.append(action("Copy CID", () => void copyText(request.cid, "CID", status)),
-    action("Copy verified request JSON", () => void copyText(requestJson(entry.envelope), "Request JSON", status)),
-    action("How to pin", () => volunteer.openInstructions(request.cid, request.title)));
+  controls.append(action("How to pin", () => volunteer.openInstructions(request.cid, request.title)));
   if (savedState === "Feed only" && !entry.expired && !entry.conflict) {
     controls.append(action("Add to Local Requests", addRequest));
   }
+  controls.append(action("Request JSON tools", () => openExport(requestJsonFile(entry.envelope, entry.id, request.title,
+    { copyLabel: "Copy verified request JSON" }))));
   details.append(controls);
   const primary = element("div", null, "request-actions");
   primary.append(volunteer.primaryAction(request.cid, request.title, {
     requester: request.requester, fingerprint: entry.fingerprint, fromExplore: true
-  }));
+  }), action("Copy CID", () => void copyText(request.cid, "CID", status)));
   card.append(primary, details);
   return card;
 }
@@ -246,7 +245,9 @@ function communityRequestCard(entry, local, savedState, identity, status, volunt
 
 /* START: Community dashboard events and local state */
 export function initializeCommunityFeeds(
-  requestStore, reloadLocalRequests, volunteer, { companion, hive, openPublications, openRequests, preparePublisherSignature, onFeedMembership }
+  requestStore, reloadLocalRequests, volunteer, {
+    companion, hive, openPublications, openRequests, preparePublisherSignature, onFeedMembership, openExport, openPublisherTools
+  }
 ) {
   const store = createFeedStore();
   const createForm = get("feed-create-form");
@@ -276,6 +277,7 @@ export function initializeCommunityFeeds(
   const signPublisher = get("sign-feed-publisher");
   const signingOptions = get("feed-signing-options");
   const manualVersion = get("feed-manual-version");
+  const publisherTools = get("feed-advanced");
   const versionSummary = get("feed-version-summary");
   const publisherName = get("feed-publisher");
   const sequenceInput = get("feed-sequence");
@@ -420,7 +422,7 @@ export function initializeCommunityFeeds(
   }
 
   function renderRequests() {
-    const expanded = new Set([...requestList.querySelectorAll("details[open]")].map((details) => details.parentElement.dataset.fingerprint));
+    const expanded = new Set([...requestList.querySelectorAll(".request-card-details[open]")].map((details) => details.parentElement.dataset.fingerprint));
     const focused = document.activeElement?.closest(".community-request-card");
     const focusedText = focused ? document.activeElement.textContent : null;
     const input = search.value.trim();
@@ -466,8 +468,8 @@ export function initializeCommunityFeeds(
       const localState = !localReadable ? "Local catalog unavailable" :
         local?.fingerprint === entry.fingerprint ? "Saved locally" : local ? "ID used locally" : "Feed only";
       const card = communityRequestCard({ ...entry, conflict, expired, sameContent: activeByContent.get(normalized) }, local, localState,
-        identity, requestStatus, volunteer, (event) => void addRequest(entry, event));
-      card.querySelector("details").open = expanded.has(entry.fingerprint);
+        identity, requestStatus, volunteer, (event) => void addRequest(entry, event), openExport);
+      card.querySelector(".request-card-details").open = expanded.has(entry.fingerprint);
       cards.push(card);
     }
     requestList.replaceChildren(...cards);
@@ -531,7 +533,8 @@ export function initializeCommunityFeeds(
       }) : null;
       const displayed = currentPublication(report);
       return reportCard(displayed, {
-        expanded: expanded.has(report.feed.feedId), onRemove, onRefresh, status: message, reportConflict, sizeBadge: volunteer.sizeBadge,
+        expanded: expanded.has(report.feed.feedId),
+        onRemove, onRefresh, status: message, reportConflict, sizeBadge: volunteer.sizeBadge, openExport,
         onPublish: author ? publishAction(report, message) : undefined,
         openRequests: displayed.publication ? openRequests : undefined
       });
@@ -632,7 +635,7 @@ export function initializeCommunityFeeds(
       previousCid.value = plan?.previousSnapshotCid ?? "";
       if (signed || reset) previousId.value = signed ? plan?.previousFeedId ?? "" : "";
     }
-    if (signed) showMessage(versionSummary, manual ? "Using the publication history entered below." :
+    if (signed) showMessage(versionSummary, manual ? "Using the publication history from Advanced Publishing Details." :
       !plan ? "Connect the publisher wallet to check publication history." : plan.manual ?
         `${plan.message} Review Advanced Publishing Details.` :
         `Publication version ${plan.sequence}${plan.sequence === 1 ? " · first known publication for this wallet" :
@@ -654,11 +657,18 @@ export function initializeCommunityFeeds(
       else selections.delete(input.value);
       renderSelectionSummary();
     }
-    if (input === signPublisher || input === manualVersion) {
+    if (input === signPublisher) {
       updatePublicationVersion({ reset: true });
     }
     composerChanged();
   });
+  publisherTools.addEventListener("input", (event) => {
+    if (event.target === manualVersion) updatePublicationVersion({ reset: true });
+    composerChanged();
+  });
+  for (const input of [sequenceInput, previousCid, previousId]) {
+    input.addEventListener("invalid", () => openPublisherTools());
+  }
   discoveryKind.addEventListener("change", () => {
     const enabled = discoveryKind.value === "ipfs";
     get("feed-publisher-preference").hidden = !enabled;
@@ -821,6 +831,8 @@ export function initializeCommunityFeeds(
   }
   function renderPreview() {
     const report = currentPublication(previewReport);
+    const previousCard = preview.querySelector(".feed-card");
+    const samePreview = previousCard?.dataset.feedId === report.feed.feedId;
     const stale = !report.publication && previewContext.revision !== composerRevision;
     const onSave = previewSaved ? undefined : (event) => void runAction(event, createStatus, async () => {
       await store.save(report.text, { kind: "local" });
@@ -830,7 +842,8 @@ export function initializeCommunityFeeds(
       showMessage(createStatus, "Pin Request Feed saved in this browser.");
     });
     preview.replaceChildren(reportCard(report, {
-      preview: true, expanded: !report.publication, onSave,
+      preview: true, expanded: samePreview && previousCard.querySelector(".request-card-details").open,
+      onSave, openExport,
       onPublish: stale ? undefined : publishAction(report, createStatus, report.publication ? undefined : previewContext),
       openRequests, status: createStatus, reportConflict, sizeBadge: volunteer.sizeBadge
     }));

@@ -199,7 +199,26 @@ async function review(page, title) {
   assert.ok((await page.locator("#review-details").textContent()).includes(title));
 }
 
-function openWorkspace(page, name) {
+async function closeSettings(page) {
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  if (await settings.isVisible()) {
+    await settings.getByRole("button", { name: "Close settings" }).click();
+    await settings.waitFor({ state: "hidden" });
+  }
+}
+
+async function openAdvanced(page, tool) {
+  const modal = page.locator("#app-settings");
+  if (!await modal.isVisible()) await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const advanced = page.locator("#settings-advanced");
+  if (await advanced.getAttribute("open") === null) await advanced.locator(":scope > summary").click();
+  const details = advanced.locator(`#${tool}`);
+  if (await details.getAttribute("open") === null) await details.locator(":scope > summary").click();
+  return details;
+}
+
+async function openWorkspace(page, name) {
+  await closeSettings(page);
   return page.getByRole("tablist", { name: "Main navigation" }).getByRole("tab", { name, exact: true }).click();
 }
 
@@ -238,9 +257,9 @@ async function openSavedFeeds(page) {
   if (await saved.getAttribute("open") === null) await saved.locator(":scope > summary").click();
 }
 
-async function exposeFeedJson(card) {
-  const tools = card.getByText("JSON and manual publication", { exact: true });
-  if (await tools.locator("..").getAttribute("open") === null) await tools.click();
+async function exposeFeedJson(page, card) {
+  await card.getByRole("button", { name: "Feed JSON and recovery" }).click();
+  return page.locator("#json-export-tools");
 }
 
 async function createEnvelope(title, expiresAt, fields, signer = firstAccount) {
@@ -258,7 +277,7 @@ test("checks the CID and title independently during a typed and pasted request",
   const cidField = page.getByLabel("IPFS CID", { exact: true });
   const title = page.getByLabel("Content title", { exact: true });
   await page.getByRole("button", { name: "Request Pin to Hive" }).click();
-  await waitForText(page, "#moop-status-badge", "Eligible");
+  await waitForText(page, "#request-wallet-status", "Eligible to submit a Pin Request");
   assert.equal(await cidField.evaluate((node) => node === document.activeElement), true, "A missing CID should receive focus first");
   await title.pressSequentially(titleText);
   await title.press("Enter");
@@ -342,14 +361,16 @@ test("submits and monitors Founding Hive requests without IPFS Desktop and revie
   const submit = card.getByRole("button", { name: "Submit to Founding Hive" });
   assert.equal(await submit.isDisabled(), true);
   finishSubmission.resolve();
-  await card.getByText("Waiting for size verification. No wallet allowance has been used.").waitFor();
+  await card.getByText("Submitted · Waiting for size verification. No wallet allowance has been used.").waitFor();
   assert.equal(policy.overview().pending, 1);
   measuredBytes = "20";
   await submit.click();
-  await card.getByText("Accepted for publication · 20 bytes measured. Preservation is unverified.").waitFor();
+  await card.getByText("Accepted for publication · 20 bytes measured.").waitFor();
+  assert.equal(await submit.isVisible(), false);
+  assert.equal(await card.getByRole("button", { name: "Refresh Request Status" }).isVisible(), true);
   assert.equal(submissions, 2);
   await openWorkspace(page, "Pin");
-  await saved.getByText("Accepted for publication · 20 bytes measured. Preservation is unverified.").waitFor();
+  await saved.getByText("Accepted for publication · 20 bytes measured.").waitFor();
   assert.equal(policy.allowance(firstAccount.address, null).remaining, "99999980");
   assert.equal(policy.overview().reserved, "0");
   assert.equal(mock.history.filter((method) => method === "eth_signTypedData_v4").length, 1);
@@ -362,7 +383,7 @@ test("submits and monitors Founding Hive requests without IPFS Desktop and revie
   await openMyRequests(page);
   await card.getByText("Request details").click();
   await card.getByRole("button", { name: "Refresh Request Status" }).click();
-  await card.getByText("Accepted for publication · 20 bytes measured. Preservation is unverified.").waitFor();
+  await card.getByText("Accepted for publication · 20 bytes measured.").waitFor();
   await card.getByRole("button", { name: "Refresh Request Status" }).click();
   await card.getByText("Status checked just now. Status unchanged.").waitFor();
   const lastChecked = await card.locator(".hive-request time").getAttribute("datetime");
@@ -370,7 +391,7 @@ test("submits and monitors Founding Hive requests without IPFS Desktop and revie
   await card.getByRole("button", { name: "Refresh Request Status" }).click();
   await card.getByText(/Unable to refresh request status. Previous verified status retained/).waitFor();
   assert.equal(await card.locator(".hive-request time").getAttribute("datetime"), lastChecked);
-  await card.getByText("Accepted for publication · 20 bytes measured. Preservation is unverified.").waitFor();
+  await card.getByText("Accepted for publication · 20 bytes measured.").waitFor();
   await openPublications(page, true);
   const requestSource = page.getByLabel("Pin request source", { exact: true });
   await requestSource.selectOption("founding");
@@ -497,10 +518,10 @@ test("zero-storage plans and My Hive subsections remain usable with keyboard and
   await openWorkspace(page, "Storage");
   await page.getByLabel("Storage allowance").selectOption("custom");
   await page.getByLabel("Custom allowance (MB)").fill("1");
-  await waitForText(page, "#storage-plan-percentage", "<1%");
-  await page.getByRole("slider", { name: /Reserve free space/ }).press("Home");
-  await waitForText(page, "#storage-reserve-percent", "30%");
-  await waitForText(page, "#pin-capacity-value", "0.7 MB");
+  await waitForText(page, "#capacity-value", "1 MB");
+  assert.equal(await page.locator("#storage-plan-ring").getByText("%", { exact: false }).count(), 0);
+  assert.equal(await page.locator("#storage-allocation-bar > span").count(), 2);
+  assert.equal(await page.locator("#storage-plan-ring").evaluate((ring) => ring.style.getPropertyValue("--plan-used")), "0.002%");
   await page.getByLabel("Custom allowance (MB)").fill("0");
   await waitForText(page, "#storage-overage", "20 bytes above planned capacity");
   await waitForText(page, "#storage-plan-description", "No planned pin capacity");
@@ -565,7 +586,7 @@ test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the 
   await waitForText(page, "#moop-status-badge", "Eligible");
   await page.keyboard.press("Escape");
   await page.locator("#request-preservation").click();
-  await waitForText(page, "#moop-status-badge", "Eligible");
+  await waitForText(page, "#request-wallet-status", "Eligible to submit a Pin Request");
   await waitForText(page, "#wallet-button-label", "volunteer-test.eth");
   assert.equal(await page.locator("#connect-wallet-button").getAttribute("title"), `volunteer-test.eth (${firstAccount.address})`);
   assert.match(await page.locator("#connect-wallet-button").getAttribute("aria-label"), /volunteer-test\.eth/);
@@ -577,17 +598,22 @@ test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the 
   await waitForText(page, "#cid-form-message", "Signature verified and request saved locally");
   await openMyRequests(page);
   const card = page.locator(".cid-card").filter({ hasText: "Browser-signed request" });
-  await card.getByText("Signature verified", { exact: true }).waitFor();
-  await card.getByText("Saved locally", { exact: true }).waitFor();
+  await card.getByText("Signed and saved locally", { exact: true }).waitFor();
+  assert.equal(await card.getByText("Signature verified", { exact: true }).isVisible(), false);
   await card.getByText("Request details").click();
+  await card.getByText("Signature verified", { exact: true }).waitFor();
   assert.match(await card.textContent(), /Verified in this browser · 1 MOOP/);
   await card.getByRole("button", { name: "Copy CID" }).click();
   await waitForText(page, "#catalog-message", "CID copied");
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), cid);
-  await card.getByRole("button", { name: "Copy JSON" }).click();
-  await waitForText(page, "#catalog-message", "Request JSON copied");
+  assert.equal(await card.getByRole("button", { name: "Copy JSON" }).isVisible(), false);
+  await card.getByRole("button", { name: "Request JSON tools" }).click();
+  const requestExport = page.locator("#json-export-tools");
+  await requestExport.getByRole("button", { name: "Copy JSON" }).click();
+  await waitForText(page, "#advanced-export-message", "Request JSON copied");
   const copied = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-  const [download] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Export JSON" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download"), requestExport.getByRole("button", { name: "Export JSON" }).click()]);
+  await closeSettings(page);
   assert.match(download.suggestedFilename(), /^pin-request-0x[a-f0-9]{64}\.json$/);
   assert.deepEqual(JSON.parse(await readFile(await download.path(), "utf8")), copied);
   assert.deepEqual(Object.keys(copied).sort(), ["domain", "primaryType", "request", "signature"]);
@@ -596,7 +622,7 @@ test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the 
   assert.equal(mock.history.filter((method) => method === "eth_requestAccounts").length, 1);
   assert.ok(mock.history.every((method) => allowedRpc.has(method)));
   await page.reload();
-  await card.getByText("Signature verified").waitFor();
+  await card.getByText("Signed and saved locally").waitFor();
   await page.getByRole("button", { name: /^Wallet settings for/ }).click();
   await page.getByRole("button", { name: "Disconnect wallet" }).click();
   await page.reload();
@@ -668,10 +694,12 @@ test("catches a silent wallet change on tab return and keeps request creation in
   assert.equal(await page.getByRole("button", { name: "Confirm pin" }).isVisible(), false);
   await page.locator("#change-pin-cid").click();
   await page.getByRole("button", { name: "Request Pin to Hive", exact: true }).click();
-  await waitForText(page, "#moop-status-badge", "Eligible");
+  await waitForText(page, "#request-wallet-status", "Eligible to submit a Pin Request");
   await review(page, "Review kept during wallet check");
+  await page.locator("#connect-wallet-button").click();
   await page.getByRole("button", { name: "Check MOOP balance" }).click();
   await page.waitForFunction(() => document.getElementById("check-moop-balance").getAttribute("aria-busy") === "false");
+  await page.keyboard.press("Escape");
   assert.equal(await page.locator("#request-review").isVisible(), true);
   assert.equal(await page.locator("#cid-input").inputValue(), cid);
 
@@ -712,6 +740,12 @@ test("wallet dropdown supports keyboard, clipboard and mobile dismissal independ
     await trigger.click();
     const bounds = await wallet.boundingBox();
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= 650);
+    const networkLines = await wallet.locator("#wallet-network").evaluate((node) => {
+      const text = document.createRange();
+      text.selectNodeContents(node);
+      return text.getClientRects().length;
+    });
+    assert.equal(networkLines, 1, `Ethereum mainnet wraps at ${width}px`);
     await page.mouse.click(2, 2);
     await wallet.waitFor({ state: "hidden" });
   }
@@ -721,22 +755,124 @@ test("wallet dropdown supports keyboard, clipboard and mobile dismissal independ
   assert.equal(await wallet.isVisible(), false);
   assert.equal(await settings.getByRole("button", { name: "Check MOOP balance" }).count(), 0);
   await settings.getByText("Preferences", { exact: true }).click();
-  await settings.getByLabel("Storage allowance").selectOption("600");
-  await settings.getByRole("button", { name: "Save Preferences" }).click();
-  await settings.getByRole("button", { name: "Close settings" }).click();
+  assert.equal(await settings.getByLabel("Storage allowance").count(), 0);
+  await settings.getByRole("button", { name: "Open storage preferences" }).click();
+  await settings.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.id === "storage-preferences-heading");
+  await page.getByLabel("Storage allowance").selectOption("600");
+  await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.reload();
   await openWorkspace(page, "Storage");
   assert.equal(await page.getByLabel("Storage allowance").inputValue(), "600");
   assert.ok(!mock.history.includes("eth_requestAccounts"));
 });
 
-/* START: Community feed and volunteer browser flows */
-const feedSection = (page) => page.locator("#community-feeds");
+test("request eligibility uses the single wallet dropdown and keeps the draft across network changes", { timeout: 30_000 }, async (testContext) => {
+  const { page, mock } = await fixture(testContext);
+  await page.getByRole("button", { name: "Request Pin to Hive", exact: true }).click();
+  const context = page.locator("#request-wallet-status");
+  const wallet = page.getByRole("dialog", { name: "Wallet", exact: true });
+  const opener = page.getByRole("button", { name: "Open wallet", exact: true });
+  await context.getByText("Connect a wallet to sign.", { exact: true }).waitFor();
+  assert.equal(await page.locator("#moop-eligibility").count(), 1);
+  assert.equal(await page.locator("#request-panel #moop-eligibility").count(), 0);
+  assert.equal(await wallet.isVisible(), false);
+  assert.equal(await page.getByRole("button", { name: "Review request" }).isDisabled(), true);
+  await page.locator("#cid-title").fill("Contextual wallet draft");
+  await opener.press("Enter");
+  await wallet.waitFor();
+  assert.equal(await mock.history.filter((method) => method === "eth_requestAccounts").length, 0);
+  await page.keyboard.press("Escape");
+  await wallet.waitFor({ state: "hidden" });
+  assert.equal(await opener.evaluate((node) => document.activeElement === node), true);
+  await opener.click();
+  mock.chain = "0x89";
+  await wallet.getByRole("button", { name: "Connect wallet", exact: true }).click();
+  await wallet.getByText("Wrong network", { exact: true }).waitFor();
+  await wallet.getByRole("button", { name: "Close wallet" }).click();
+  await context.getByText("Switch your wallet to Ethereum mainnet.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Review request" }).isDisabled(), true);
+  mock.chain = "0x1";
+  await page.evaluate(() => window.mockWalletEvent("chainChanged", "0x1"));
+  await context.getByText("Eligible to submit a Pin Request.", { exact: true }).waitFor();
+  assert.equal(await opener.isVisible(), false);
+  assert.equal(await page.getByRole("button", { name: "Review request" }).isEnabled(), true);
+  await openWorkspace(page, "Storage");
+  await openWorkspace(page, "Pin");
+  assert.equal(await page.locator("#cid-title").inputValue(), "Contextual wallet draft");
+  assert.equal(mock.history.filter((method) => method === "eth_requestAccounts").length, 1);
+});
 
+test("the storage dashboard updates before saving, and only saved preferences survive a reload", { timeout: 30_000 }, async (testContext) => {
+  const { page } = await fixture(testContext, { wallet: false });
+  await openWorkspace(page, "Storage");
+  const allowance = page.getByLabel("Storage allowance");
+  const capacity = page.locator("#remaining-storage-value");
+  assert.ok((await page.locator("#storage-plan-ring").boundingBox()).width > 80);
+  assert.equal(await capacity.textContent(), "250 MB");
+  await allowance.selectOption("1000");
+  assert.equal(await capacity.textContent(), "1 GB");
+  assert.match(await page.locator("#storage-allocation-bar").getAttribute("aria-label"), /1 GB remaining/);
+  assert.equal(await page.evaluate((key) => localStorage.getItem(key), APP_CONFIG.preferencesStorageKey), null);
+  await page.reload();
+  assert.equal(await allowance.inputValue(), "250");
+  await allowance.selectOption("600");
+  await page.getByRole("button", { name: "Save Preferences" }).click();
+  await page.reload();
+  assert.equal(await allowance.inputValue(), "600");
+  assert.equal(await capacity.textContent(), "600 MB");
+});
+
+test("legacy plans keep their exact allowance across reloads until explicitly replaced", { timeout: 30_000 }, async (testContext) => {
+  const { page } = await fixture(testContext, { wallet: false });
+  const legacy = JSON.stringify({ storageMb: 501, spareCapacityPercent: 30 });
+  await page.evaluate(({ key, data }) => localStorage.setItem(key, data), { key: APP_CONFIG.legacyPreferencesStorageKey, data: legacy });
+  await openWorkspace(page, "Storage");
+  for (let pass = 0; pass < 2; pass++) {
+    await page.reload();
+    await waitForText(page, "#frame-capacity", "350.7 MB planned");
+    assert.equal(await page.getByLabel("Storage allowance").inputValue(), "custom");
+    assert.equal(await page.getByLabel("Custom allowance (MB)").inputValue(), "350.7");
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), APP_CONFIG.preferencesStorageKey), null);
+  }
+  await page.getByRole("button", { name: "Save Preferences" }).click();
+  assert.equal(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).planBytes, APP_CONFIG.preferencesStorageKey), "350700000");
+  await page.getByLabel("Storage allowance").selectOption("500");
+  await waitForText(page, "#frame-capacity", "500 MB planned");
+  await page.getByRole("button", { name: "Save Preferences" }).click();
+  await page.reload();
+  assert.equal(await page.getByLabel("Storage allowance").inputValue(), "500");
+  assert.equal(await page.evaluate((key) => localStorage.getItem(key), APP_CONFIG.legacyPreferencesStorageKey), legacy);
+});
+
+test("advanced tools stay in Settings, preserve unfinished inputs, and restore keyboard focus", { timeout: 30_000 }, async (testContext) => {
+  const { page } = await fixture(testContext, { wallet: false });
+  const cidField = page.locator("#cid-input");
+  await cidField.fill(cid);
+  const trigger = page.getByRole("button", { name: "Settings", exact: true });
+  await trigger.press("Enter");
+  const advanced = page.locator("#settings-advanced");
+  assert.equal(await advanced.getAttribute("open"), null);
+  assert.equal(await page.locator("main #manual-pinning, main #request-import-form, main #feed-import-form").count(), 0);
+  await openAdvanced(page, "request-import-tools");
+  await page.locator("#request-import-json").fill('{"request":');
+  await openAdvanced(page, "manual-pinning");
+  await page.locator("#manual-pin-cid").fill(`ipfs://${cid}/nested/file`);
+  await page.getByRole("button", { name: "Show pin commands" }).press("Enter");
+  await page.getByRole("button", { name: "Use root CID", exact: true }).press("Enter");
+  await waitForText(page, "#pin-command-list", `ipfs pin add ${cid}`);
+  await page.keyboard.press("Escape");
+  await page.locator("#app-settings").waitFor({ state: "hidden" });
+  assert.equal(await trigger.evaluate((button) => document.activeElement === button), true);
+  await openAdvanced(page, "request-import-tools");
+  assert.equal(await page.locator("#request-import-json").inputValue(), '{"request":');
+  assert.equal(await cidField.inputValue(), cid);
+  await closeSettings(page);
+});
+
+/* START: Community feed and volunteer browser flows */
 async function importFeed(page, text, { file = false, expectedCid, expectedPublisher } = {}) {
-  await openFeedTools(page);
-  const details = feedSection(page).locator(".feed-tools > details").filter({ has: page.locator("#feed-import-form") });
-  if (await details.getAttribute("open") === null) await details.locator("summary").click();
+  const details = await openAdvanced(page, "feed-import-tools");
   if (file) {
     await page.locator("#feed-import-file").setInputFiles({ name: "feed.json", mimeType: "application/json", buffer: Buffer.from(text) });
   } else {
@@ -755,7 +891,7 @@ test("creates and exports a feed, then imports and volunteers offline in a walle
   const source = await fixture(testContext, { wallet: false });
   const envelopes = await Promise.all([createEnvelope("Local library archive"), createEnvelope("Historical maps")]);
   await openMyRequests(source.page);
-  await source.page.getByText("Import signed request", { exact: true }).click();
+  await openAdvanced(source.page, "request-import-tools");
   for (const envelope of envelopes) {
     await source.page.locator("#request-import-json").fill(JSON.stringify(envelope));
     await source.page.locator("#import-request-button").click();
@@ -769,8 +905,9 @@ test("creates and exports a feed, then imports and volunteers offline in a walle
   const preview = source.page.locator("#feed-preview");
   await preview.getByText("Publication not confirmed", { exact: true }).waitFor();
   await preview.getByText("2 valid · 0 expired · 0 with issues").waitFor();
-  await exposeFeedJson(preview);
-  const [download] = await Promise.all([source.page.waitForEvent("download"), preview.getByRole("button", { name: "Export Pin Request Feed" }).click()]);
+  const feedExport = await exposeFeedJson(source.page, preview);
+  const [download] = await Promise.all([source.page.waitForEvent("download"), feedExport.getByRole("button", { name: "Export Pin Request Feed" }).click()]);
+  await closeSettings(source.page);
   const text = await readFile(await download.path(), "utf8");
   const { feed } = await parseFeedJson(text);
   assert.deepEqual(feed.requests.map(({ requestId }) => requestId).sort(), envelopes.map(({ request }) => request.requestId).sort());
@@ -805,8 +942,11 @@ test("creates and exports a feed, then imports and volunteers offline in a walle
   assert.equal(await contentLink.getAttribute("href"), `https://ipfs.io/ipfs/${cid}`);
   assert.equal(await contentLink.getAttribute("target"), "_blank");
   assert.equal(await contentLink.getAttribute("rel"), "noopener noreferrer");
-  await card.getByRole("button", { name: "Copy verified request JSON" }).click();
-  await waitForText(page, "#feed-request-message", "Request JSON copied");
+  assert.equal(await card.getByRole("button", { name: "Copy verified request JSON" }).isVisible(), false);
+  await card.getByRole("button", { name: "Request JSON tools" }).click();
+  await page.getByRole("button", { name: "Copy verified request JSON" }).click();
+  await waitForText(page, "#advanced-export-message", "Request JSON copied");
+  await closeSettings(page);
   assert.equal(requireValidSignature(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))), firstAccount.address);
   await card.getByRole("button", { name: "Add to Local Requests" }).click();
   await card.getByText("Saved locally", { exact: true }).waitFor();
@@ -815,7 +955,7 @@ test("creates and exports a feed, then imports and volunteers offline in a walle
   assert.equal(await page.locator("#imported-feed-count").textContent(), "1");
 
   await card.getByRole("button", { name: "How to pin" }).click();
-  assert.equal(await page.getByLabel("IPFS CID", { exact: true }).inputValue(), cid);
+  assert.equal(await page.locator("#manual-pin-cid").inputValue(), cid);
   assert.deepEqual(await page.locator("#pin-command-list code").allTextContents(), [`ipfs pin add ${cid}`, `ipfs pin ls ${cid}`, "ipfs pin verify"]);
   await page.getByRole("button", { name: "Copy pin add" }).click();
   await waitForText(page, "#pin-tool-message", "Command copied");
@@ -831,8 +971,8 @@ test("creates and exports a feed, then imports and volunteers offline in a walle
   await page.getByText("Self-reported pins (1)").click();
   await page.locator("#personal-pins-list").getByText("Self-reported · unverified").waitFor();
   await openWorkspace(page, "Pin");
-  await page.getByText("Manual pinning", { exact: true }).click();
-  await page.locator("#cid-input").fill(cid);
+  await openAdvanced(page, "manual-pinning");
+  await page.locator("#manual-pin-cid").fill(cid);
   await page.getByRole("button", { name: "Show pin commands" }).click();
   assert.equal(await page.getByLabel("Personal pin status").inputValue(), "pinned");
   await openSavedFeeds(page);
@@ -854,7 +994,7 @@ test("reports partial feed failures and identifier conflicts while preserving un
   const text = JSON.stringify({ ...body, feedId: await identifyFeed(body) });
   const oversized = page.locator("#feed-import-file");
   await openFeedTools(page);
-  await page.getByText("Import Pin Request Feed", { exact: true }).click();
+  await openAdvanced(page, "feed-import-tools");
   await oversized.setInputFiles({ name: "oversized.json", mimeType: "application/json", buffer: Buffer.alloc(262145) });
   await page.getByRole("button", { name: "Verify and Import Pin Request Feed" }).click();
   await waitForText(page, "#feed-import-message", "256 KiB or smaller");
@@ -882,7 +1022,7 @@ test("reports partial feed failures and identifier conflicts while preserving un
   await page.getByRole("heading", { name: "Expired archive" }).waitFor();
   assert.equal(await page.locator("#feed-request-list").getByRole("button", { name: "Add to Local Requests" }).count(), 0);
   await filter.selectOption("verified");
-  await page.locator("#feed-request-list summary").click();
+  await page.locator("#feed-request-list .request-card-details > summary").click();
   assert.equal(await page.locator("#feed-request-list").getByRole("button", { name: "Add to Local Requests" }).count(), 1);
   await filter.selectOption("invalid");
   await page.getByRole("heading", { name: "Invalid record 2" }).waitFor();
@@ -949,8 +1089,9 @@ test("publishes a signed snapshot export from My Requests and verifies and refre
   await preview.getByText("Pin Request Publisher signature verified").waitFor();
   await preview.getByRole("button", { name: "Save Pin Request Feed" }).click();
   await waitForText(source.page, "#feed-create-message", "Pin Request Feed saved in this browser");
-  await exposeFeedJson(preview);
-  const [download] = await Promise.all([source.page.waitForEvent("download"), preview.getByRole("button", { name: "Export Pin Request Feed" }).click()]);
+  const feedExport = await exposeFeedJson(source.page, preview);
+  const [download] = await Promise.all([source.page.waitForEvent("download"), feedExport.getByRole("button", { name: "Export Pin Request Feed" }).click()]);
+  await closeSettings(source.page);
   const bytes = await readFile(await download.path());
   const text = bytes.toString("utf8");
   assert.equal((await parseFeedJson(text)).publisherAddress, firstAccount.address);
@@ -1052,10 +1193,11 @@ test("publishes only after explicit confirmation and keeps verified sharing acti
   await settings.getByRole("button", { name: "Close settings" }).click();
   await openMyRequests(page);
   const envelope = await createEnvelope("Publication fixture");
-  await page.getByText("Import signed request", { exact: true }).click();
+  await openAdvanced(page, "request-import-tools");
   await page.locator("#request-import-json").fill(JSON.stringify(envelope));
   await page.locator("#import-request-button").click();
   await waitForText(page, "#request-import-message", "Request saved locally");
+  await closeSettings(page);
   await page.getByRole("button", { name: "Publish Pin Requests" }).click();
   await page.getByRole("checkbox", { name: "Publication fixture" }).check();
   await continuePublication(page);
@@ -1064,11 +1206,13 @@ test("publishes only after explicit confirmation and keeps verified sharing acti
   await page.waitForFunction(() => document.getElementById("feed-version-summary").textContent.includes("Publication version 1"));
   await page.getByRole("button", { name: "Sign and Preview Pin Requests" }).click();
   const preview = page.locator("#feed-preview");
-  await exposeFeedJson(preview);
+  const feedExport = await exposeFeedJson(page, preview);
   assert.equal(await page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true }))), false);
-  await preview.getByRole("button", { name: "Copy exact JSON" }).click();
+  await feedExport.getByRole("button", { name: "Copy exact JSON" }).click();
+  await waitForText(page, "#advanced-export-message", "Feed JSON copied");
   const clipboard = await page.evaluate(() => navigator.clipboard.readText());
-  const [download] = await Promise.all([page.waitForEvent("download"), preview.getByRole("button", { name: "Export Pin Request Feed" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download"), feedExport.getByRole("button", { name: "Export Pin Request Feed" }).click()]);
+  await closeSettings(page);
   const exact = await readFile(await download.path());
   assert.equal(clipboard.replace(/\r\n/g, "\n"), exact.toString("utf8"));
   const firstPublication = (await parseFeedJson(exact.toString("utf8"))).feed;
@@ -1135,9 +1279,10 @@ test("publishes only after explicit confirmation and keeps verified sharing acti
   await waitForText(page, "#feed-version-summary", "Publication version 2");
   await page.getByRole("button", { name: "Sign and Preview Pin Requests" }).click();
   await preview.getByText("Pin Request Publisher signature verified").waitFor();
-  await exposeFeedJson(preview);
+  const secondExport = await exposeFeedJson(page, preview);
   const [secondDownload] = await Promise.all([page.waitForEvent("download"),
-    preview.getByRole("button", { name: "Export Pin Request Feed" }).click()]);
+    secondExport.getByRole("button", { name: "Export Pin Request Feed" }).click()]);
+  await closeSettings(page);
   const second = (await parseFeedJson(await readFile(await secondDownload.path(), "utf8"))).feed;
   assert.equal(second.sequence, 2);
   assert.equal(second.previousSnapshotCid, address);
@@ -1148,10 +1293,16 @@ test("publishes only after explicit confirmation and keeps verified sharing acti
   await preview.getByText(/This preview uses earlier choices/).waitFor();
   assert.equal(await preview.getByRole("button", { name: "Publish Pin Requests to IPFS" }).count(), 0);
   await preview.getByRole("button", { name: "Discard preview" }).click();
-  await page.getByText("Advanced Publishing Details", { exact: true }).click();
+  await page.getByRole("button", { name: "Advanced Publishing Details", exact: true }).click();
   await page.getByRole("checkbox", { name: "Set publication history manually" }).check();
+  await page.getByLabel("Publication Version", { exact: true }).fill("");
+  await closeSettings(page);
+  await page.getByRole("button", { name: "Sign and Preview Pin Requests" }).click();
+  await page.locator("#app-settings").waitFor();
+  assert.equal(await page.locator("#feed-advanced").getAttribute("open"), "");
   await page.getByLabel("Publication Version", { exact: true }).fill("2");
   await page.getByLabel("Previous Publication CID", { exact: true }).fill(address);
+  await closeSettings(page);
   await page.getByRole("button", { name: "Sign and Preview Pin Requests" }).click();
   await waitForText(page, "#feed-create-message", "The preceding publication does not match this wallet");
   assert.equal(writes, 2);
@@ -1192,7 +1343,7 @@ test("Explore deduplicates across snapshots, groups CID aliases and sorts known 
   await search.fill(secondAccount.address.toLowerCase());
   assert.deepEqual(await cards.locator("h4").allTextContents(), ["Second archive signer"]);
   await waitForText(page, "#explore-contribution-count", "No IPFS node connected");
-  await cards.locator("summary").click();
+  await cards.locator(".request-card-details > summary").click();
   await cards.getByRole("button", { name: "Add to Local Requests" }).click();
   await waitForText(page, "#feed-request-message", "Verified request saved");
   await openSavedFeeds(page);
@@ -1212,7 +1363,7 @@ test("community tools and navigation fit all required viewport widths and work b
   await openSavedFeeds(page);
   await page.locator("#saved-feed-list .request-card-details summary").click();
   await showExploreFeed(page);
-  await page.locator("#feed-request-list summary").click();
+  await page.locator("#feed-request-list .request-card-details > summary").click();
   await openFeedTools(page);
   await page.getByText("Discover from IPFS or IPNS", { exact: true }).click();
   assert.equal(await page.getByRole("button", { name: "Find Pin Requests" }).isVisible(), true);
@@ -1237,8 +1388,8 @@ test("community tools and navigation fit all required viewport widths and work b
     assert.ok(size.document <= width + 1, `horizontal overflow at ${width}px (${size.document}px)`);
   }
   await navigation.getByRole("tab", { name: "Explore" }).press("Home");
-  await page.getByText("Manual pinning", { exact: true }).click();
-  await page.locator("#cid-input").fill(`${cid};invalid`);
+  await openAdvanced(page, "manual-pinning");
+  await page.locator("#manual-pin-cid").fill(`${cid};invalid`);
   await page.getByRole("button", { name: "Show pin commands" }).click();
   await waitForText(page, "#pin-tool-message", "valid CIDv0 or CIDv1");
   assert.equal(await page.locator("#pin-command-output").isHidden(), true);
@@ -1508,7 +1659,7 @@ test("Edge pairs inline, verifies two mock Kubo pin writes, and separates existi
   await showExploreFeed(page);
   const measuredCard = page.locator(".community-request-card").filter({ hasText: untrustedTitle });
   await measuredCard.getByText("130 bytes measured").waitFor();
-  await measuredCard.locator("summary").click();
+  await measuredCard.locator(".request-card-details > summary").click();
   await measuredCard.getByRole("button", { name: "Add to Local Requests" }).click();
   await measuredCard.getByText("Saved locally", { exact: true }).waitFor();
   await openWorkspace(page, "My Hive");
@@ -1532,7 +1683,7 @@ test("Edge pairs inline, verifies two mock Kubo pin writes, and separates existi
   assert.equal(await page.locator("#existing-pins-list li").count(), 1);
 
   await openWorkspace(page, "Storage");
-  await page.getByText("Technical details · local storage", { exact: true }).click();
+  await openAdvanced(page, "kubo-storage");
   await page.getByRole("button", { name: "Refresh storage metrics" }).click();
   await waitForText(page, "#kubo-metrics-message", "Local storage metrics refreshed");
   await page.locator("#kubo-metrics-result").getByText("Kubo storage setting (StorageMax)", { exact: true }).waitFor();
@@ -1637,6 +1788,7 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   await importFeed(page, feed.text);
   await waitForText(page, "#feed-import-message", "Feed imported locally");
   assert.deepEqual(calls, ["/health"]);
+  await closeSettings(page);
   await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
   const checkConnection = page.locator("#check-companion-connection");
   await checkConnection.click();
@@ -1668,7 +1820,7 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   const card = page.locator(".community-request-card");
   await showExploreFeed(page);
   await card.getByRole("button", { name: "Review and Pin" }).waitFor();
-  await card.locator("summary").click();
+  await card.locator(".request-card-details > summary").click();
   assert.equal(await card.getByRole("button", { name: "Pin locally" }).count(), 0);
   statusOverride = "pinned";
   await card.getByRole("button", { name: "Check local pin status" }).click();
@@ -1745,7 +1897,7 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   await page.getByText("Measurement details", { exact: true }).click();
   await waitForText(page, "#explore-contribution-count", "1 confirmed contribution recorded for this node");
   await openWorkspace(page, "Storage");
-  await waitForText(page, "#remaining-storage-value", "before unmeasured pins");
+  await waitForText(page, "#storage-plan-description", "Contribution size unknown");
   await waitForText(page, "#storage-measured", "Size unknown · 1 unmeasured");
   await openWorkspace(page, "Explore");
   await card.locator("[data-local-pin-evidence]").getByText("Pinned on this device", { exact: false }).waitFor();
@@ -1787,7 +1939,7 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   measuredContent = { bytes: "20", blocks: "1" };
   await page.locator("#review-local-pin").click();
   await review.getByText("20 bytes", { exact: true }).waitFor();
-  await review.getByText("before unmeasured pins. Content fits within this estimate.", { exact: false }).waitFor();
+  await review.getByText("Remaining planned capacity is unknown because recorded sizes are unavailable.").waitFor();
   await review.getByRole("button", { name: "Confirm pin", exact: true }).click();
   await waitForText(page, "#local-pin-status", "Pin failed");
   await page.getByRole("heading", { name: "Pin not confirmed" }).waitFor();
@@ -1805,19 +1957,24 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
 
   pendingLookup = Promise.withResolvers();
   testContext.after(pendingLookup.resolve);
+  const writesBeforeManual = calls.filter((call) => call === "/pin").length;
   statusOverride = "indirect";
   await page.locator("#check-local-pin").click();
   await waitForText(page, "#local-pin-status", "Checking whether this content is pinned");
   const alternateCid = "QmRTV3h1jLcACW4FRfdisokkQAk4E4qDhUzGpgdrd4JAFy";
   await page.getByRole("button", { name: "Help", exact: true }).click();
   await page.getByRole("button", { name: "Open manual pinning" }).click();
-  await page.locator("#cid-input").fill(alternateCid);
+  await page.locator("#manual-pin-cid").fill(alternateCid);
   await page.getByRole("button", { name: "Show pin commands" }).click();
   pendingLookup.resolve();
   await page.waitForFunction(() => !document.getElementById("check-local-pin").disabled);
   await waitForText(page, "#pin-command-list", alternateCid);
-  assert.equal(await page.locator("#local-pin-panel").isHidden(), true);
-  assert.equal(await page.locator("#review-local-pin").isHidden(), true);
+  assert.equal(await page.locator("#app-settings").isVisible(), true);
+  await closeSettings(page);
+  await waitForText(page, "#local-pin-status", "kept on this device as part of another pin");
+  assert.equal(await page.locator("#local-pin-panel").isVisible(), true);
+  assert.equal(await page.getByRole("button", { name: "Confirm pin", exact: true }).isVisible(), false);
+  assert.equal(calls.filter((call) => call === "/pin").length, writesBeforeManual);
 });
 
 test("CID health preserves the last gateway success, measures local evidence, and records unverified reports", { timeout: 30_000 }, async (testContext) => {
@@ -1859,7 +2016,7 @@ test("CID health preserves the last gateway success, measures local evidence, an
   await section.getByText("Example operator", { exact: true }).waitFor();
   assert.match(await page.locator("#cid-health-result").textContent(), /Verified remote replicasUnavailable/);
   await openWorkspace(page, "Storage");
-  await page.getByText("Technical details · local storage", { exact: true }).click();
+  await openAdvanced(page, "kubo-storage");
   await page.getByRole("button", { name: "Refresh storage metrics" }).click();
   await waitForText(page, "#kubo-metrics-message", "Connect IPFS Desktop from Settings first");
   await openWorkspace(page, "Pin");
@@ -1880,7 +2037,7 @@ test("signature decline and verified local save use distinct notifications with 
   const { page, mock } = await fixture(testContext, { connected: true });
   await page.clock.install();
   await page.locator("#request-preservation").click();
-  await waitForText(page, "#moop-verification-message", "Your wallet holds");
+  await waitForText(page, "#request-wallet-status", "Eligible to submit a Pin Request");
   await review(page, "Notification request");
   mock.signError = 4001;
   await page.locator("#sign-request-button").click();
@@ -1906,7 +2063,7 @@ test("oversized pasted request or feed JSON is rejected rather than truncated in
   const { page } = await fixture(testContext, { wallet: false });
   const envelope = await createEnvelope("Oversized paste");
   await openMyRequests(page);
-  await page.getByText("Import signed request", { exact: true }).click();
+  await openAdvanced(page, "request-import-tools");
   await page.locator("#request-import-json").fill(JSON.stringify(envelope).padEnd(8193));
   await page.locator("#import-request-button").click();
   await waitForText(page, "#request-import-message", "8 KB or smaller");
@@ -1925,7 +2082,9 @@ test("wallet account and network transitions block stale signing and clear stale
   mock.balance = unit - 1n;
   await page.getByRole("button", { name: "Sign and save" }).click();
   await waitForText(page, "#cid-form-message", "needs at least 1 MOOP");
+  await page.locator("#connect-wallet-button").click();
   await waitForText(page, "#moop-status-badge", "Not eligible");
+  await page.keyboard.press("Escape");
   assert.equal(mock.history.filter((method) => method === "eth_signTypedData_v4").length, 0);
 
   mock.balance = unit;
@@ -1946,8 +2105,10 @@ test("wallet account and network transitions block stale signing and clear stale
   await waitForText(page, "#cid-form-message", "Approve the typed pin request");
   mock.chain = "0x89";
   await page.evaluate(() => window.mockWalletEvent("chainChanged", "0x89"));
+  await page.locator("#connect-wallet-button").click();
   await waitForText(page, "#moop-status-badge", "Wrong network");
   assert.equal(await page.locator("#wallet-connection-status").getAttribute("data-tone"), "success");
+  await page.keyboard.press("Escape");
   finishSignature();
   await waitForText(page, "#cid-form-message", "wallet account or network changed");
   assert.equal(await page.locator("#cid-list .cid-card").count(), 0);
@@ -1955,7 +2116,7 @@ test("wallet account and network transitions block stale signing and clear stale
 
   mock.account = null;
   await page.evaluate(() => window.mockWalletEvent("disconnect"));
-  await waitForText(page, "#wallet-connection-status", "Not connected");
+  await waitForText(page, "#request-wallet-status", "Connect a wallet to sign");
   assert.equal(await page.locator("#connect-wallet-button").getAttribute("title"), "");
   assert.equal(await page.locator("#moop-wallet-ens").isHidden(), true);
   assert.ok(mock.history.every((method) => allowedRpc.has(method)));
@@ -1973,7 +2134,7 @@ test("imports shared JSON safely, handles file and duplicate errors, and surface
   await openMyRequests(mirror);
   await page.bringToFront();
   await openMyRequests(page);
-  await page.getByText("Import signed request", { exact: true }).click();
+  await openAdvanced(page, "request-import-tools");
   const submit = page.getByRole("button", { name: "Verify and import" });
   await page.locator("#request-import-json").fill(JSON.stringify({ ...envelope, request: { ...envelope.request, title: "Tampered" } }));
   await submit.click();
@@ -1986,23 +2147,28 @@ test("imports shared JSON safely, handles file and duplicate errors, and surface
   await fileInput.setInputFiles({ name: "request.json", mimeType: "application/json", buffer: Buffer.from(raw) });
   await submit.click();
   await waitForText(page, "#request-import-message", "Signature verified. Request saved locally.");
+  await closeSettings(page);
   const card = page.locator("#cid-list .cid-card");
   await card.getByRole("heading", { name: markupTitle }).waitFor();
   assert.equal(await card.locator("img").count(), 0);
   await card.getByText("Request details").click();
   await card.getByText("No local check recorded").waitFor();
-  await mirror.locator("#cid-list .cid-card").getByText("Signature verified").waitFor();
+  await mirror.locator("#cid-list .cid-card").getByText("Signed and saved locally").waitFor();
 
+  await openAdvanced(page, "request-import-tools");
   await page.locator("#request-import-json").fill(raw);
   await submit.click();
   await waitForText(page, "#request-import-message", "already saved locally");
+  await closeSettings(page);
   await page.locator("#request-filter").selectOption("expired");
   assert.equal(await card.count(), 0);
   await page.clock.fastForward(121_000);
   await card.getByText("Expired", { exact: true }).waitFor();
-  await card.getByText("Signature verified").waitFor();
+  await card.getByText("Signed and saved locally").waitFor();
+  await openAdvanced(page, "request-import-tools");
   await submit.click();
   await waitForText(page, "#request-import-message", "request has expired");
+  await closeSettings(page);
   await card.getByText("Request details").click();
   await card.getByRole("button", { name: "Delete locally" }).press("Enter");
   await waitForText(page, "#catalog-message", "deleted from this browser");
@@ -2033,23 +2199,22 @@ test("migrates legacy drafts, edits a CID without a wallet, and preserves storag
   assert.equal(await oldCard.count(), 0);
   await openWorkspace(page, "Storage");
   await page.locator("#storage-amount").selectOption("1000");
-  await page.locator("#spare-capacity").press("Home");
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.reload();
   assert.equal(await page.locator("#storage-amount").inputValue(), "1000");
-  assert.equal(await page.locator("#pin-capacity-value").textContent(), "700 MB");
-  assert.equal(await page.locator("#pin-count-value").textContent(), "7");
+  assert.equal(await page.locator("#capacity-value").textContent(), "1 GB");
+  assert.equal(await page.locator("#pin-count-value").textContent(), "10");
   await page.locator("#storage-amount").selectOption("custom");
   const customAllowance = page.getByLabel("Custom allowance (MB)");
   await customAllowance.fill("-1");
   await page.getByRole("button", { name: "Save Preferences" }).click();
-  await waitForText(page, "#preferences-message", "Enter a whole number");
+  await waitForText(page, "#preferences-message", "with up to six decimal places");
   await customAllowance.fill("2345");
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.reload();
   assert.equal(await page.locator("#storage-amount").inputValue(), "custom");
   assert.equal(await customAllowance.inputValue(), "2345");
-  assert.equal(await page.locator("#remaining-storage-value").textContent(), "1.64 GB");
+  assert.equal(await page.locator("#remaining-storage-value").textContent(), "2.35 GB");
 });
 
 test("nested IPFS links require an explicit root choice and pasted hosts receive no requests", { timeout: 30_000 }, async (testContext) => {
@@ -2071,7 +2236,7 @@ test("nested IPFS links require an explicit root choice and pasted hosts receive
   assert.equal(await page.locator("#cid-list .cid-value").textContent(), secondFixtureNode);
   await page.getByRole("button", { name: "Help", exact: true }).click();
   await page.getByRole("button", { name: "Open manual pinning" }).click();
-  await page.locator("#cid-input").fill(`https://paste-only.invalid/ipfs/${secondFixtureNode}?filename=readme`);
+  await page.locator("#manual-pin-cid").fill(`https://paste-only.invalid/ipfs/${secondFixtureNode}?filename=readme`);
   await page.getByRole("button", { name: "Show pin commands" }).click();
   await waitForText(page, "#pin-command-list", `ipfs pin add ${secondFixtureNode}`);
 });
@@ -2109,19 +2274,19 @@ test("unassigned contribution history preserves V10 storage math and reports cap
   }, { key: LEGACY_PIN_CONTRIBUTIONS_KEY, cid: legacyCid });
   await page.reload();
   await openWorkspace(page, "Storage");
-  for (const [id, value] of [["capacity-value", "500 MB"], ["reserve-value", "250 MB"],
-    ["pin-capacity-value", "250 MB"], ["remaining-storage-value", "243.35 MB"], ["storage-measured", "6.65 MB"]]) {
+  for (const [id, value] of [["capacity-value", "250 MB"], ["remaining-storage-value", "243.35 MB"], ["storage-measured", "6.65 MB"]]) {
     assert.equal(await page.locator(`#${id}`).textContent(), value);
   }
   assert.equal(await page.locator("#storage-measured-bytes").textContent(), "6,650,023 bytes");
+  await page.getByText("Planning details", { exact: true }).click();
   await waitForText(page, "#storage-history-source", "Older records · node unknown");
   assert.equal(await page.locator("#storage-overage").isHidden(), true);
   await page.locator("#storage-amount").selectOption("custom");
-  await page.getByLabel("Custom allowance (MB)").fill("10");
+  await page.getByLabel("Custom allowance (MB)").fill("5");
   await waitForText(page, "#storage-overage", "1.65 MB above planned capacity");
   assert.equal(await page.locator("#remaining-storage-value").textContent(), "0 MB");
-  assert.equal(await page.locator("#allocation-reserved").evaluate(({ style }) => style.flexGrow), "5");
-  assert.equal(await page.locator("#allocation-measured").evaluate(({ style }) => style.flexGrow), "5");
+  assert.equal(await page.locator("#allocation-remaining").evaluate(({ style }) => style.flexGrow), "0");
+  assert.equal(await page.locator("#allocation-measured").evaluate(({ style }) => Number(style.flexGrow)), 5_000_000);
   await openWorkspace(page, "My Hive");
   await page.getByText("Current pin status unchecked.", { exact: true }).waitFor();
   assert.equal(await page.locator("#pin-history-count").textContent(), "1");
@@ -2177,7 +2342,10 @@ test("a quota error leaves the verified signature available to export or save wi
   await page.getByRole("button", { name: "Sign and save" }).click();
   await page.getByRole("heading", { name: "Signed request awaiting local save" }).waitFor();
   assert.equal(await page.locator("#cid-list .cid-card").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Export signed JSON" }).isVisible(), false);
+  await page.locator("#request-recovery").press("Enter");
   await page.getByRole("button", { name: "Export signed JSON" }).waitFor();
+  await closeSettings(page);
   await page.evaluate(() => { window.mockBlockRequestWrite = false; });
   await page.getByRole("button", { name: "Retry local save" }).click();
   await waitForText(page, "#cid-form-message", "Signature verified and request saved locally");
@@ -2197,7 +2365,8 @@ test("the app frame keeps one workspace visible and preserves CID and review sta
   assert.equal(await page.getByRole("button", { name: "Pin to My Device", exact: true }).isVisible(), true);
   await review(page, longTitle);
   await openMyRequests(page);
-  await page.getByText("Import signed request", { exact: true }).click();
+  await openAdvanced(page, "request-import-tools");
+  await closeSettings(page);
   await page.locator(".request-card-details summary").click();
   const duplicates = await page.locator("[id]").evaluateAll((nodes) => {
     const ids = nodes.map(({ id }) => id);

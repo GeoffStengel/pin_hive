@@ -470,7 +470,7 @@ export function initializeLocalPinning({
 
   function startConnectionWatch() {
     if (!supported) {
-      setConnection("unavailable", "Open PinHive from its local 127.0.0.1 address to connect to IPFS Desktop.");
+      setConnection("unavailable", "Open PinHive from its exact local 127.0.0.1 address to connect to IPFS Desktop.", { startup: true });
       return;
     }
     if (watchingConnection) return;
@@ -858,7 +858,7 @@ export function initializeLocalPinning({
   });
 
   setConnection("ready", supported ? "Connect IPFS Desktop to manage pins on this device." :
-    "Open the locally served PinHive site at http://127.0.0.1:8000 to connect. Manual pin commands are available here.");
+    "Open the locally served PinHive site to connect. Manual commands are under Settings → Advanced Tools.");
   refreshRecordedSizes();
   window.addEventListener("storage", ({ key }) => {
     if (key === PIN_CONTRIBUTIONS_KEY || key === LEGACY_PIN_CONTRIBUTIONS_KEY || key === null) {

@@ -13,7 +13,7 @@ import { checkGatewayHealth, discoverFeed, feedBlockCid, gatewayContentUrl, pars
 import { createRequestStore } from "../js/request-store.js";
 import { nextPublication } from "../js/publication-history.js";
 import { formatStorageSize } from "../js/storage-size.js";
-import { calculateStoragePlan } from "../js/storage-plan.js";
+import { calculateStoragePlan, parsePlanMegabytes, planMegabytes, readStoragePreference } from "../js/storage-plan.js";
 import {
   createRequest, currentUnixTime, makeSignedEnvelope, parseRequestContent,
   REQUEST_DOMAIN, REQUEST_TYPES, requireValidSignature
@@ -24,16 +24,40 @@ const cidV0 = "QmRTV3h1jLcACW4FRfdisokkQAk4E4qDhUzGpgdrd4JAFy";
 const wallet = Wallet.createRandom();
 const encoder = new TextEncoder();
 
-test("storage planning separates exact measured, reserve, remaining and overage bytes", () => {
-  assert.equal(calculateStoragePlan(null, 50), null);
-  assert.deepEqual(calculateStoragePlan(0, 30, 20n), {
-    allowance: 0n, reserve: 0n, capacity: 0n, withinPlan: 0n, remaining: 0n, overage: 20n
+test("storage planning separates exact measured, remaining and overage bytes", () => {
+  assert.equal(calculateStoragePlan(null), null);
+  assert.deepEqual(calculateStoragePlan(0n, 20n), {
+    capacity: 0n, withinPlan: 0n, remaining: 0n, overage: 20n
   });
-  assert.deepEqual(calculateStoragePlan(1, 40, 20n), {
-    allowance: 1_000_000n, reserve: 400_000n, capacity: 600_000n,
-    withinPlan: 20n, remaining: 599_980n, overage: 0n
+  assert.deepEqual(calculateStoragePlan(1_000_000n, 20n), {
+    capacity: 1_000_000n, withinPlan: 20n, remaining: 999_980n, overage: 0n
   });
-  assert.equal(calculateStoragePlan(1_000, 50, 900_000_000n).overage, 400_000_000n);
+  assert.equal(calculateStoragePlan(500_000_000n, 900_000_000n).overage, 400_000_000n);
+});
+
+test("legacy storage preferences retain exact effective plans without writing the original key", () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null };
+  const legacy = APP_CONFIG.legacyPreferencesStorageKey;
+  const current = APP_CONFIG.preferencesStorageKey;
+  assert.equal(readStoragePreference(storage).bytes, 250_000_000n);
+  for (const [amount, reserve, expected] of [[500, 50, 250_000_000n], [501, 30, 350_700_000n],
+    [7, 40, 4_200_000n], [0, 50, 0n], [500, undefined, 250_000_000n]]) {
+    const record = JSON.stringify({ storageMb: amount, spareCapacityPercent: reserve });
+    values.set(legacy, record);
+    assert.equal(readStoragePreference(storage).bytes, expected);
+    assert.equal(readStoragePreference(storage).bytes, expected);
+    assert.equal(values.get(legacy), record);
+    assert.equal(parsePlanMegabytes(planMegabytes(expected)), expected);
+  }
+  values.set(legacy, JSON.stringify({ storageMb: -1, spareCapacityPercent: 40 }));
+  assert.throws(() => readStoragePreference(storage), /could not be migrated/);
+  values.set(current, JSON.stringify({ version: 2, planBytes: "500000001", custom: true }));
+  assert.deepEqual(readStoragePreference(storage), { bytes: 500_000_001n, custom: true });
+  values.set(current, JSON.stringify({ version: 2, planBytes: "10000000000001" }));
+  assert.throws(() => readStoragePreference(storage), /could not be read/);
+  assert.equal(parsePlanMegabytes("0.000001"), 1n);
+  assert.equal(parsePlanMegabytes("500.0000001"), null);
 });
 
 test("removing a subscription or publication preserves the other association to the same feed", async () => {

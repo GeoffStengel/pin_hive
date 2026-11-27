@@ -2,10 +2,10 @@
 export const APP_CONFIG = Object.freeze({
   catalogStorageKey: "pinhive-catalog-v1",
   requestStorageKey: "pinhive-requests-v2",
-  preferencesStorageKey: "pinhive-preferences-v1",
+  preferencesStorageKey: "pinhive-preferences-v2",
+  legacyPreferencesStorageKey: "pinhive-preferences-v1",
   maximumCidSizeMb: 100,
-  defaultStorageMb: 500,
-  defaultSpareCapacityPercent: 50
+  defaultStorageMb: 250
 });
 
 export const MOOP_CONFIG = Object.freeze({

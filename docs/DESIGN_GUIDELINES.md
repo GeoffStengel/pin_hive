@@ -12,11 +12,17 @@ Use the current logo, dark teal and green palette, compact application frame, an
 | Workspace | Main task |
 | --- | --- |
 | Pin | Preserve content on your device or request community preservation. |
-| Explore | Read the Living Hive overview, browse Pin Requests, and review content for voluntary preservation. **Manage Sources** replaces the browse view with discovery, imports, and subscriptions. |
+| Explore | Read the Living Hive overview, browse Pin Requests, and review content for voluntary preservation. **Manage Sources** opens discovery and subscriptions. Manual JSON import is under Settings → Advanced Tools. |
 | My Hive | Switch among **My Pins**, **My Pin Requests**, and **My Publications**. The active subsection replaces the others. Publishing moves from request selection to publisher identification to review and approval. |
 | Storage | Adjust a personal contribution plan and see how recorded content relates to it. Open technical details for repository measurements. |
 
 Navigating to another workspace or subsection starts at the top. Returning to a draft or preview keeps the active step and its data. Back to Explore hides source forms while preserving their entries in the current tab. Stage headings and navigation controls receive focus where useful. Closing an unapproved publication review or leaving My Publications preserves the preview. Approved work continues. Saved records, trusted subscriptions, and storage preferences retain their existing browser or local-service scope.
+
+The wallet dropdown is the single location for wallet identity, network, MOOP balance, and wallet actions. Request Pin to Hive shows a short eligibility message and offers the same dropdown when attention is needed. Keep Settings → Advanced Tools collapsed by default. Contextual JSON and recovery shortcuts select the relevant item there. Keep ordinary CID copying and sharing in view.
+
+In My Pin Requests, show signed and saved state, the latest available publisher receipt, and feed membership as separate evidence. Show the connected node's preservation evidence separately. A pending publisher receipt records submission and pending size verification. An accepted receipt records admission for publication.
+
+Storage opens with the contribution ring, remaining planned capacity, and a labeled allocation bar. The selected amount appears in the ring and defines the entire plan. The ring and allocation bar use the same colors for measured contributions and remaining capacity. The Settings shortcut leads to the same editor. Put contribution scope, exact bytes, and repository evidence in disclosures.
 
 ## Evidence and visual design
 
@@ -31,16 +37,22 @@ Use restrained tinted tiles for comparable measurements. Put the value first and
 | Requests discovered and PinHive contributions recorded | Browser-local saved feeds and contribution records. A contribution record describes a past verified write for a particular node. |
 | Current local preservation | CID pin status checks on the connected node. Show the checked subset and keep unknown states visible. |
 | Community nodes and independently verified copies | No verified count is available. The overview shows a dash for each and explains the missing evidence. |
-| Storage planner | User allowance, reserved headroom, and known logical recorded bytes. A ring shows measured content within the planned capacity. A bar shows measured, remaining, and reserved amounts. Zero plans and unknown sizes are labeled directly. |
+| Storage planner | User-selected plan and known logical recorded bytes. The ring shows the selected amount and the bar shows measured and remaining capacity. Zero plans and unknown sizes are labeled directly. |
 | Repository and disk | The paired node reports repository usage separately. Physical available disk capacity is unavailable in this release. |
 
 The Founding Hive keeps its last valid values and check time after a refresh failure and labels them as earlier results. A new tab or reload without a valid response shows an unavailable state. Checks happen at startup, after successful submission, or when requested. Known zero values display as zero. Measurements use decimal MB and GB or bytes for small values. Planning arithmetic retains exact bytes.
 
 My Pins opens with counts and measured sizes for the selected contribution scope. **Node Details** shows the full connected identifier and lets users switch to earlier scopes. Older records stay unassigned. Cards keep the title, size, recorded date, last checked local status, and copy or health actions in view. **Pin details** contains the full CID, exact bytes and diagnostic information. **Check CID health** still includes public gateway probes. Existing IPFS pins remain expanded and render one page of the paired node's inventory at a time.
 
+## Volunteer storage preferences
+
+Earlier preferences in `pinhive-preferences-v1` are read in place. The planner converts the old allowance after its saved reserve into exact decimal bytes. A 500 MB allowance with a 50% reserve opens as a 250 MB plan. A legacy effective amount such as 350.7 MB uses the custom field. A fresh profile starts at 250 MB, matching the prior effective default. **Save Preferences** writes the selected byte count under `pinhive-preferences-v2`. Legacy data and contribution history stay intact. If a saved plan is unreadable, the user can enter and explicitly save an amount.
+
+The plan guides voluntary contributions. Physical disk protection would independently check the node's actual free disk space and minimum safe headroom, then compare the requested size and remaining contribution capacity. Safe enforcement also requires bounded retrieval and a way to handle unexpectedly large or unknown downloads, including partial transfers. Repository usage and logical content sizes are separate observations.
+
 ## Future community reporting
 
-Use authenticated, expiring participant records with distinct verified node identities for participation counts. For storage totals, collect appropriately scoped, timestamped storage commitments and separately verify available capacity before aggregating it. For independent preservation, obtain CID-verified retrieval and evidence that the recording nodes operate independently. For growth, collect a series of timestamped, comparable, verified observations. Ordinary peer discovery, wallet connections, browser sessions, reservations, and gateway availability each provide different evidence.
+Use authenticated, expiring participant records with distinct verified node identities for participation counts. Record pledged storage as timestamped commitments from authenticated participants. For measured community contributions, aggregate verified retention measurements under a documented deduplication rule. Label remaining contribution capacity as reported, with its scope and freshness, until it is independently verified. For independent preservation, obtain CID-verified retrieval and evidence that the recording nodes operate independently. For growth, collect a series of timestamped, comparable, verified observations. Ordinary peer discovery, wallet connections, browser sessions, reservations, and gateway availability each provide different evidence.
 
 ## Live verification
 

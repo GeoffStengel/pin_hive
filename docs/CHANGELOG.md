@@ -3,6 +3,20 @@
 
 All notable project changes are documented here.
 
+## [0.9.10] - 2026-11-26
+
+- Replaced the reserve slider with a direct contribution plan and a two-color ring. Legacy preferences retain their exact effective contribution.
+- Moved manual pinning, JSON import and export, publication recovery, and local storage diagnostics into Settings → Advanced Tools.
+- Matched the two main Pin action buttons and kept CID health directly accessible as a secondary action.
+- Combined startup prints its site address once the development server and companion are listening. The app explains when the Founding Hive API is missing.
+
+## [0.9.9] - 2026-11-26
+
+- Kept full MOOP verification in the wallet dropdown and added compact eligibility feedback when creating requests.
+- Moved signed JSON, feed exports, and manual publication recovery into collapsed Advanced Tools. Kept CID copying and feed discovery directly accessible.
+- Brought publisher receipts forward in My Pin Requests, separate from feed membership and local pin checks.
+- Moved the storage plan above its controls. Settings links to the same preference editor in Storage.
+
 ## [0.9.8] - 2026-11-25
 
 - Redesigned the Living Hive with a decorative honeycomb, four compact measurement tiles, and a reservation bar that emphasizes remaining capacity. Missing community counts remain visibly unverified.

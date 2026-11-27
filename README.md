@@ -1,5 +1,10 @@
-# pin_hive
-PinHive is a decentralized pinning community of ipfs cids 
+# PinHive v0.9.10
 
-# PinHive v0.9.8
-MOOP holders can request preservation of IPFS content. Anyone can browse community feeds and choose content to preserve. The static site works on its own, and the optional local companion can use the Kubo node that comes with IPFS Desktop.
+PinHive is a community for preserving content on IPFS. MOOP holders can submit gasless, wallet-signed Pin Requests. Anyone can discover requests and choose what to preserve with IPFS Desktop.
+
+- **Pin** preserves content on your device or creates a Pin Request.
+- **Explore** browses community requests and follows publishers.
+- **My Hive** keeps your pins, signed requests, and publications in one place.
+- **Storage** helps you plan how much space to contribute.
+
+[Local setup and IPFS Desktop](docs/LOCAL_COMPANION.md) · [Founding Hive](docs/FOUNDING_HIVE.md) · [Feed sharing and discovery](docs/COMMUNITY_FEED_PROTOCOL.md)

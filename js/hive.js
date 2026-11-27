@@ -9,7 +9,7 @@ const count = (value) => Number.isSafeInteger(value) && value >= 0;
 /* START: Local publisher access and request receipts */
 export async function localHive(path = "", { method = "GET", envelope, query, feed = false } = {}) {
   if (location.hostname !== "127.0.0.1" || location.protocol !== "http:") {
-    throw new Error("The Founding Hive submission service is available only on a configured local development site.");
+    throw new Error("Open PinHive at its configured http://127.0.0.1 address to use the Founding Hive.");
   }
   const url = new URL(`./api/hive${path}`, location.href);
   if (query) url.search = new URLSearchParams(query).toString();
@@ -21,8 +21,13 @@ export async function localHive(path = "", { method = "GET", envelope, query, fe
       ...(envelope ? { headers: { "content-type": "application/json" }, body: JSON.stringify(envelope) } : {})
     });
     if (response.status === 204 && feed) return null;
-    if (response.status === 404 || !response.headers.get("content-type")?.startsWith("application/json")) {
-      throw new Error("The Founding Hive submission service is unavailable on this site.");
+    const jsonResponse = response.headers.get("content-type")?.startsWith("application/json");
+    if (response.status === 404 || (response.ok && !jsonResponse)) {
+      throw new Error("This site does not serve the Founding Hive API. Open the local PinHive development server with Founding Hive enabled.");
+    }
+    if (!jsonResponse) {
+      throw new Error(response.status === 403 ? "The Founding Hive refused this address. Open its exact local PinHive URL." :
+        "The local site did not return a Founding Hive API response.");
     }
     const limit = feed ? MAX_FEED_BYTES : 16_384;
     const reader = response.body?.getReader();
@@ -53,8 +58,8 @@ export async function localHive(path = "", { method = "GET", envelope, query, fe
 
 function describeReceipt(receipt) {
   switch (receipt?.status) {
-    case "accepted": return `Accepted for publication · ${formatStorageSize(receipt.bytes)} measured. Preservation is unverified.`;
-    case "pending-size": return "Waiting for size verification. No wallet allowance has been used.";
+    case "accepted": return `Accepted for publication · ${formatStorageSize(receipt.bytes)} measured.`;
+    case "pending-size": return "Submitted · Waiting for size verification. No wallet allowance has been used.";
     case "cancelled": return "Cancelled by the publisher. This signed request cannot be submitted again.";
     case "expired": return "Expired. A new signed request can be submitted.";
     default: return "No submission recorded for this request.";
@@ -122,6 +127,8 @@ export function initializeHive() {
 
   function updateRequestActions(section, state) {
     for (const button of section.querySelectorAll("button")) button.disabled = Boolean(state?.pending);
+    const submit = section.querySelector("[data-hive-submit]");
+    if (submit) submit.hidden = ["accepted", "cancelled", "expired"].includes(state?.receipt?.status);
     section.querySelector(".request-actions").setAttribute("aria-busy", String(Boolean(state?.pending)));
     const receipt = section.querySelector("[data-hive-receipt]");
     receipt.textContent = state?.checkedAt ? describeReceipt(state.receipt) : "";
@@ -167,6 +174,7 @@ export function initializeHive() {
       const status = element("p", null, "form-message");
       const receipt = element("p", null, "form-message hive-receipt");
       receipt.dataset.hiveReceipt = "";
+      receipt.setAttribute("aria-live", "polite");
       const checkedAt = element("time", null, "record-note muted-note");
       status.setAttribute("role", "status");
       async function run(submit) {
@@ -195,11 +203,11 @@ export function initializeHive() {
         }
       }
       const submitButton = action("Submit to Founding Hive", () => void run(true));
+      submitButton.dataset.hiveSubmit = "";
       const checkButton = action("Refresh Request Status", () => void run(false));
       if (!expired) controls.append(submitButton);
       controls.append(checkButton);
-      section.append(element("p", "Submitting shares the signed request with this publisher. Pinning is a separate volunteer action.",
-        "record-note muted-note"), controls, receipt, checkedAt, status);
+      section.append(receipt, checkedAt, controls, status);
       updateRequestActions(section, requestStates.get(requestId));
       return section;
     }
