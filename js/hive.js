@@ -95,7 +95,7 @@ export async function localHive(path = "", { method = "GET", envelope, query, fe
 function describeReceipt(receipt) {
   switch (receipt?.status) {
     case "accepted": return `Accepted for publication · ${formatStorageSize(receipt.bytes)} measured.`;
-    case "pending-size": return "Submitted · Waiting for size verification. No wallet allowance has been used.";
+    case "pending-size": return "Submitted · Waiting for size verification. Your request size allowance is unchanged.";
     case "cancelled": return "Cancelled by the publisher. This signed request cannot be submitted again.";
     case "expired": return "Expired. A new signed request can be submitted.";
     default: return "No submission recorded for this request.";
@@ -219,9 +219,9 @@ export function initializeHive() {
     async allowance(wallet) {
       const result = await localHive("/requests", { query: { wallet } });
       if (!result || ![result.remaining, result.maximum, result.individual].every(byteCount)) {
-        throw new Error("The wallet allowance is unavailable.");
+        throw new Error("The request size allowance is unavailable.");
       }
-      return `Founding Hive allowance · ${formatStorageSize(result.remaining)} of ${formatStorageSize(result.maximum)} remaining. Maximum per request ${formatStorageSize(result.individual)}.`;
+      return `Founding Hive request size allowance · ${formatStorageSize(result.remaining)} of ${formatStorageSize(result.maximum)} remaining. Maximum per request ${formatStorageSize(result.individual)}.`;
     },
     requestActions(envelope, expired, { primarySubmit = false } = {}) {
       const { requester, requestId, expiresAt } = envelope.request;

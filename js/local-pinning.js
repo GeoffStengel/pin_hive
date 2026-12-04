@@ -148,7 +148,9 @@ async function companionCall(path, { data, snapshot, token, deadline = shortDead
     }
   }
   if (!response.ok) {
-    throw new CompanionError(response.status, connectionErrorMessage(response.status, body?.error, path === "/pair"));
+    const error = new CompanionError(response.status, connectionErrorMessage(response.status, body?.error, path === "/pair"));
+    if (path.startsWith("/content-preview?")) error.code = sanitizeDiagnostic(body?.diagnostic).code;
+    throw error;
   }
   return body;
 }
@@ -200,7 +202,7 @@ export function describeLocalPin(state) {
 
 export function initializeLocalPinning({
   openConnection, contributions, onContributionsChanged, onNodeChanged, onPinCompleted, onInventoryCapabilityChanged,
-  onActivityCapabilityChanged, returnToPinEntry, openManual,
+  onActivityCapabilityChanged, returnToPinEntry, resumePin, openManual,
   returnToExplore, describeStorageFit
 }) {
   const get = (id) => document.getElementById(id);
@@ -210,6 +212,8 @@ export function initializeLocalPinning({
   const progressHeading = get("local-pin-progress-heading");
   const connectionIndicator = get("companion-indicator");
   const pinStartButton = get("pin-to-device");
+  const pinAnnouncement = get("pin-action-announcement");
+  const resumeButton = get("resume-local-pin");
   const availableForms = get("local-companion-controls");
   const connectionText = get("local-companion-connection");
   const connectionSummary = get("local-companion-summary");
@@ -264,6 +268,8 @@ export function initializeLocalPinning({
   let pendingPurpose = null;
   let queuedCheck = null;
   let intent = null;
+  let pausedReview = false;
+  let feedbackTimer;
   let pinState = "not-checked";
   let busy = false;
   let screen = "checking";
@@ -375,7 +381,10 @@ export function initializeLocalPinning({
     reviewButton.hidden = !canReview();
     resultActions.hidden = !selected || pinState !== "pinned";
     resultSize.hidden = resultActions.hidden;
-    panel.dataset.preserved = String(screen === "result" && !resultActions.hidden);
+    const preserved = screen === "result" && !resultActions.hidden;
+    panel.dataset.preserved = String(preserved);
+    resultHeading.classList.toggle("sr-only", preserved);
+    resumeButton.hidden = !pausedReview || !intent;
     exploreButton.hidden = screen !== "result" || !selected?.requestContext?.fromExplore;
     changeCid.hidden = screen !== "connection" && (screen !== "result" || !resultActions.hidden);
     if (!resultActions.hidden) {
@@ -437,6 +446,19 @@ export function initializeLocalPinning({
     showScreen("result");
   }
 
+  function clearPinFeedback() {
+    clearTimeout(feedbackTimer);
+    delete pinStartButton.dataset.pinFeedback;
+    showMessage(pinAnnouncement, "");
+  }
+
+  function confirmPinFeedback(kind) {
+    clearPinFeedback();
+    pinStartButton.dataset.pinFeedback = kind;
+    showMessage(pinAnnouncement, kind === "already" ? "Already pinned on this device." : "Pinned to this device.");
+    feedbackTimer = setTimeout(() => { delete pinStartButton.dataset.pinFeedback; }, 2000);
+  }
+
   function setConnection(state, message, { error = false, startup = false, toast = false } = {}) {
     connectionState = state;
     if (state === "connected") {
@@ -465,6 +487,8 @@ export function initializeLocalPinning({
   }
 
   function resetObservation() {
+    clearPinFeedback();
+    pausedReview = false;
     pinState = "not-checked";
     intent = null;
     resultKind = "status";
@@ -640,8 +664,8 @@ export function initializeLocalPinning({
       if (operation !== checkConnectionOnce) await connectionCheck;
       await operation();
     } catch (error) {
-      invalidateConnection(error);
       if (selected !== originalSelection) return;
+      invalidateConnection(error);
       resetObservation();
       if (screen === "checking") {
         if ([0, 401, 502].includes(error.status)) showScreen("connection");
@@ -682,8 +706,9 @@ export function initializeLocalPinning({
     if (selection === selected) {
       resultTechnical.open = false;
       showResult("already", "Preserved on your device");
+      confirmPinFeedback("already");
     }
-    await measureContent(selection.cid).catch(() => {});
+    await measureContent(selection.cid, { cancellation: selection.cancellation.signal }).catch(() => {});
     if (selection === selected && nodeId !== observedNode) {
       showResult("failure", describeLocalPin(nodeId ? "node-changed" : "kubo-unavailable"), true);
     }
@@ -715,17 +740,17 @@ export function initializeLocalPinning({
 
   async function beginStatusCheck() {
     if (!selected || waitForActiveOperation("check") || await needsConnection("check")) return;
+    const selection = selected;
     return perform(async () => {
-      const selection = selected;
-      if (!selection) return;
+      if (!selection || selection !== selected) return;
       resetObservation();
       progressHeading.textContent = "Checking content";
       showMessage(status, "Checking whether this content is pinned…");
       showScreen("checking");
-      const result = await readDiagnostic(statusPath(selection.cid));
+      const result = await readDiagnostic(statusPath(selection.cid), false, { cancellation: selection.cancellation.signal });
       showPinOutcome(result, selection);
       if (selection !== selected) return;
-      if (result?.state === "pinned" && result.nodeId === nodeId) await showAlreadyPinned(selection, nodeId);
+      if (pinState === "pinned" && result.nodeId === nodeId) await showAlreadyPinned(selection, nodeId);
       else if (result?.state === "kubo-unavailable") showScreen("connection");
       else {
         resultKind = PIN_ELIGIBLE_STATES.includes(pinState) ? "status" : "failure";
@@ -740,16 +765,17 @@ export function initializeLocalPinning({
   }
 
   async function beginConfirmation() {
+    const selection = selected;
     await perform(async () => {
-      if (!token || !selected) return;
-      const selection = selected;
+      if (!token || !selection || selection !== selected) return;
       intent = null;
       progressHeading.textContent = "Checking content";
       showMessage(status, "Checking whether this content is pinned…");
       showScreen("checking");
       const usedToken = token;
       const previousNode = nodeId;
-      const result = await companionCall("/pin-intent", { data: { cid: selection.cid }, token: usedToken });
+      const cancellation = selection.cancellation.signal;
+      const result = await companionCall("/pin-intent", { data: { cid: selection.cid }, token: usedToken, cancellation });
       if (usedToken !== token) return;
       if (selection !== selected) return;
       if (previousNode !== nodeId && result?.nodeId !== nodeId) {
@@ -757,7 +783,7 @@ export function initializeLocalPinning({
         return;
       }
       showPinOutcome(result, selection);
-      if (result?.state === "pinned" && result.nodeId === nodeId) {
+      if (pinState === "pinned" && result.nodeId === nodeId) {
         await showAlreadyPinned(selection, nodeId);
         return;
       }
@@ -774,7 +800,7 @@ export function initializeLocalPinning({
       }
       // The optional estimate walks only blocks already available to local Kubo.
       showMessage(status, "Measuring locally available content…");
-      await measureContent(selection.cid).catch(() => {});
+      await measureContent(selection.cid, { cancellation }).catch(() => {});
       if (selection !== selected) return;
       if (!canReview() || token !== usedToken || nodeId !== result.nodeId) {
         if (!token || !nodeId) showScreen("connection");
@@ -871,6 +897,7 @@ export function initializeLocalPinning({
   function leaveLocal() {
     pendingPurpose = null;
     queuedCheck = null;
+    selected?.cancellation.abort();
     selected = null;
     resetObservation();
   }
@@ -892,6 +919,12 @@ export function initializeLocalPinning({
   get("dismiss-pin-result").addEventListener("click", () => {
     leaveLocal();
     returnToPinEntry({ keepScroll: true });
+  });
+  resumeButton.addEventListener("click", () => {
+    if (!pausedReview || !intent || busy) return;
+    pausedReview = false;
+    resumePin(intent.selection.cid);
+    showScreen("confirm");
   });
   exploreButton.addEventListener("click", () => {
     if (selected?.requestContext) returnToExplore(selected.requestContext.fingerprint);
@@ -939,15 +972,23 @@ export function initializeLocalPinning({
   }
 
   confirmButton.addEventListener("click", () => {
-    if (!intent || !token) return;
+    if (!intent || !token || busy) return;
+    const { selection, confirmation: authorization, nodeId: expectedNode } = intent;
+    const { cid } = selection;
+    const usedToken = token;
+    intent = null;
     void perform(async () => {
-      const { selection, confirmation: authorization, nodeId: expectedNode } = intent;
-      const { cid } = selection;
-      const usedToken = token;
-      intent = null;
-      pinState = "checking";
+      if (usedToken !== token || nodeId !== expectedNode) {
+        const message = "The IPFS Desktop connection changed. Review the pin again.";
+        if (selection === selected) showResult("failure", message, true);
+        else notify(message, { type: "warning", key: "pin-outcome" });
+        return;
+      }
       const endProgress = watchPinProgress(selection, expectedNode, usedToken);
-      showScreen("progress");
+      if (selection === selected) {
+        pinState = "checking";
+        showScreen("progress");
+      }
       try {
         const result = await companionCall("/pin", { data: { cid, confirmation: authorization }, token: usedToken, deadline: pinDeadline });
         endProgress();
@@ -967,14 +1008,14 @@ export function initializeLocalPinning({
             if (selection === selected) {
               resultTechnical.open = false;
               showResult("success", "Preserved on your device");
+              confirmPinFeedback("success");
             }
             await trackContribution(selection, expectedNode);
             const size = nodeId === expectedNode ? measuredSize(cid) : null;
             const message = size == null ? "Successfully pinned on this device." :
               `Successfully pinned on this device. Content size is ${formatStorageSize(size)}.`;
-            notify(message, { type: "success", key: "pin-outcome", announce: selection !== selected });
+            if (selection !== selected) notify(message, { type: "success", key: "pin-outcome" });
           } else {
-            notify("Already pinned on this device.", { key: "pin-outcome", announce: selection !== selected });
             await showAlreadyPinned(selection, expectedNode);
           }
         } else {
@@ -1051,8 +1092,8 @@ export function initializeLocalPinning({
     if (bytes == null && nodeId === confirmedNode) await measureContent(cid, { record: true }).catch(() => {});
   }
 
-  async function measureContent(cid, { record = false } = {}) {
-    const result = await readDiagnostic(`/cid-size?${new URLSearchParams({ cid })}`);
+  async function measureContent(cid, { record = false, cancellation } = {}) {
+    const result = await readDiagnostic(`/cid-size?${new URLSearchParams({ cid })}`, false, { cancellation });
     const size = result?.size;
     if (nodeId && result.nodeId === nodeId && typeof size?.bytes === "string" && /^\d{1,20}$/.test(size.bytes) &&
         typeof size.blocks === "string" && /^\d{1,20}$/.test(size.blocks)) {
@@ -1201,8 +1242,8 @@ export function initializeLocalPinning({
     },
     measuredSize,
     onEvidence: (listener) => listeners.add(listener),
-    async checkHealthPin(cid) {
-      const result = await readDiagnostic(statusPath(cid));
+    async checkHealthPin(cid, cancellation) {
+      const result = await readDiagnostic(statusPath(cid), false, { cancellation });
       if (nodeId && result.nodeId === nodeId) rememberEvidence(cid, result);
       return result;
     },
@@ -1228,20 +1269,29 @@ export function initializeLocalPinning({
       const response = await readDiagnostic(`/recursive-pins?${params}`, true);
       return { response, explicit };
     },
-    measure: (cid) => measureContent(cid, { record: true }),
+    measure: (cid, cancellation) => measureContent(cid, { record: true, cancellation }),
     startPin,
+    leaveWorkspace() {
+      if (screen === "confirm" && intent && !busy) {
+        pausedReview = true;
+        clearPinFeedback();
+        updateControls();
+      } else leaveLocal();
+    },
     matchesSelection(cid) { return Boolean(cid && selected?.cid === cidIdentity(cid)); },
     select(cid, title, requestContext = null) {
       const canonical = cid ? cidIdentity(cid) : null;
       const displayTitle = typeof title === "string" ? title.slice(0, 80) : "";
       if (selected?.cid === canonical) {
+        pausedReview = false;
         if (typeof title === "string") selected.title = displayTitle;
         selected.requestContext = requestContext;
         return;
       }
       pendingPurpose = null;
       queuedCheck = null;
-      selected = canonical ? { cid: canonical, title: displayTitle, requestContext } : null;
+      selected?.cancellation.abort();
+      selected = canonical ? { cid: canonical, title: displayTitle, requestContext, cancellation: new AbortController() } : null;
       resetObservation();
     },
     open(mode) {

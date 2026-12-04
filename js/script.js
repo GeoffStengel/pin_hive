@@ -48,6 +48,7 @@ const healthOperation = document.querySelector("#open-cid-health");
 const useRoot = document.querySelector("#use-root-cid");
 let candidateRoot = null;
 let pinMode = "entry";
+let suspendedRequestCid = "";
 let settings;
 
 function showPinMode(mode) {
@@ -81,14 +82,15 @@ const workspaces = initializeWorkspaces((mode) => {
   showPinMode(mode === "manual" ? "entry" : mode);
   if (mode === "manual") queueMicrotask(() => volunteer.openManual(cidInput.value));
 });
-function openPin(mode) {
+function openPin(mode, cid) {
   workspaces.show("pin");
+  if (cid !== undefined) selectSharedCid(cid);
   showPinMode(mode);
 }
 
-function returnToPinEntry({ clear = false, message = "", keepScroll = false } = {}) {
+function returnToPinEntry({ message = "", keepScroll = false } = {}) {
+  if (pinMode === "request") suspendedRequestCid = cidInput.value;
   openPin("entry");
-  if (clear) selectSharedCid("");
   showMessage(pinMessage, message);
   if (!keepScroll) document.querySelector("#main-content").scrollTop = 0;
   (keepScroll ? document.getElementById("pin-to-device") : cidInput).focus({ preventScroll: true });
@@ -128,16 +130,6 @@ useRoot.addEventListener("click", () => {
   selectSharedCid(candidateRoot);
   showMessage(pinMessage, "Root CID selected. Choose an action to continue.");
   cidInput.focus();
-});
-cidInput.addEventListener("input", () => {
-  candidateRoot = null;
-  useRoot.hidden = true;
-  showMessage(pinMessage, "");
-  cidInput.removeAttribute("aria-invalid");
-  if (!savedRequest.hidden) {
-    closeReview();
-    showMessage(formStatus, "");
-  }
 });
 /* END: Shared CID and Pin operations */
 
@@ -406,6 +398,7 @@ const localPinning = initializeLocalPinning({
   onInventoryCapabilityChanged: () => pinLibrary.capabilityChanged(),
   onActivityCapabilityChanged: () => nodeActivity.capabilityChanged(),
   returnToPinEntry, describeStorageFit,
+  resumePin: (cid) => openPin("local", cid),
   returnToExplore(fingerprint) {
     workspaces.show("explore");
     community.focusRequest(fingerprint);
@@ -422,12 +415,11 @@ bandwidthDashboard.setActive(!document.getElementById("volunteer").hidden);
 const contentViewer = initializeContentViewer(localPinning);
 const health = initializeCidHealth(localPinning, (cid) => {
   settings.navigate(() => {
-    selectSharedCid(cid);
-    openPin("health");
+    openPin("health", cid);
     health.select(cid, true);
   });
 }, resolveCidInput);
-const volunteer = initializeVolunteerPinning(openPin, localPinning, inspectHealth, selectSharedCid, () => openAdvanced("manual-pinning"));
+const volunteer = initializeVolunteerPinning(openPin, localPinning, inspectHealth, () => openAdvanced("manual-pinning"));
 const hive = initializeHive();
 const community = initializeCommunityFeeds(store, () => dashboard.reload(), volunteer, {
   companion: localPinning, hive, inspectPublication: contentViewer.openPublication,
@@ -471,7 +463,7 @@ const dashboard = initializeDashboard(store, openDraft, (views, readable) => {
   pinLibrary.setTitles(new Map([...discoveredTitles, ...requestTitles]));
   updateStoragePreview();
 }, volunteer, community.openComposer, hive, openExport);
-workspaces.onChange((workspace, subsection) => {
+workspaces.onChange((workspace, subsection, previousWorkspace) => {
   settings?.dismiss();
   pinLibrary.setActive(workspace === "my-hive" && subsection === "pins");
   nodeActivity.setActive(workspace === "storage");
@@ -479,12 +471,19 @@ workspaces.onChange((workspace, subsection) => {
   if (workspace === "my-hive" && subsection === "publications") community.resumePublicationReview();
   if (workspace === "explore") community.enterExplore();
   if (workspace !== "explore") community.leaveExplore();
-  if (workspace !== "pin" && !signing && !pendingSignature && !review && savedRequest.hidden) {
-    showMessage(formStatus, "");
-    showMessage(pinMessage, "");
-    showMessage(titleMessage, "");
-    cidInput.removeAttribute("aria-invalid");
-    titleInput.removeAttribute("aria-invalid");
+  if (previousWorkspace === "pin" && workspace !== "pin") {
+    if (pinMode === "request") suspendedRequestCid = cidInput.value;
+    localPinning.leaveWorkspace();
+    health.reset();
+    showPinMode("entry");
+    selectSharedCid("");
+    clearPinValidation();
+    previewDisclosure.open = true;
+    if (!signing && !pendingSignature && !review && savedRequest.hidden) {
+      showMessage(formStatus, "");
+      showMessage(titleMessage, "");
+      titleInput.removeAttribute("aria-invalid");
+    }
   }
 });
 if (!document.getElementById("community-feeds").hidden) community.enterExplore();
@@ -501,8 +500,7 @@ let signing = false;
 let savingDraft = false;
 
 function inspectHealth(cid) {
-  selectSharedCid(cid);
-  openPin("health");
+  openPin("health", cid);
   void health.check();
 }
 
@@ -536,7 +534,7 @@ pinEntry.addEventListener("submit", (event) => {
   void localPinning.startPin();
 });
 requestOperation.addEventListener("click", () => {
-  if (review) selectSharedCid(review.originalCid);
+  selectSharedCid(review?.originalCid || (savedRequest.hidden && cidInput.value) || suspendedRequestCid);
   showPinMode("request");
   focusRequestStep();
 });
@@ -547,7 +545,19 @@ previewButton.addEventListener("click", () => {
   previewDisclosure.open = true;
   void contentViewer.openCID(target.cid, previewButton, { mount: previewMount });
 });
-cidInput.addEventListener("input", () => {
+function clearPinValidation() {
+  candidateRoot = null;
+  useRoot.hidden = true;
+  cidInput.removeAttribute("aria-invalid");
+  showMessage(pinMessage, "");
+}
+
+cidInput.addEventListener("input", (event) => {
+  clearPinValidation();
+  if (event.isTrusted && !savedRequest.hidden) {
+    closeReview();
+    showMessage(formStatus, "");
+  }
   const empty = !cidInput.value.trim();
   previewButton.disabled = empty;
   clearCid.hidden = !cidInput.value;
@@ -566,6 +576,7 @@ cidInput.addEventListener("input", () => {
 });
 clearCid.addEventListener("click", () => {
   selectSharedCid("");
+  clearPinValidation();
   cidInput.focus();
 });
 
@@ -589,6 +600,7 @@ function closeReview({ focus = false, clearForm = false } = {}) {
   cidForm.hidden = false;
   cidInput.readOnly = false;
   if (clearForm) {
+    suspendedRequestCid = "";
     cidForm.reset();
     titleInput.removeAttribute("aria-invalid");
     showMessage(titleMessage, "");
@@ -604,7 +616,8 @@ function showSavedRequest(envelope) {
   setRequestMetadata(savedDetails, [["Content title", title], ["CID", cid]]);
   savedPublisher.replaceChildren(hive.requestActions(envelope, false, { primarySubmit: true }));
   cidForm.hidden = true;
-  cidInput.readOnly = true;
+  suspendedRequestCid = cid;
+  cidInput.readOnly = pinMode === "request";
   savedRequest.hidden = false;
   if (!requestPanel.closest("[hidden]")) savedHeading.focus();
 }
@@ -618,9 +631,8 @@ function openDraft(draft) {
   }
   closeReview();
   editingDraftId = draft.id;
-  selectSharedCid(draft.originalCid || draft.cid || "");
   titleInput.value = draft.title || "";
-  openPin("request");
+  openPin("request", draft.originalCid || draft.cid || "");
   showMessage(formStatus, "Draft opened. Edit its details or connect an eligible wallet to sign it.");
   cidInput.focus();
 }
@@ -632,7 +644,7 @@ function openReview(content) {
   const allowance = document.querySelector("#hive-review-allowance");
   allowance.hidden = !hive.available;
   if (hive.available) {
-    showMessage(allowance, "Checking Founding Hive wallet allowance…");
+    showMessage(allowance, "Checking the Founding Hive request size allowance…");
     void hive.allowance(request.requester).then((message) => {
       if (review?.request === request) showMessage(allowance, message);
     }).catch((error) => {

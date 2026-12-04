@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { APP_VERSION } from "../js/config.js";
+import { buildRelease, productionHeaders, publicFiles, verifyRelease } from "../tools/release.mjs";
+
+const project = fileURLToPath(new URL("../", import.meta.url));
+
+test("the installed and locked ethers dependency uses only the patched ws version", async () => {
+  const require = createRequire(import.meta.url);
+  const requireFromEthers = createRequire(require.resolve("ethers"));
+  const installed = requireFromEthers("ws/package.json");
+  const manifest = require("../package.json");
+  const lock = require("../package-lock.json");
+  assert.equal(installed.version, "8.23.0");
+  assert.equal(manifest.overrides.ethers.ws, installed.version);
+  assert.deepEqual(Object.entries(lock.packages)
+    .filter(([path]) => path.endsWith("/ws")).map(([, dependency]) => dependency.version), ["8.23.0"]);
+  assert.match(lock.packages["node_modules/ws"].integrity, /^sha512-/);
+});
+
+test("the release allowlist excludes private fixtures and produces identical public artifacts", async (testContext) => {
+  const directory = await mkdtemp(join(tmpdir(), "pinhive-release-test-"));
+  testContext.after(() => rm(directory, { recursive: true, force: true }));
+  const source = join(directory, "source");
+  const first = join(directory, "first");
+  const second = join(directory, "second");
+  const sentinel = "synthetic excluded release fixture";
+  const excluded = [
+    "pinhive_env.sh.gpg", "pinhive_env.sh", "temp_env.sh", ".env.local", ".git/config",
+    ".pinhive/ledger.json", ".pinhive/bandwidth-v1.json", ".pinhive/session.json", "backup/publisher.key",
+    "docs/SECURITY.md", "js/development-configuration.js", "js/vendor/private-note.txt", "tests/private-fixture.json",
+    "node_modules/local-only/index.js", "images/unused.png", "founding/service.mjs", "companion/server.mjs"
+  ];
+  for (const path of [...publicFiles, ...excluded]) {
+    const target = join(source, path);
+    await mkdir(dirname(target), { recursive: true });
+    const bytes = excluded.includes(path) ? sentinel : await readFile(join(project, path));
+    await writeFile(target, bytes);
+  }
+  const built = await buildRelease({ source, output: first, version: APP_VERSION });
+  await buildRelease({ source, output: second, version: APP_VERSION });
+  assert.deepEqual(await verifyRelease(first, APP_VERSION), built);
+  assert.deepEqual(await verifyRelease(second, APP_VERSION), built);
+  assert.deepEqual(await readFile(join(first, "manifest.json")), await readFile(join(second, "manifest.json")));
+  assert.deepEqual(built.files.map(({ path }) => path), publicFiles);
+  assert.equal(built.stage, "read-only");
+  for (const path of built.files) {
+    const bytes = await readFile(join(first, "site", path.path));
+    assert.equal(bytes.includes(sentinel), false);
+    assert.equal(bytes.length, path.bytes);
+    assert.match(path.sha256, /^[0-9a-f]{64}$/);
+  }
+  const { ["Content-Security-Policy"]: policy } = productionHeaders;
+  assert.match(policy, /frame-ancestors 'none'/);
+  assert.match(policy, /form-action 'none'/);
+  assert.doesNotMatch(policy, /127\.0\.0\.1|unsafe-inline|unsafe-eval/);
+  const html = await readFile(join(first, "site", "index.html"), "utf8");
+  const documentPolicy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
+  assert.equal(documentPolicy, policy.replace("; frame-ancestors 'none'", ""));
+  await assert.rejects(buildRelease({ source, output: first, version: APP_VERSION }), { code: "EEXIST" });
+  await writeFile(join(first, "site", "js", "private-fixture.js"), sentinel);
+  await assert.rejects(verifyRelease(first, APP_VERSION), /allowlist/);
+  await writeFile(join(second, "site", "js", "config.js"), sentinel);
+  await assert.rejects(verifyRelease(second, APP_VERSION), /manifest/);
+});

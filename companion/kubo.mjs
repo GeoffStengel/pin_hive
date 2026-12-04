@@ -93,6 +93,14 @@ export function createKuboClient(origin, {
             sameCid(params.arg, missingPath.replace(/^\/ipfs\//, ""))) {
           return { Keys: {} };
         }
+        // Kubo 0.36 reports these different offline cat outcomes through the same HTTP status.
+        if (command === "cat" && response.status === 500) {
+          if (message === "this dag node is a directory") throw new RpcError("preview-directory");
+          if (message === "this dag node is not a regular file") throw new RpcError("preview-unsupported");
+          if (/^block was not found locally \(offline\): ipld: could not find [a-z0-9]+$/i.test(message)) {
+            throw new RpcError("preview-local-missing");
+          }
+        }
         if (response.status === 401 || response.status === 403) throw new RpcError("denied");
         if (!message || response.status === 404 || response.status === 405) throw new RpcError("bad-response");
         throw new RpcError(/deadline exceeded/i.test(message) ? "deadline" : "rejected");
@@ -216,8 +224,9 @@ export function createKuboClient(origin, {
 
   /* START: Existing node and local pin records */
   return {
-    readFeedBytes: (cid) => localRead("block/get", { arg: cid }, MAX_FEED_BYTES, { raw: true }),
-    readPreview: (cid) => localRead("cat", { arg: cid, length: LOCAL_PREVIEW_MAX_BYTES + 1 }, LOCAL_PREVIEW_MAX_BYTES, { raw: true }),
+    readFeedBytes: (cid, cancellation) => localRead("block/get", { arg: cid }, MAX_FEED_BYTES, { raw: true, cancellation }),
+    readPreview: (cid, cancellation) => localRead("cat", { arg: cid, length: LOCAL_PREVIEW_MAX_BYTES + 1 },
+      LOCAL_PREVIEW_MAX_BYTES, { raw: true, cancellation }),
     async putFeed(bytes, expectedCid) {
       const body = new FormData();
       body.append("file", new Blob([bytes], { type: "application/octet-stream" }), "pinhive-feed.json");

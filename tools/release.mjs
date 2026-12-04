@@ -1,0 +1,213 @@
+import { createHash } from "node:crypto";
+import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const project = fileURLToPath(new URL("../", import.meta.url));
+const siteDirectory = "site";
+export const publicFiles = Object.freeze([
+  "css/style.css",
+  "images/pin_hive_logo_transparent_BKGD.png",
+  "index.html",
+  "js/bandwidth-budget.js",
+  "js/bandwidth-dashboard.js",
+  "js/bandwidth-format.js",
+  "js/cid.js",
+  "js/community-store.js",
+  "js/community.js",
+  "js/companion-config.js",
+  "js/config.js",
+  "js/content-cards.js",
+  "js/content-viewer.js",
+  "js/dashboard.js",
+  "js/diagnostics.js",
+  "js/feed-publication.js",
+  "js/feeds.js",
+  "js/followed-feed.js",
+  "js/founding-checkpoint.js",
+  "js/gateway.js",
+  "js/health.js",
+  "js/hive.js",
+  "js/json-input.js",
+  "js/local-pinning.js",
+  "js/logger.js",
+  "js/node-activity.js",
+  "js/notifications.js",
+  "js/pin-history.js",
+  "js/pin-library.js",
+  "js/preview-text.js",
+  "js/publication-history.js",
+  "js/request-store.js",
+  "js/requests.js",
+  "js/script.js",
+  "js/storage-plan.js",
+  "js/storage-size.js",
+  "js/ui.js",
+  "js/vendor/LICENSES.txt",
+  "js/vendor/ethereum-and-cid.js",
+  "js/volunteer.js",
+  "js/wallet.js",
+  "js/workspaces.js"
+]);
+
+const htmlPolicy = [
+  "default-src 'none'", "base-uri 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'",
+  "connect-src 'self' https://ipfs.io https://gateway.pinata.cloud https://*.ipfs.dweb.link", "form-action 'none'"
+].join("; ");
+export const productionHeaders = Object.freeze({
+  "Content-Security-Policy": `${htmlPolicy}; frame-ancestors 'none'`,
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), local-network-access=()",
+  "Strict-Transport-Security": "max-age=31536000"
+});
+const mediaTypes = Object.freeze({
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".png": "image/png",
+  ".txt": "text/plain; charset=utf-8"
+});
+const metadataFile = "headers.json";
+const manifestFile = "manifest.json";
+const policyTag = /^  <meta http-equiv="Content-Security-Policy" content="[^"\r\n]+">(?=\r?$)/gm;
+const stagePolicyTag = `  <meta http-equiv="Content-Security-Policy" content="${htmlPolicy}">`;
+const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+async function requireDirectory(path) {
+  if (!(await lstat(path)).isDirectory()) throw new Error("A release directory must be a real directory.");
+}
+
+async function readRegularFile(path) {
+  const file = await lstat(path);
+  if (!file.isFile() || file.nlink !== 1) throw new Error("Release inputs and outputs must be regular, unlinked files.");
+  return readFile(path);
+}
+
+async function readPublicFile(root, relative) {
+  const segments = relative.split("/");
+  for (let i = 1; i < segments.length; i++) await requireDirectory(join(root, ...segments.slice(0, i)));
+  return readRegularFile(join(root, ...segments));
+}
+
+function siteDocument(bytes) {
+  const html = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if ([...html.matchAll(policyTag)].length !== 1) throw new Error("Expected exactly one public HTML policy tag.");
+  return html.replace(policyTag, stagePolicyTag);
+}
+
+function entry(path, bytes) {
+  return { path, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
+function manifest(version, files, headers) {
+  return { schema: 1, version, stage: "read-only", root: siteDirectory, files, responseHeaders: headers };
+}
+
+function releaseVersion(version) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Expected a three-part PinHive release version.");
+  return version;
+}
+
+/* START: Build only from individually approved public files */
+export async function buildRelease({ source = project, output, version }) {
+  releaseVersion(version);
+  await requireDirectory(resolve(source));
+  const contents = new Map();
+  for (const path of publicFiles) {
+    const bytes = await readPublicFile(source, path);
+    contents.set(path, path === "index.html" ? Buffer.from(siteDocument(bytes)) : bytes);
+  }
+  await mkdir(output);
+  const headers = Buffer.from(json(productionHeaders));
+  const files = [];
+  for (const [path, bytes] of contents) {
+    const target = join(output, siteDirectory, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, bytes, { flag: "wx" });
+    files.push(entry(path, bytes));
+  }
+  await writeFile(join(output, metadataFile), headers, { flag: "wx" });
+  const record = manifest(version, files, entry(metadataFile, headers));
+  await writeFile(join(output, manifestFile), json(record), { flag: "wx" });
+  return record;
+}
+/* END: Build only from individually approved public files */
+
+async function verifyDirectory(root, paths) {
+  await requireDirectory(root);
+  const children = new Map();
+  for (const path of paths) {
+    const [child, ...rest] = path.split("/");
+    if (!children.has(child)) children.set(child, []);
+    if (rest.length) children.get(child).push(rest.join("/"));
+  }
+  const actual = await readdir(root);
+  if (actual.length !== children.size || actual.some((name) => !children.has(name))) {
+    throw new Error("Release directory differs from the explicit allowlist.");
+  }
+  for (const [child, remaining] of children) {
+    if (remaining.length) await verifyDirectory(join(root, child), remaining);
+  }
+}
+
+export async function verifyRelease(output, version) {
+  releaseVersion(version);
+  const paths = publicFiles.map((path) => `${siteDirectory}/${path}`);
+  await verifyDirectory(output, [metadataFile, manifestFile, ...paths]);
+  const headers = await readRegularFile(join(output, metadataFile));
+  if (headers.toString("utf8") !== json(productionHeaders)) throw new Error("Release headers do not match the approved policy.");
+  const files = [];
+  for (const path of publicFiles) {
+    const bytes = await readPublicFile(join(output, siteDirectory), path);
+    if (path === "index.html" && !bytes.equals(Buffer.from(siteDocument(bytes)))) {
+      throw new Error("Release HTML does not enforce the read-only connection policy.");
+    }
+    files.push(entry(path, bytes));
+  }
+  const record = manifest(version, files, entry(metadataFile, headers));
+  if ((await readRegularFile(join(output, manifestFile))).toString("utf8") !== json(record)) {
+    throw new Error("Release files do not match the manifest.");
+  }
+  return record;
+}
+
+// Local verification harness. The public host must implement the same header and route rules.
+export function releaseHandler(output) {
+  return async (request, response) => {
+    const path = request.url.split("?")[0];
+    const file = path === "/" ? "index.html" : path.slice(1);
+    if (!["GET", "HEAD"].includes(request.method)) {
+      return response.writeHead(405, { ...productionHeaders, Allow: "GET, HEAD" }).end();
+    }
+    if (!publicFiles.includes(file)) return response.writeHead(404, productionHeaders).end();
+    try {
+      const bytes = await readPublicFile(join(output, siteDirectory), file);
+      response.writeHead(200, { ...productionHeaders,
+        "Content-Type": mediaTypes[extname(file)], "Content-Length": bytes.length });
+      return response.end(request.method === "HEAD" ? undefined : bytes);
+    } catch {
+      return response.writeHead(404, productionHeaders).end();
+    }
+  };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const { version } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
+    releaseVersion(version);
+    const directory = join(project, "release");
+    const output = join(directory, `pinhive-v${version}`);
+    const command = process.argv[2];
+    if (process.argv.length !== 3 || !["build", "verify"].includes(command)) throw new Error("Use release:build or release:verify.");
+    if (command === "build") await mkdir(directory, { recursive: true });
+    await requireDirectory(directory);
+    if (command === "build") await buildRelease({ output, version });
+    const record = await verifyRelease(output, version);
+    console.log(`Verified ${record.files.length} public files in release/pinhive-v${version}/site.`);
+  } catch (error) {
+    console.error(error.code === "EEXIST" ? "The release directory already exists. Retain or move it before building again." : error.message);
+    process.exitCode = 1;
+  }
+}

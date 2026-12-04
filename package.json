@@ -1,18 +1,25 @@
 {
   "name": "pinhive",
-  "version": "0.9.24",
+  "version": "0.9.27",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node tools/dev.mjs",
     "build:vendor": "node tools/build-vendor.mjs",
+    "release:build": "node tools/release.mjs build",
+    "release:verify": "node tools/release.mjs verify",
     "companion": "node companion/start.mjs",
-    "test": "node --test tests/requests.test.mjs tests/community.test.mjs tests/companion.test.mjs tests/founding.test.mjs tests/diagnostics.test.mjs tests/node-activity.test.mjs tests/bandwidth-accounting.test.mjs",
+    "test": "node --test tests/requests.test.mjs tests/community.test.mjs tests/companion.test.mjs tests/founding.test.mjs tests/diagnostics.test.mjs tests/node-activity.test.mjs tests/bandwidth-accounting.test.mjs tests/release.test.mjs",
     "test:browser": "node --test tests/browser.test.mjs"
   },
   "dependencies": {
     "ethers": "6.17.0",
     "multiformats": "14.0.7"
+  },
+  "overrides": {
+    "ethers": {
+      "ws": "8.23.0"
+    }
   },
   "devDependencies": {
     "esbuild": "0.28.2",

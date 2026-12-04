@@ -3,6 +3,27 @@
 
 All notable project changes are documented here.
 
+## [0.9.27] - 2026-12-04
+
+- Resolve the High-severity ws advisory with a scoped ethers override to 8.23.0 and regenerate dependency notices.
+- Build and verify an allowlisted static read-only distribution with a deterministic SHA-256 manifest and production response policy.
+- Keep hosted and paired local capabilities separate. Test the actual static artifact and document HTTPS verification, origin selection, rollback, and staged beta gates.
+
+## [0.9.26] - 2026-12-04
+
+- Reject duplicate JSON fields at signed import, companion and operator API boundaries. Require valid UTF-8 for signed request file imports and preserve exact accepted feed bytes.
+- Recheck pairing before returning delayed node and storage observations. Reject ambiguous Ethereum replies and requests that expire while eligibility is being verified.
+- Restrict script, resource and connection origins in the static application. Add local frame, referrer and permissions policies and clarify the Content Viewer boundary in Help.
+- Add defensive regression coverage, document the security review and release gates, and retain the original publication checkpoint and recovery rules.
+
+## [0.9.25] - 2026-12-04
+
+- Reset transient Pin state on navigation, retain unfinished request work, and resume an outstanding local pin review explicitly.
+- Put the clear icon inside the CID field and show brief, accessible feedback on the Pin action after verification.
+- Distinguish a recognized offline directory from missing blocks, unsupported files, oversize files, node disconnection and unknown preview failures.
+- Adopt monthly data allowance and community eligibility terminology. Document the existing fee, wallet and voluntary preservation boundaries.
+- Document the Kubo 0.36.0 encrypted backup and offline recovery procedure, and prioritize the remaining beta checks.
+
 ## [0.9.24] - 2026-12-03
 
 - Joined the shared CID input and offline Content Viewer, with Preview beside the input and preservation actions below the viewer.

@@ -4,6 +4,7 @@ import { cidIdentity, parseCid } from "../js/cid.js";
 import { decodeFeedBytes, MAX_FEED_BYTES, parseFeedJson } from "../js/feeds.js";
 import { feedBlockCid, parseRawFeedCid } from "../js/gateway.js";
 import { parseLocalPreview } from "../js/preview-text.js";
+import { parseUniqueJson } from "../js/json-input.js";
 import { sanitizeDiagnostic } from "../js/logger.js";
 import {
   BANDWIDTH_ACCOUNTING_CAPABILITY, COMPANION_API_VERSION, COMPANION_HOST, COMPANION_PORT, COMPANION_SERVICE, NODE_ACTIVITY_CAPABILITY,
@@ -52,6 +53,16 @@ function publicationFailure(state, stage, evidence) {
   return { state, diagnostic: operationDiagnostic(state, stage, evidence) };
 }
 
+const previewFailures = new Map([
+  ["preview-directory", [415, "preview-directory"]],
+  ["preview-unsupported", [415, "preview-unsupported"]],
+  ["preview-local-missing", [404, "preview-local-missing"]],
+  ["response-too-large", [413, "response-too-large"]],
+  ["unreachable", [503, "preview-node-unavailable"]],
+  ["timeout", [504, "preview-failed"]],
+  ["deadline", [504, "preview-failed"]]
+]);
+
 /* START: Strict HTTP and pairing boundaries */
 export function validPairingPhrase(phrase) {
   return typeof phrase === "string" && phrase.length >= 24 && phrase.length <= 128 &&
@@ -96,7 +107,7 @@ async function readJsonBytes(request, limit) {
 async function readBody(request, fields) {
   const bytes = await readJsonBytes(request, MAX_BODY_BYTES);
   try {
-    const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const body = parseUniqueJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === fields.length &&
         fields.every((field) => Object.hasOwn(body, field) && typeof body[field] === "string")) return body;
   } catch {
@@ -165,10 +176,20 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       catch { throw new RequestError(400, "Supply a raw SHA-256 publication CID."); }
     }
     readingContent = true;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    response.once("close", cancel);
     try {
       let bytes;
-      try { bytes = await (publication ? kubo.readFeedBytes(cid) : kubo.readPreview(cid)); }
+      try { bytes = await (publication ? kubo.readFeedBytes(cid, controller.signal) : kubo.readPreview(cid, controller.signal)); }
       catch (error) {
+        if (response.destroyed) return;
+        if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
+        if (!publication) {
+          const [status, code] = previewFailures.get(error.reason) ?? [502, "preview-failed"];
+          throw new RequestError(status, "The local preview did not complete.",
+            operationDiagnostic(code, "response", rpcEvidence(error)));
+        }
         const oversize = error.reason === "response-too-large";
         const status = oversize ? 413 : ["timeout", "deadline"].includes(error.reason) ? 504 : 404;
         throw new RequestError(status, "The requested bytes could not be read within the offline limits.",
@@ -185,6 +206,7 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
         "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
       response.end(bytes);
     } finally {
+      response.removeListener("close", cancel);
       readingContent = false;
     }
   }
@@ -210,6 +232,12 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       throw new RequestError(401, "Pair this browser with the local companion first.");
     }
     return session;
+  }
+
+  async function sendObservation(request, response, authorization, pending) {
+    const result = await pending;
+    if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
+    return send(response, 200, result);
   }
 
   async function pair(request) {
@@ -521,9 +549,9 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       }
       if (route === "/feed-publication-intent") return send(response, 200, await preparePublication(request, authorization));
       if (route === "/feed-publication") return send(response, 200, await publishFeed(request, authorization));
-      if (route === "/node") return send(response, 200, await nodeStatus());
+      if (route === "/node") return await sendObservation(request, response, authorization, nodeStatus());
       if (route === "/node-activity") return await readNodeActivity(url, request, response, authorization);
-      if (route === "/metrics") return send(response, 200, await runDiagnostics(route));
+      if (route === "/metrics") return await sendObservation(request, response, authorization, runDiagnostics(route));
       if (route === "/recursive-pins") {
         const params = [...url.searchParams];
         const offset = url.searchParams.get("offset");
@@ -531,14 +559,15 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
         if (!/^(0|[1-9]\d{0,5})$/.test(offset ?? "") || params.length !== (explicit ? 2 : 1)) {
           throw new RequestError(400, "Supply one nonnegative pin inventory offset and an optional explicit pin scope.");
         }
-        return send(response, 200, await runDiagnostics(route, { offset: Number(offset), explicit }));
+        return await sendObservation(request, response, authorization, runDiagnostics(route, { offset: Number(offset), explicit }));
       }
       if (acceptsCid) {
         const params = [...url.searchParams];
         if (params.length !== 1 || params[0][0] !== "cid") throw new RequestError(400, "Supply one CID.");
         const cid = checkedCid(params[0][1]);
         if (readsContent) return await readContent(route, cid, request, response, authorization);
-        return send(response, 200, route === "/pin-status" ? await checkPin(cid) : await runDiagnostics(route, cid));
+        return await sendObservation(request, response, authorization,
+          route === "/pin-status" ? checkPin(cid) : runDiagnostics(route, cid));
       }
       const body = await readBody(request, route === "/pin" ? ["cid", "confirmation"] : ["cid"]);
       // A second browser can rotate the session while this request body is still arriving.

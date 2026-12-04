@@ -29,6 +29,7 @@ const allowed = Object.fromEntries(Object.entries({
     "gateway-fallback-succeeded", "publication-cid-mismatch", "signature-verification-failed", "publisher-continuity-failed",
     "verified-publication-retained", "publisher-refresh-recovered",
     "response-too-large", "invalid-publication", "preview-unavailable", "preview-unsupported", "preview-failed",
+    "preview-directory", "preview-local-missing", "preview-node-unavailable",
     "preview-capability-unavailable", "preview-connection-unavailable", "activity-disconnected", "activity-unavailable", "activity-stale",
     "accounting-unavailable", "accounting-persistence-failed", "accounting-backup-recovered", "accounting-counter-reset",
     "accounting-clock-changed", "accounting-node-changed", "accounting-stale"],

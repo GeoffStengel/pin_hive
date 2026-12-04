@@ -142,7 +142,7 @@ export function initializeBandwidthDashboard(companion) {
     const smallBudget = isBandwidthBudget(settings?.budgetBytes) && BigInt(settings.budgetBytes) < 1_000_000n;
     savedAmount.hidden = !smallBudget;
     savedAmount.textContent = smallBudget
-      ? `Saved budget is ${formatStorageSize(settings.budgetBytes, { exact: true })}. Enter the intended amount in GB and save to change it.`
+      ? `Saved data allowance is ${formatStorageSize(settings.budgetBytes, { exact: true })}. Enter the intended amount in GB and save to change it.`
       : "";
     const billing = settings ? view.billing : null;
     const daily = settings ? view.daily : null;
@@ -154,7 +154,7 @@ export function initializeBandwidthDashboard(companion) {
       get(`bandwidth-${label}-coverage`).textContent = period ? coverageLabel(period) : "";
     }
     get("bandwidth-period-date").textContent = date(billing?.from) && date(billing?.endsAt)
-      ? `Billing period starts ${dateFormat.format(billing.from)} · renews ${dateFormat.format(billing.endsAt)}` : "";
+      ? `Tracking period began ${dateFormat.format(billing.from)} · monthly reset date ${dateFormat.format(billing.endsAt)}` : "";
     get("bandwidth-start-date").textContent = settings && date(view.startedAt) ? `Accounting began ${dateFormat.format(view.startedAt)} UTC` : "";
     get("bandwidth-as-of").textContent = settings && date(view.sampledAt)
       ? `Last observation · ${observationFormat.format(view.sampledAt)} UTC${state === "stale" || state === "paused" ? " · stale" : ""}` : "";
@@ -164,7 +164,7 @@ export function initializeBandwidthDashboard(companion) {
     const projection = get("bandwidth-projection");
     projection.hidden = !estimate;
     projection.textContent = estimate
-      ? `Estimated ${size(estimate.daily)} per day and ${size(estimate.projected)} this billing period at the measured average.` : "";
+      ? `Estimated data usage · ${size(estimate.daily)} per day and ${size(estimate.projected)} this tracking period at the measured average.` : "";
     const budget = get("bandwidth-budget-card");
     budget.hidden = !usage;
     if (usage) {
@@ -177,17 +177,17 @@ export function initializeBandwidthDashboard(companion) {
       get("bandwidth-budget-detail").textContent =
         `${size(billing.combined)} measured of ${size(settings.budgetBytes)} · ${coverageLabel(billing)}${state === "stale" ? " · stale" : ""}`;
       get("bandwidth-budget-remaining").textContent = overage === "0"
-        ? `${size(remaining)} remaining based on measured traffic`
-        : `${size(overage)} over budget based on measured traffic`;
+        ? `Data allowance remaining · ${size(remaining)} based on measured traffic`
+        : `${size(overage)} above your data allowance based on measured traffic`;
       const pace = get("bandwidth-budget-pace");
       pace.hidden = estimate?.budgetPace == null || remaining === "0";
       pace.textContent = pace.hidden ? "" :
-        `Budget pace · ${formatBandwidthRate(estimate.budgetPace)} average for the remaining period, based on measured traffic.`;
+        `To stay within the allowance, average ${formatBandwidthRate(estimate.budgetPace)} or less until the reset, based on measured traffic.`;
     }
     const advisory = get("bandwidth-advisory");
     const level = settings?.alerts ? supportedThreshold(usage, billing?.threshold) : null;
     advisory.hidden = !level;
-    advisory.textContent = level ? `This billing period reached the ${level}% budget threshold.` : "";
+    advisory.textContent = level ? `Measured IPFS traffic reached ${level}% of your data allowance.` : "";
     advisory.dataset.exceeded = String(level === 100);
   }
 
@@ -235,7 +235,7 @@ export function initializeBandwidthDashboard(companion) {
         alertsSeen.set(period, recorded);
         if (alertsSeen.size > 8) alertsSeen.delete(alertsSeen.keys().next().value);
         if (checkedOnce && threshold === recorded) {
-          get("bandwidth-alert-status").textContent = `IPFS bandwidth reached ${threshold}% of this billing period’s budget.`;
+          get("bandwidth-alert-status").textContent = `IPFS data usage reached ${threshold}% of your allowance this tracking period.`;
         }
       }
       checkedOnce = true;
@@ -267,7 +267,7 @@ export function initializeBandwidthDashboard(companion) {
     const amount = inputs.budgetBytes.value.trim();
     const bytes = budgetBytesFromGigabytes(amount);
     if ((inputs.budgetEnabled.checked || amount) && bytes === null) {
-      showMessage(status, "Enter a budget from 0.000000001 to 1,000,000 GB. Use a decimal point and up to nine decimal places.", true);
+      showMessage(status, "Enter a data allowance from 0.000000001 to 1,000,000 GB. Use a decimal point and up to nine decimal places.", true);
       inputs.budgetBytes.setAttribute("aria-invalid", "true");
       inputs.budgetBytes.focus();
       return;

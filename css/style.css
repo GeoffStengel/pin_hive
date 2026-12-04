@@ -1,7 +1,7 @@
 
 /* =========================================================
    PINHIVE — APPLICATION STYLES
-   Version: 0.9.24
+   Version: 0.9.27
    ========================================================= */
 
 /* START: Design system */
@@ -340,7 +340,22 @@ body {
 .pin-choice-icon { flex: none; width: 16px; height: 16px; }
 .pin-choice p { margin: 4px 0 2px; font-size: 0.77rem; }
 .pin-cid-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.pin-cid-controls input { flex: 1 1 240px; width: auto; min-width: 0; }
+.pin-cid-field { position: relative; flex: 1 1 240px; min-width: 0; }
+.pin-cid-field input { width: 100%; padding-inline-end: 48px; }
+#clear-preview-cid {
+  position: absolute; inset-inline-end: 3px; inset-block-start: 50%; transform: translateY(-50%);
+  border: 0; border-radius: 7px; background: transparent; color: var(--accent); cursor: pointer;
+}
+#clear-preview-cid:hover { background: var(--surface-hover); }
+.pin-cid-field input:read-only + #clear-preview-cid { display: none; }
+.pin-button-labels { display: grid; place-items: center; }
+.pin-button-labels span { grid-area: 1 / 1; visibility: hidden; }
+#pin-to-device:not([data-pin-feedback]) [data-pin-label="default"],
+#pin-to-device[data-pin-feedback="already"] [data-pin-label="already"],
+#pin-to-device[data-pin-feedback="success"] [data-pin-label="success"] { visibility: visible; }
+#pin-to-device .pin-icon-confirmed, #pin-to-device[data-pin-feedback] .pin-icon-default { display: none; }
+#pin-to-device[data-pin-feedback] .pin-icon-confirmed { display: inline; }
+#pin-to-device[data-pin-feedback] { border-color: var(--accent); background: var(--surface-raised); color: var(--accent); }
 #pin-preview-controls { margin: 0; gap: 6px; }
 .pin-viewer-section { margin-block: 6px 10px; }
 .pin-viewer-section details { margin: 0; }
@@ -564,17 +579,16 @@ body {
 #inline-connection-mount > .request-actions, #change-pin-cid { margin-top: 8px; }
 .pin-result-heading-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .workspace .pin-result-heading-row h2 { margin: 0; }
-[data-preserved="true"] .pin-result-heading-row h2 { color: var(--accent); }
-.pin-result-check { display: none; }
-[data-preserved="true"] .pin-result-check { display: inline; color: var(--accent); }
+#local-pin-panel[data-preserved="true"] { padding: 0; border: 0; }
+[data-preserved="true"] .pin-result-heading-row { justify-content: end; }
+[data-preserved="true"] #local-pin-summary { display: none; }
+[data-preserved="true"] #local-pin-result { display: flex; flex-wrap: wrap; align-items: start; gap: 5px; }
+[data-preserved="true"] .pin-result-heading-row { order: 1; }
+[data-preserved="true"] #dismiss-pin-result { border-color: transparent; }
 .pin-result-heading-row h2 { flex: 1; }
 #local-pin-summary { display: flex; flex-wrap: wrap; column-gap: 5px; align-items: baseline; }
 #local-pin-summary .form-message { margin: 0 0 4px; }
 #local-pin-summary .form-message:not(.error) { color: var(--muted); }
-.pin-result-size { margin: 0 0 4px; color: var(--muted); font-size: .85rem; }
-@media (min-width: 375px) {
-  .pin-result-size::before { content: "· "; }
-}
 #local-pin-result-actions { display: flex; flex-wrap: wrap; align-items: start; gap: 6px; }
 #local-pin-result-actions :is(a, summary) { min-height: 44px; }
 #local-pin-result-technical { margin: 0; }

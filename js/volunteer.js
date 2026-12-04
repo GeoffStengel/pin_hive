@@ -6,7 +6,7 @@ import { createPinCard } from "./pin-history.js";
 import { createContentCardGrid } from "./content-cards.js";
 
 /* START: Manual pinning and personal status controls */
-export function initializeVolunteerPinning(openPin, localPinning, inspectHealth, selectSharedCid, openManualTools) {
+export function initializeVolunteerPinning(openPin, localPinning, inspectHealth, openManualTools) {
   const commandForm = document.getElementById("pin-command-form");
   const input = document.getElementById("manual-pin-cid");
   const rootButton = document.getElementById("use-manual-root");
@@ -139,8 +139,7 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
 
   function openInstructions(cid, title, mode, requestContext) {
     if (mode) {
-      selectSharedCid(cid);
-      openPin("local");
+      openPin("local", cid);
       localPinning.select(cid, title, requestContext);
       localPinning.open(mode);
     } else {

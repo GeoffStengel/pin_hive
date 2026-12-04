@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' http://127.0.0.1:8787 https://ipfs.io https://gateway.pinata.cloud https://*.ipfs.dweb.link; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <meta name="theme-color" content="#0b1517">
   <meta name="description" content="Prepare signed IPFS pin requests, share community feeds, and volunteer storage.">
@@ -70,11 +72,13 @@
           <div class="form-field">
             <label for="cid-input">IPFS CID</label>
             <div class="pin-cid-controls">
-              <input id="cid-input" name="cid" type="text" placeholder="CID or IPFS link" maxlength="4096"
-                     autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pin-cid-message" required>
+              <div class="pin-cid-field">
+                <input id="cid-input" name="cid" type="text" placeholder="CID or IPFS link" maxlength="4096"
+                       autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pin-cid-message" required>
+                <button id="clear-preview-cid" class="icon-button" type="button" aria-label="Clear CID" title="Clear CID" hidden>×</button>
+              </div>
               <div id="pin-preview-controls" class="request-actions">
                 <button id="preview-entered-cid" class="button button-primary" type="button" aria-expanded="false" disabled>Preview content</button>
-                <button id="clear-preview-cid" class="button button-outline" type="button" hidden>Clear CID</button>
               </div>
             </div>
           </div>
@@ -96,15 +100,24 @@
 
         <div id="pin-entry-actions">
             <div class="pin-choice">
-              <button id="pin-to-device" class="button button-primary" type="submit" form="pin-cid-form" aria-describedby="pin-device-description"><svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 3l5 5-4 1-2 5v3l-4-4-6 6 6-6-4-4h3l5-2z"/></svg>Pin to My Device</button>
+              <button id="pin-to-device" class="button button-primary" type="submit" form="pin-cid-form" aria-describedby="pin-device-description">
+                <svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="pin-icon-default" d="M16 3l5 5-4 1-2 5v3l-4-4-6 6 6-6-4-4h3l5-2z"/><path class="pin-icon-confirmed" d="m5 12 4 4L19 6"/></svg>
+                <span class="pin-button-labels">
+                  <span data-pin-label="default">Pin to My Device</span>
+                  <span data-pin-label="already">Already pinned</span>
+                  <span data-pin-label="success">Pinned to device</span>
+                </span>
+              </button>
               <p id="pin-device-description" class="muted-note">Use your own IPFS Desktop. No wallet needed.</p>
             </div>
             <div class="pin-choice">
               <button id="request-preservation" class="button button-primary" type="button" aria-controls="request-panel" aria-expanded="false" aria-describedby="request-hive-description"><svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H6v18h12V7zM14 3v5h5M9 13h6m-3-3v6"/></svg>Request Pin to Hive</button>
-              <p id="request-hive-description" class="muted-note">Ask volunteers to preserve it. Requires 1 MOOP and a wallet.</p>
+              <p id="request-hive-description" class="muted-note">Ask volunteers to preserve it. Hold at least 1 MOOP to qualify.</p>
             </div>
             <button id="open-cid-health" class="button button-outline button-small" type="button" aria-controls="cid-health" aria-expanded="false">Check CID health</button>
         </div>
+        <p id="pin-action-announcement" class="sr-only" role="status" aria-atomic="true"></p>
+        <button id="resume-local-pin" class="button button-outline button-small" type="button" hidden>Resume local pin review</button>
 
         <!-- START: Local pin and manual fallback -->
         <div id="help-panel">
@@ -175,15 +188,15 @@
             </section>
             <section id="local-pin-result" data-pin-screen="result" aria-labelledby="local-pin-result-heading" hidden>
               <div class="pin-result-heading-row">
-                <span class="pin-result-check" aria-hidden="true">✓</span>
                 <h2 id="local-pin-result-heading" tabindex="-1">Pin status</h2>
                 <button id="dismiss-pin-result" class="button button-outline icon-button" type="button" aria-label="Dismiss pin result" title="Dismiss pin result">×</button>
               </div>
-              <div id="local-pin-summary"><p id="local-pin-measured-size" class="pin-result-size" hidden></p></div>
+              <div id="local-pin-summary"></div>
               <div id="local-pin-result-actions" hidden>
                 <a id="view-pinned-history" class="button button-outline" href="#my-hive">View My Pins</a>
                 <details id="local-pin-result-technical" class="request-import">
                   <summary>Details</summary>
+                  <p id="local-pin-measured-size" class="record-note muted-note" hidden></p>
                   <dl id="local-pin-result-details" class="request-metadata"></dl>
                   <button id="recheck-pinned-cid" class="button button-outline button-small" type="button">Check local pin status</button>
                 </details>
@@ -356,7 +369,7 @@
 
 
             <details id="saved-feeds-panel" class="request-import" name="feed-tools" data-default-open open>
-              <summary>Saved publications and subscriptions (<span id="imported-feed-count">0</span> imported)</summary>
+              <summary>Saved publications and followed publishers (<span id="imported-feed-count">0</span> imported)</summary>
               <p id="feed-storage-message" class="form-message error" role="status"></p>
               <div id="saved-feed-list" class="saved-feed-list"></div>
             </details>
@@ -725,13 +738,13 @@
           </section>
           <details id="resource-protection" class="request-import node-resource-protection" data-default-open open>
             <summary>Resource Protection</summary>
-            <p class="record-note muted-note">Contribute what you can afford. <strong>Advisory only.</strong> This dashboard applies no limits. Your ISP measures billable usage separately.
+            <p class="record-note muted-note">Track your IPFS data use. <strong>Advisory only.</strong> This dashboard applies no limits. Check your provider’s meter for your data plan.
               <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-metered">Metered internet and solar power</button>
             </p>
             <p id="bandwidth-account-status" class="record-note" role="status">IPFS Desktop pairing is required.</p>
             <dl id="bandwidth-periods" class="node-readings" hidden>
               <div><dt>Today (UTC)</dt><dd><strong id="bandwidth-today">—</strong><small id="bandwidth-today-parts"></small><small id="bandwidth-today-coverage"></small></dd></div>
-              <div><dt>Billing period (UTC)</dt><dd><strong id="bandwidth-billing">—</strong><small id="bandwidth-billing-parts"></small><small id="bandwidth-billing-coverage"></small></dd></div>
+              <div><dt>Tracking period (UTC)</dt><dd><strong id="bandwidth-billing">—</strong><small id="bandwidth-billing-parts"></small><small id="bandwidth-billing-coverage"></small></dd></div>
             </dl>
             <p id="bandwidth-period-date" class="record-note muted-note"></p>
             <p id="bandwidth-start-date" class="record-note muted-note"></p>
@@ -740,7 +753,7 @@
             <div id="bandwidth-budget-card" class="node-ratio" hidden>
               <span class="node-ratio-ring" id="bandwidth-budget-ring"><strong id="bandwidth-budget-share">—</strong></span>
               <div>
-                <h3>Budget used</h3>
+                <h3>Data allowance used</h3>
                 <p id="bandwidth-budget-detail"></p>
                 <p id="bandwidth-budget-remaining"></p>
                 <p id="bandwidth-budget-pace" hidden></p>
@@ -752,10 +765,10 @@
               <fieldset id="bandwidth-fields" class="bandwidth-fields">
                 <legend>Bandwidth preferences</legend>
                 <label><input id="bandwidth-enabled" type="checkbox"> Count traffic while the local service runs</label>
-                <label><input id="bandwidth-budget-enabled" type="checkbox"> Monitor a monthly budget</label>
+                <label><input id="bandwidth-budget-enabled" type="checkbox"> Monitor a monthly data allowance</label>
                 <div class="bandwidth-fields-row">
                   <div class="form-field">
-                    <label for="bandwidth-budget-amount">Monthly bandwidth budget (GB)</label>
+                    <label for="bandwidth-budget-amount">Monthly data allowance (GB)</label>
                     <input id="bandwidth-budget-amount" type="text" inputmode="decimal" autocomplete="off"
                            aria-describedby="bandwidth-budget-help bandwidth-saved-amount bandwidth-settings-message">
                   </div>
@@ -764,11 +777,11 @@
                     <select id="bandwidth-billing-day" aria-describedby="bandwidth-budget-help"></select>
                   </div>
                 </div>
-                <p id="bandwidth-budget-help" class="record-note muted-note">Use decimal GB, such as 0.5. The reset is at midnight UTC. Short months use their last day.
-                  <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-bandwidth">About bandwidth budgets</button>
+                <p id="bandwidth-budget-help" class="record-note muted-note">Set your own advisory allowance in decimal GB, such as 0.5. The tracking period resets at midnight UTC. Short months use their last day.
+                  <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-bandwidth">About data allowances</button>
                 </p>
                 <p id="bandwidth-saved-amount" class="record-note muted-note" hidden></p>
-                <label><input id="bandwidth-alerts" type="checkbox" checked> Show alerts at 50%, 75%, 90%, and 100%</label>
+                <label><input id="bandwidth-alerts" type="checkbox" checked> Data usage alerts at 50%, 75%, 90%, and 100%</label>
                 <button id="save-bandwidth-settings" class="button button-outline button-small" type="submit">Save bandwidth settings</button>
               </fieldset>
               <p id="bandwidth-settings-message" class="record-note" role="status"></p>
@@ -821,7 +834,7 @@
 
     <!-- START: Footer -->
     <footer class="app-footer">
-      <small>v0.9.24</small>
+      <small>v0.9.27</small>
       <button type="button" data-open-settings="about">About</button>
       <button type="button" data-open-settings="help">Help</button>
     </footer>
@@ -844,7 +857,7 @@
       <!-- START: MOOP wallet eligibility -->
       <div class="moop-eligibility" id="moop-eligibility">
         <div class="moop-eligibility-header">
-          <h3>MOOP Holder Verification</h3>
+          <h3>MOOP eligibility</h3>
           <span id="moop-status-badge" class="moop-status-badge">Not connected</span>
         </div>
 
@@ -1032,7 +1045,8 @@
       <details id="guide-start" class="request-import help-topic" name="help-topics">
         <summary>Getting started</summary>
         <p>IPFS is a network that finds content by its fingerprint, called a CID. Nodes can keep copies and share them with other nodes.</p>
-        <p>Use <strong>Pin to My Device</strong> to keep content on your own IPFS node. <strong>Request Pin to Hive</strong> signs a request that other people can choose to fulfill. It requires a wallet holding at least 1 MOOP. Browsing, guides, personal pinning, volunteering and resource settings are wallet-free.</p>
+        <p>Use <strong>Pin to My Device</strong> to keep content on your own IPFS node. Holding at least 1 MOOP on Ethereum mainnet lets you request community preservation. PinHive charges no fee for submissions or ongoing use. Requests leave your MOOP balance unchanged. Volunteers choose what to preserve, and preservation is never guaranteed.</p>
+        <p>Browsing, local previews, personal pinning and volunteering are wallet-free. Acquiring MOOP may cost money. You cover your own internet, electricity and equipment expenses.</p>
         <p>IPFS Desktop runs your node. PinHive’s local connection service (the companion) verifies the connection and relays approved local operations. Start IPFS Desktop, then run <code>winpty node.exe companion/start.mjs --dev</code> from Git Bash. Open the local address it prints, choose <strong>Connect IPFS Desktop</strong> and enter the phrase you set in the terminal.</p>
       </details>
       <details id="guide-storage" class="request-import help-topic" name="help-topics">
@@ -1043,18 +1057,18 @@
       <details id="guide-bandwidth" class="request-import help-topic" name="help-topics">
         <summary>Managing your bandwidth</summary>
         <p>Incoming traffic is data your node receives. Outgoing traffic is data it sends. Transfer rates describe current speed. Live totals cover the current daemon session and can reset at restart.</p>
-        <p>Opt-in accounting stores measured intervals and displays daily and billing totals using UTC. Coverage is the share of the selected time that could be measured. Downtime, counter resets and gaps can leave usage uncounted. The budget ring shows how much of your budget was used. Its alerts are advisory.</p>
-        <p>Even a small repository can generate traffic while the node discovers peers, looks up content and announces or serves blocks. Use your provider’s meter for billable usage. PinHive shows estimates only after at least seven days with 95% coverage in the current period and a recent reading.</p>
+        <p>Opt-in accounting stores measured intervals and displays daily and tracking-period totals using UTC. Coverage is the share of time measured. Downtime and counter resets can leave gaps. The ring compares measured IPFS traffic against the allowance you set. That allowance is a personal tracking preference. Alerts are advisory and leave your node running.</p>
+        <p>Even a small repository can generate traffic while the node discovers peers, looks up content and serves blocks. Use your internet provider’s meter to check usage under your data plan. PinHive shows estimates after at least seven days with 95% coverage in the current period and a recent reading.</p>
       </details>
       <details id="guide-metered" class="request-import help-topic" name="help-topics">
         <summary>Metered internet and solar power</summary>
         <p>Run IPFS when it suits your data plan and power supply. You can volunteer intermittently, pin to your own device, or browse without keeping a node online around the clock. When your node is off, other retained copies can still be served by their owners.</p>
-        <p>Peer discovery and serving content can use network, CPU and memory resources in the background. Use your ISP meter for billable traffic and measure actual power at the device before estimating electricity use. Choose a monthly advisory budget in Storage to track the IPFS traffic PinHive measures.</p>
+        <p>Peer discovery and serving content can use network, CPU and memory resources in the background. Use your internet provider’s meter and measure actual power at the device. Set a monthly data allowance in Storage to track the IPFS traffic PinHive measures.</p>
         <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-pause">How to pause IPFS safely</button>
       </details>
       <details id="guide-configure" class="request-import help-topic" name="help-topics">
         <summary>Configuring IPFS Desktop</summary>
-        <p>Connected peers are currently connected IPFS nodes. Kubo 0.36.0 can trim connections, bound networking resources, change how it discovers content and change how often it announces stored content. Those settings can affect lookup and availability. PinHive offers read-only measurements and advisory budgets.</p>
+        <p>Connected peers are currently connected IPFS nodes. Kubo 0.36.0 can trim connections, bound networking resources, change how it discovers content and change how often it announces stored content. Those settings can affect lookup and availability. PinHive offers read-only measurements and advisory data usage alerts.</p>
         <p>Confirm your node version in <strong>Settings → IPFS Desktop → Technical details</strong>. For a future tuning trial, use a disposable repository first, keep a private backup of the configuration, change one setting and restart. Compare traffic and test retrieval from another node. Restore the backup and restart if results worsen.</p>
         <p><a href="https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md" target="_blank" rel="noopener noreferrer">Official Kubo 0.36.0 settings</a></p>
       </details>
@@ -1070,19 +1084,22 @@
       <details id="guide-security" class="request-import help-topic" name="help-topics">
         <summary>Security and privacy</summary>
         <p>The local connection service requires pairing and uses expiring sessions. Keep the Kubo administrative API on loopback, protected from other devices and websites. Keep pairing phrases, keys, seed phrases and private configuration private, including backups.</p>
-        <p>A Pin Request uses a wallet signature. Signing it sends no blockchain transaction. Public IPFS content, CIDs and published metadata can be copied by others. Share only content and metadata you intend to make public.</p>
+        <p>A Pin Request uses a wallet signature. Signing it sends no blockchain transaction. A signature identifies its signer, and a CID verifies bytes. Content can still be unsafe. The Content Viewer displays local text as data. Opening a gateway link leaves the viewer's protections.</p>
+        <p>Public IPFS content, CIDs and published metadata can be copied by others. Share only content and metadata you intend to make public.</p>
       </details>
       <details id="guide-troubleshoot" class="request-import help-topic" name="help-topics">
         <summary>Troubleshooting</summary>
         <p>If disconnected or pairing has expired, reconnect and enter the pairing phrase if asked. If the local connection service is unavailable, start it and check the local address. For stale or missing measurements, check IPFS Desktop and allow a fresh baseline and another sample. Gaps remain visible.</p>
-        <p>If a gateway fails, retry when your internet returns. A saved verified publication can still be read when its refresh fails. A budget advisory reports measured usage and leaves your node running.</p>
+        <p>If a gateway fails, retry when your internet returns. A saved verified publication can still be read when its refresh fails. Data usage alerts report measured usage and leave your node running.</p>
         <p>The Diagnostics panel lists recent failures, their stage and recovery. Read the status on each report before using its technical details.</p>
         <button class="guide-link" type="button" data-open-settings="diagnostics">Open Diagnostics</button>
       </details>
     </details>
     <details class="request-import" name="settings-tools" data-settings-section="about">
       <summary>About PinHive</summary>
-      <p>PinHive is a community IPFS preservation tool. Requesters share signed requests, and volunteers choose which content to keep.</p>
+      <p>PinHive is a community IPFS preservation tool. Volunteers choose what to keep, and community preservation is never guaranteed.</p>
+      <p>PinHive charges no recurring fees or request fees. Requesting preservation requires holding at least 1 MOOP on Ethereum mainnet. Founding Hive verifies eligibility independently before admission. Submitting a request leaves your tokens unchanged.</p>
+      <p>Personal pinning, browsing, local previews and volunteering are wallet-free. Acquiring MOOP may cost money. You cover your own internet, electricity and equipment expenses.</p>
     </details>
     <details id="diagnostics" class="request-import" name="settings-tools" data-settings-section="diagnostics">
       <summary>Diagnostics</summary>

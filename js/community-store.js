@@ -183,10 +183,10 @@ export function createFeedStore(
           record.source?.kind === "publisher" && record.source.address === previous.source.address &&
           record.source.expectedPublisher === previous.source.expectedPublisher &&
           record.source.lastRefreshAt === previous.source.lastRefreshAt);
-        if (!prior) throw new Error("This subscription changed while it was being checked. Try again.");
+        if (!prior) throw new Error("This followed publisher changed while it was being checked. Try again.");
         const existing = records.find((record) => record !== prior && record.id === id);
         if (existing && (existing.source?.kind !== "local" || !existing.publication || existing.text !== report.text)) {
-          throw new Error("The new snapshot is already saved elsewhere in this browser. The subscription was kept.");
+          throw new Error("The new snapshot is already saved elsewhere in this browser. PinHive still follows this publisher.");
         }
         return records.flatMap((record) => {
           if (record === existing) return [];
@@ -211,7 +211,7 @@ export function createFeedStore(
         const index = records.findIndex((record) => record?.id === report.feed.feedId &&
           record.source?.kind === "ipfs" && record.source.address === source.address &&
           record.source.subscribedAt === previous.source.subscribedAt && record.text === text);
-        if (index < 0) throw new Error("This feed subscription changed. Refresh the saved list and try again.");
+        if (index < 0) throw new Error("This saved source changed. Refresh the list and try again.");
         const latest = records[index].source.lastRefreshAt;
         if (latest && latest > now) return records;
         return records.map((record, position) => position === index ? { ...record, source: verifiedSource } : record);

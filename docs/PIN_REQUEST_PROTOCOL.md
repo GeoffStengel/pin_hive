@@ -24,7 +24,7 @@ The app creates seven-day requests. For a new request it normalizes an accepted 
 
 The JSON envelope has four keys, `domain`, `primaryType`, `request`, and `signature`. `request` holds exactly the message fields above. The application checks the fixed domain and types from source. `signature` is a `0x`-prefixed, 65-byte Ethereum ECDSA signature. Verification recovers the signing address locally using ethers and rejects expired imports, malformed or changed payloads, and unsupported domains. The dashboard can still display a verified signature on a previously saved request after its expiration. Contract-wallet verification such as ERC-1271 is outside v1.
 
-Imports are limited to 8 KB. The local store rejects duplicate signed request IDs. A CID may appear in multiple distinct requests. Future registries need their own durable replay checks because each browser controls its local catalog.
+Imports are limited to 8 KB. Uploaded files must decode as valid UTF-8. Each object must have unique member names after decoding JSON escapes. The local store rejects duplicate signed request IDs. A CID may appear in multiple distinct requests. Future registries need their own durable replay checks because each browser controls its local catalog.
 
 Before prompting for a signature, the app independently reads the selected Ethereum mainnet wallet's MOOP balance and checks the minimum of 1 MOOP. A locally prepared record can show this as a preparation-time observation. That observation and the optional ENS name are local metadata and are excluded from signed JSON exports. A future registry must check on-chain eligibility independently at acceptance. ENS uses the connected provider and falls back to the address when ENS is missing or requires an off-chain gateway.
 

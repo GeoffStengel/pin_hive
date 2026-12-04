@@ -229,11 +229,16 @@ export function initializeDashboard(store, editDraft, onLocalRecords, volunteer,
     importButton.disabled = true;
     try {
       const file = importFile.files[0];
-      const text = importText.value;
+      let text = importText.value;
       if (file && text.trim()) throw new Error("Choose a file or paste JSON before importing.");
       if (!file && !text.trim()) throw new Error("Paste signed request JSON or choose a file.");
       if (file?.size > MAX_JSON_BYTES) throw new Error("Signed request JSON must be 8 KB or smaller.");
-      const envelope = parseSignedRequestJson(file ? await file.text() : text);
+      if (file) {
+        const bytes = await file.arrayBuffer();
+        try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+        catch { throw new Error("Signed request files must use valid UTF-8 text."); }
+      }
+      const envelope = parseSignedRequestJson(text);
       await store.saveSigned(envelope);
       importForm.reset();
       reload();

@@ -7,11 +7,17 @@ import { formatStorageSize } from "./storage-size.js";
 import { action, contentViewLink, copyText, formatRequestDate, setRequestMetadata, showMessage } from "./ui.js";
 
 const statusMessages = {
-  404: ["preview-unavailable", "This file is unavailable on your IPFS node. Preview uses local files only."],
+  404: ["preview-unavailable", "PinHive could not confirm this file is available locally. Preview uses local files only."],
   413: ["response-too-large", "This file exceeds the 16 KiB preview limit."],
   415: ["preview-unsupported", "This file type is unsupported. Preview supports plain text and JSON."],
   409: ["preview-failed", "IPFS Desktop is busy. Hide the preview and try again shortly."]
 };
+const previewMessages = new Map([
+  ["preview-directory", "Directory detected. Preview supports small text and JSON files. Open the content externally if you trust it."],
+  ["preview-local-missing", "Some required blocks are unavailable on your IPFS node. Preview uses local files only."],
+  ["preview-node-unavailable", "Your local IPFS node is disconnected. Open IPFS Desktop and check the connection."],
+  ["preview-failed", "The offline preview failed. Try again or open Diagnostics for details."]
+]);
 
 /* START: Inline read-only Content Viewer */
 export function initializeContentViewer(companion) {
@@ -120,12 +126,13 @@ export function initializeContentViewer(companion) {
     } catch (error) {
       if (!isCurrent(session)) return;
       session.retry = true;
-      const issue = statusMessages[error.status];
+      const issue = previewMessages.has(error.code) ? [error.code, previewMessages.get(error.code)] : statusMessages[error.status];
       showMessage(status, issue?.[1] ?? error.message, true);
       if (error.code === "preview-capability-unavailable" || error.code === "preview-connection-unavailable") {
         reportServiceState("content-viewer", "preview-content", error.code, "warning");
       } else {
-        reportDiagnostic({ severity: issue?.[0] === "preview-unavailable" ? "information" : "warning",
+        reportDiagnostic({ severity: ["preview-unavailable", "preview-directory", "preview-local-missing", "preview-unsupported"]
+          .includes(issue?.[0]) ? "information" : "warning",
           component: "content-viewer", operation: "preview-content", stage: "response",
           code: issue?.[0] ?? "preview-failed", httpStatus: error.status });
       }

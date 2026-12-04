@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { Buffer } from "node:buffer";
 import { createKuboClient } from "../companion/kubo.mjs";
 import { MOOP_CONFIG } from "../js/config.js";
+import { parseUniqueJson } from "../js/json-input.js";
 import { MAX_JSON_BYTES } from "../js/requests.js";
 import { createHivePolicy, HiveError, HIVE_LIMITS, MAX_RESERVATION_METADATA } from "./policy.mjs";
 
@@ -39,8 +40,8 @@ export function createMoopCheck(input, fetcher = globalThis.fetch) {
         if (size > rpcByteLimit) throw new Error("The Ethereum RPC response is too large.");
         chunks.push(chunk);
       }
-      const result = JSON.parse(decoder.decode(Buffer.concat(chunks, size)));
-      if (result?.jsonrpc !== "2.0" || result.id !== 1 || typeof result.result !== "string") {
+      const result = parseUniqueJson(decoder.decode(Buffer.concat(chunks, size)));
+      if (result?.jsonrpc !== "2.0" || result.id !== 1 || typeof result.result !== "string" || Object.hasOwn(result, "error")) {
         throw new Error("The Ethereum RPC did not return a result.");
       }
       return result.result;
@@ -171,7 +172,7 @@ export function createHiveHandler({ origin, policy, operatorToken, now = Date.no
       } else if (request.method === "POST" && path === "/api/hive/manage" && !url.search) {
         if (!operatorAuthorized(request)) throw new HiveError(403, "This action requires the local publisher operator.");
         let body;
-        try { body = JSON.parse(await readJsonText(request, 1_024)); }
+        try { body = parseUniqueJson(await readJsonText(request, 1_024)); }
         catch (error) { if (error instanceof HiveError) throw error; throw new HiveError(400, "Enter a valid operator action."); }
         if (!body || Object.keys(body).length !== 2 || typeof body.action !== "string" || typeof body.value !== "string") {
           throw new HiveError(400, "Enter a valid operator action.");

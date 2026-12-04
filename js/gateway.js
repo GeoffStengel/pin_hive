@@ -73,11 +73,12 @@ export function healthGatewayTargets(input) {
   ];
 }
 
-export async function checkGatewayHealth(input, { fetcher = globalThis.fetch, timeoutMs = TIMEOUT_MS } = {}) {
+export async function checkGatewayHealth(input, { fetcher = globalThis.fetch, timeoutMs = TIMEOUT_MS, cancellation } = {}) {
   return Promise.all(healthGatewayTargets(input).map(async ({ name, url }) => {
     if (!url) return { name, url, state: "unsupported", detail: "CID exceeds the gateway's DNS label limit." };
     const started = performance.now();
-    const signal = AbortSignal.timeout(timeoutMs);
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout;
     try {
       const response = await fetcher(url, { method: "HEAD", mode: "cors", redirect: "manual",
         credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", signal });
@@ -91,8 +92,9 @@ export async function checkGatewayHealth(input, { fetcher = globalThis.fetch, ti
       return { name, url, elapsed, state,
         detail: `HTTP ${response.status}` };
     } catch {
-      return { name, url, elapsed: Math.round(performance.now() - started), state: signal.aborted ? "timeout" : "inconclusive",
-        detail: signal.aborted ? "No response within the probe deadline." : "The browser could not read a response. The inspection link may still load." };
+      cancellation?.throwIfAborted();
+      return { name, url, elapsed: Math.round(performance.now() - started), state: timeout.aborted ? "timeout" : "inconclusive",
+        detail: timeout.aborted ? "No response within the probe deadline." : "The browser could not read a response. The inspection link may still load." };
     }
   }));
 }

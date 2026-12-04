@@ -18,6 +18,17 @@ const signer = Wallet.createRandom();
 const anotherSigner = Wallet.createRandom();
 const content = parseRequestContent(cidV0, "Example title");
 
+test("signed request imports reject ambiguous and excessively nested JSON", async () => {
+  const now = 1_800_000_000;
+  const envelope = await signedRequest(now);
+  const text = JSON.stringify(envelope);
+  const duplicate = text.replace('"title":', '"tit\\u006ce":"Example title","title":');
+  assert.notEqual(duplicate, text);
+  assert.throws(() => parseSignedRequestJson(duplicate, now), /duplicate field/);
+  assert.throws(() => parseSignedRequestJson("[".repeat(32) + "0" + "]".repeat(32), now), /nested too deeply/);
+  assert.deepEqual(parseSignedRequestJson(text, now), envelope);
+});
+
 async function signedRequest(now, overrides) {
   const request = { ...createRequest(content, signer.address, now), ...overrides };
   return makeSignedEnvelope(request, await signer.signTypedData(REQUEST_DOMAIN, REQUEST_TYPES, request));

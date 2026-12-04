@@ -14,6 +14,7 @@ import { configuredPublisher, verifyPublisherSnapshot } from "../js/followed-fee
 import { checkpointBytes, checkpointCid } from "../js/founding-checkpoint.js";
 import { clearDiagnosticReports, diagnosticReports } from "../js/logger.js";
 import { createRequestStore } from "../js/request-store.js";
+import { parseLocalPreview } from "../js/preview-text.js";
 import { nextPublication } from "../js/publication-history.js";
 import { verifySavedPublication } from "../js/feed-publication.js";
 import { formatStorageSize } from "../js/storage-size.js";
@@ -349,6 +350,22 @@ test("malformed manifests, hash mismatches, unsupported versions and oversized f
   await assert.rejects(createFeed([request, request]), /already appears/);
 });
 
+test("publication import rejects duplicate names without rewriting accepted bytes", async () => {
+  const { text } = await createFeed([await signed("Unique publication fields")], { publisherName: "Fixture" });
+  const ambiguous = text.replace('"name":', '"name": "Fixture", "name":');
+  assert.notEqual(ambiguous, text);
+  await assert.rejects(parseFeedJson(ambiguous), /duplicate field/);
+  assert.equal((await parseFeedJson(text)).text, text);
+});
+
+test("offline preview rejects malformed UTF-8 and binary data and keeps nested JSON as plain output text", () => {
+  for (const input of [Uint8Array.of(0xc0), Uint8Array.of(0)]) {
+    assert.throws(() => parseLocalPreview(input), /text|format/);
+  }
+  const bounded = "[".repeat(2048) + "0" + "]".repeat(2048);
+  assert.deepEqual(parseLocalPreview(encoder.encode(bounded)), { type: "JSON", text: bounded });
+});
+
 test("valid records survive tampered, duplicate, malformed and expired records in one feed", async () => {
   const now = currentUnixTime();
   const [valid, tampered, expired] = await Promise.all([
@@ -437,7 +454,7 @@ test("snapshot refresh preserves the selected publisher and immutable bytes and 
   assert.deepEqual(updated.source, { ...pinnedSource, lastRefreshAt: 2_000 });
   assert.equal(updated.text, text);
   await store.remove(feed.feedId);
-  await assert.rejects(store.refresh(updated, text, source, 3_000), /subscription changed/);
+  await assert.rejects(store.refresh(updated, text, source, 3_000), /saved source changed/);
   assert.deepEqual(await store.list(), []);
 });
 
@@ -550,7 +567,7 @@ test("publisher refresh preserves local publication evidence and rejects a late 
   const late = store.refreshPublisher(followed, () => new Promise((resolve) => { finishLookup = resolve; }));
   await store.refreshPublisher(followed, async () => second);
   finishLookup(first);
-  await assert.rejects(late, /subscription changed while it was being checked/);
+  await assert.rejects(late, /followed publisher changed while it was being checked/);
   const [current, historical] = await store.list();
   assert.equal(current.source.kind, "publisher");
   assert.equal(current.text, second.text);

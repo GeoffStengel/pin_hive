@@ -157,17 +157,71 @@ A prior missing-block read happened before confirmed publication. The later loca
 
    ```bash
    IPNS_NAME='k51qzi5uqu5dhpaqiy0izc2qf8auukucmq16x1r5a1yjfth2g9amq3yv3utyey'
-   curl --silent --show-error --max-time 12 --head "https://ipfs.io/ipns/$IPNS_NAME"
+   curl --silent --show-error --connect-timeout 4 --max-time 12 --head "https://ipfs.io/ipns/$IPNS_NAME"
    ```
 
 #### Publisher key recovery
 
-Secure backup and a rehearsed migration remain outstanding. This plan requires separate explicit approval for any key export or restore. Read the installed Kubo 0.36.0 `key export --help` and `key import --help` before choosing the same supported export and import format. Use `key list -l` to record the existing alias and public identifier.
+The installed Kubo 0.36.0 CLI was checked with `version --number`, `key export --help`, `key import --help`, `key list --help` and `init --help`. Its libp2p protobuf export is cleartext. The encrypted backup and offline recovery rehearsal still require separate operator approval. A migration and any live IPNS update require their own approval. [Kubo CLI](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-key-export)
 
-1. Use operator-controlled encrypted offline media with restricted permissions. Export only the dedicated alias. Treat default Kubo key exports as plaintext and write the temporary export directly inside an encrypted volume, outside the repo, logs, synced folders and Git. Use locally approved encryption for the archive and keep its passphrase or recovery key separately. Keep the Ethereum wallet backup separately.
-2. Preserve the raw feed CID, exact snapshots, feed sequence, latest signed IPNS record sequence and publishing state. Store a SHA-256 checksum of the encrypted artifact separately with the runbook and check it before restoring. Verify archive integrity by opening it privately during rehearsal. A matching ciphertext checksum does not prove the correct IPNS key was backed up.
-3. On a controlled offline system, initialize a disposable repository under a distinct `IPFS_PATH` on encrypted storage. Keep its daemon stopped. Verify the repository path before importing the recovered key under a new test alias. Run `key list -l` there and require the recovered public identifier to match the existing dedicated name exactly. The alias can differ while the identifier stays the same. Retire the temporary plaintext and disposable repository per the encrypted volume's disposal plan.
-4. For an approved migration, preserve the existing IPNS publishing state or prove that the replacement can advance the last signed record sequence before publishing. Keep one writer for the name. An offline rehearsal confirms identity without announcing a record or replacing the live key. [Kubo export and import](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-key-export) · [Publisher migration procedure](COMMUNITY_FEED_PROTOCOL.md#moving-a-publisher-to-a-new-computer)
+**Prepare privately.** Use an operator-controlled encrypted removable volume or encrypted container with restricted Windows permissions. Confirm it is unlocked and the destination actually resides on it. Keep the unlock secret or recovery key separately. Open a private Git Bash terminal and stop IPFS Desktop after writes are complete. Use its established repository path. Avoid exporting to Downloads, Windows Temp, network or cloud-synced locations, the project tree, and Git. Keep the Ethereum wallet backup separate.
+
+**Export only after approval.** Replace both path placeholders. The backup and its checksum stay inside the encrypted volume. The commands check the public identity before exporting, refuse existing files, and print no key bytes.
+
+```bash
+(
+  set +x
+  set -eu
+  kubo="$(cygpath -u "$LOCALAPPDATA")/Programs/IPFS Desktop/resources/app.asar.unpacked/node_modules/kubo/kubo/ipfs.exe"
+  live_repo='/c/path/to/the/verified-existing-ipfs-repository'
+  backup_dir='/e/path/to/the/unlocked-encrypted-backup-folder'
+  alias='pinhive-founding-hive-pin-requests'
+  expected='k51qzi5uqu5dhpaqiy0izc2qf8auukucmq16x1r5a1yjfth2g9amq3yv3utyey'
+  file="$backup_dir/$alias.key"
+  test "$("$kubo" version --number)" = '0.36.0'
+  test -f "$live_repo/config"
+  test ! -e "$live_repo/api"
+  test -d "$backup_dir"
+  [[ ! -e "$file" && ! -L "$file" ]]
+  [[ ! -e "$file.sha256" && ! -L "$file.sha256" ]]
+  export IPFS_PATH="$(cygpath -aw "$live_repo")"
+  export MSYS2_ARG_CONV_EXCL='*'
+  actual=$("$kubo" --offline key list -l --ipns-base=base36 | awk -v name="$alias" '$2 == name { print $1 }')
+  test "$actual" = "$expected"
+  "$kubo" --offline key export --format=libp2p-protobuf-cleartext --output="$(cygpath -aw "$file")" "$alias"
+  (cd "$backup_dir" && sha256sum -- "$alias.key" > "$alias.key.sha256")
+)
+```
+
+Lock or eject the backup volume after the copy. Save the public identity, signed record sequence if available, exact publication bytes and CIDs, and the existing publishing-state backup separately from the recovery secret. Keep additional copies inside independently protected encrypted media.
+
+**Rehearse recovery offline after approval.** Use a controlled offline machine with the same Kubo version, no running IPFS daemon, and a verified encrypted workspace. Replace the paths below. The command creates an empty disposable repository with a fresh local-only default key and imports the recovered publisher under a rehearsal alias. A checksum detects file damage. The public identifier comparison proves the key matches the existing identity.
+
+```bash
+(
+  set +x
+  set -eu
+  kubo="$(cygpath -u "$LOCALAPPDATA")/Programs/IPFS Desktop/resources/app.asar.unpacked/node_modules/kubo/kubo/ipfs.exe"
+  backup_dir='/e/path/to/the/unlocked-encrypted-backup-folder'
+  rehearsal_root='/f/path/to/an/unlocked-encrypted-rehearsal-folder'
+  file='pinhive-founding-hive-pin-requests.key'
+  expected='k51qzi5uqu5dhpaqiy0izc2qf8auukucmq16x1r5a1yjfth2g9amq3yv3utyey'
+  test "$("$kubo" version --number)" = '0.36.0'
+  test -d "$rehearsal_root"
+  (cd "$backup_dir" && sha256sum --check "$file.sha256")
+  rehearsal_repo="$(mktemp -d "$rehearsal_root/pinhive-rehearsal.XXXXXXXX")"
+  export IPFS_PATH="$(cygpath -aw "$rehearsal_repo")"
+  export MSYS2_ARG_CONV_EXCL='*'
+  "$kubo" --offline init --empty-repo=true >/dev/null
+  "$kubo" --offline key import --format=libp2p-protobuf-cleartext --ipns-base=base36 \
+    pinhive-rehearsal "$(cygpath -aw "$backup_dir/$file")" >/dev/null
+  actual=$("$kubo" --offline key list -l --ipns-base=base36 | awk '$2 == "pinhive-rehearsal" { print $1 }')
+  test "$actual" = "$expected"
+  printf 'Recovered public name matches: %s\nRehearsal repository: %s\n' "$actual" "$rehearsal_repo"
+)
+```
+
+**Close out the rehearsal.** Keep the daemon stopped. Verify the printed disposable path and retire only that repository according to the encrypted volume's disposal procedure. Windows ACLs and volume encryption provide the protection. Git Bash permissions and ordinary removal cannot guarantee erasure on NTFS or SSDs. Never display the key, copy its bytes to the clipboard, or include them in logs, screenshots or documentation. The rehearsal verifies identity offline. A future migration also must preserve publishing state or prove it can advance the last signed IPNS sequence with one active writer. [Windows volume encryption](https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/operations-guide) · [Windows file deletion limitations](https://learn.microsoft.com/en-us/sysinternals/downloads/sdelete) · [Publisher migration](COMMUNITY_FEED_PROTOCOL.md#moving-a-publisher-to-a-new-computer)
 
 ## Request and reservation policies
 

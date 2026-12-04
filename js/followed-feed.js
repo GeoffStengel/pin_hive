@@ -45,7 +45,7 @@ export async function discoverPublisherUpdate(previous, lookup = discoverFeed) {
   if (result.unchangedCid && latest.cid !== cid) throw publisherFailure("The saved publication bytes do not match its CID.", "publication-cid-mismatch");
   const advance = latest.feed.sequence - baseline;
   if (advance < 0 || (advance === 0 && latest.cid !== cid)) {
-    throw publisherFailure("The update would replace this subscription with an older or conflicting snapshot.");
+    throw publisherFailure("The update would replace the followed publication with an older or conflicting snapshot.");
   }
   if (advance > maximumAdvance) {
     throw publisherFailure("This update is more than four snapshots ahead. Ask the publisher for the next verified checkpoint.");

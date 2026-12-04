@@ -47,7 +47,10 @@ export const server = createServer({
     const metadata = await stat(file);
     if (!metadata.isFile()) throw new Error("Invalid asset");
     response.writeHead(200, { "Content-Type": types[extname(asset)], "Content-Length": metadata.size,
-      "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY" });
+      "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "frame-ancestors 'none'",
+      "Referrer-Policy": "no-referrer",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()" });
     if (request.method === "HEAD") return response.end();
     const stream = createReadStream(file);
     stream.on("error", () => response.destroy());

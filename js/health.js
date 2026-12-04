@@ -84,7 +84,7 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
   const reportStatus = get("remote-report-message");
   const results = new Map();
   let current = null;
-  let checking = false;
+  let checking;
   let reporting = false;
 
   function renderEvidence() {
@@ -148,30 +148,31 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
     if (!target) return;
     select(target.cid);
     const selected = current;
-    checking = true;
+    const controller = new AbortController();
+    checking = controller;
     check.disabled = measure.disabled = true;
     form.setAttribute("aria-busy", "true");
     showMessage(message, progress);
     const stop = notify(progress, { pending: true, key: "health-progress", announce: false });
-    try { await operation(selected); }
+    try { await operation(selected, controller.signal); }
     catch (error) {
-      if (selected === current) {
+      if (checking === controller && selected === current) {
         showMessage(message, error.message, true);
         notify(error.message, { type: "error", key: "health-result", announce: false });
       }
     }
     finally {
-      stop(); checking = false;
-      check.disabled = measure.disabled = false;
-      form.removeAttribute("aria-busy");
+      stop();
+      if (checking === controller) finishCheck();
     }
   }
 
   function checkHealth() {
-    return runCheck(async (cid) => {
+    return runCheck(async (cid, cancellation) => {
       const [gateways, local] = await Promise.all([
-        checkGatewayHealth(cid), localPinning.checkHealthPin(cid).catch((error) => ({ error: error.message }))
+        checkGatewayHealth(cid, { cancellation }), localPinning.checkHealthPin(cid, cancellation).catch((error) => ({ error: error.message }))
       ]);
+      cancellation.throwIfAborted();
       const previous = results.get(cid);
       const successful = gateways.filter((item) => item.state === "responded").length;
       const stamped = gateways.map((gateway) => ({ ...gateway, lastSuccess: gateway.state === "responded" ? Date.now() :
@@ -192,8 +193,9 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
     void checkHealth();
   });
 
-  measure.addEventListener("click", () => void runCheck(async (cid) => {
-    const result = await localPinning.measure(cid).catch((error) => ({ error: error.message }));
+  measure.addEventListener("click", () => void runCheck(async (cid, cancellation) => {
+    const result = await localPinning.measure(cid, cancellation).catch((error) => ({ error: error.message }));
+    cancellation.throwIfAborted();
     const sizeError = result.error ?? (result.size ? null : "Measurement incomplete. The full content size could not be verified from local blocks.");
     saveResult(cid, { ...results.get(cid), size: result.size, sizeError });
     if (current !== cid) return;
@@ -251,11 +253,29 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
     } catch (error) { showMessage(reportStatus, error.message, true); }
     finally { reporting = false; button.disabled = false; }
   });
-  input.addEventListener("input", () => { current = null; renderEvidence(); renderReports(); showMessage(message, ""); });
+  function finishCheck() {
+    checking = undefined;
+    check.disabled = measure.disabled = false;
+    form.removeAttribute("aria-busy");
+  }
+
+  function reset() {
+    checking?.abort();
+    finishCheck();
+    current = null;
+    operator.value = "";
+    renderEvidence();
+    renderReports();
+    showMessage(message, "");
+    showMessage(reportStatus, "");
+  }
+
+  input.addEventListener("input", reset);
   localPinning.onEvidence(renderEvidence);
   return {
     select: (cid) => select(cid, true),
     check: checkHealth,
+    reset,
     clearLocalMetrics() {
       metricsOutput.hidden = true;
       showMessage(metricsMessage, "");

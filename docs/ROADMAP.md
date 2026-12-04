@@ -2,8 +2,11 @@
 
 PinHive explores community preservation of IPFS content. Requesters hold at least 1 MOOP on Ethereum mainnet. Volunteers choose what to pin and can participate without a wallet. The project targets three independent replicas per CID and plans to add independent disk headroom checks.
 
-## Delivered through v0.9.24
+## Delivered through v0.9.27
 
+- [x] Resolve the ws advisory, build an allowlisted public artifact and add a reproducible manifest, a hardened host policy and a release and rollback procedure.
+- [x] Harden signed JSON parsing, paired observations, admission checks and static browser policy. Document the threat model and release gates.
+- [x] Reset temporary Pin state, preserve pending work, and classify supported offline preview outcomes. Use community access and advisory data allowance terminology.
 - [x] Unify the CID, preview and preservation workspace. Add compact publication cards, bounded offline verification and separately confirmed republication.
 - [x] Bundle the verified Founding Hive checkpoint and separate automatic name checks from local recovery. Exercise revision advancement, last verified retention and cancellation in isolated browsers.
 - [x] Add contextual Help guides, coverage-gated traffic estimates, and quieter accounting recovery on metered or intermittent connections.
@@ -98,7 +101,35 @@ Use signed, expiring operator availability records and per-request acceptances. 
 
 Probe discoverability through delegated routing separately from storage. An independent verifier should challenge a registered operator endpoint and validate returned blocks against the CID, with explicit byte budgets, timestamps, and expiry for results. A partial challenge establishes only the blocks checked at that endpoint. Count independently verified replicas only after designing full-DAG or statistically defined verification and a way to establish operational independence. A shared gateway cache, multiple addresses, or repeated operator claims cannot establish this count. Remote pinning-service credentials and request adapters belong in operator-controlled processes.
 
-## Storage and public readiness
+## Public beta readiness and feature freeze
+
+Keep scope to reliability, security, onboarding and release checks. The public discovery pilot remains at nine of twelve live checks. A limited read-only or local-pinning beta can describe availability honestly and keep public Founding Hive submission disabled. A beta that promotes automatic discovery must complete the independent reader pilot first.
+
+| Priority | Scope | Exit evidence |
+| --- | --- | --- |
+| 1 | Any limited beta | Review static-host exposure, origins, pairing, clipboard, logs, stored data and signed-content handling. Reproduce the release artifact and record a previous known-good build. Exercise a rollback that retains the trusted identity, saved browser data and local storage. Keep static hosting separate from the private ledger, credentials and local RPC. |
+| 2 | Read-only discovery | Repeat public name resolution, automatic wallet-free revision advancement and retention from a separate network. Exercise the cooldown, trust-chain verification and immutable recovery. Confirm availability claims from an independent node before reporting an independent copy. |
+| 3 | Publishing continuity | Make the approved encrypted publisher backup and rehearse restoration on a disposable offline repository. Verify the original public identity and preserve publishing sequence state. |
+| 4 | Local-pinning beta | Pilot companion install, pairing, restart, update and rollback with non-operator users and independent nodes. Verify clear onboarding and local-only API permissions. Test metered use, interrupted sampling and pin recovery while keeping Resource Protection advisory. Confirm real repository volume headroom, concurrent write behavior and disk-full recovery before promising physical storage protection. |
+| 5 | Public Founding Hive submissions | Review a bounded intake service separate from private publishing and operator routes. Require recovered-signer MOOP verification, expiry, deduplication, storage limits, rate and queue limits, moderation, privacy procedures and an abuse response. Validate resource use under load and rehearse disabling intake and rolling back without losing accepted records. |
+
+The current release provides local and isolated evidence. Deployment and rollback, independent discovery and operator key recovery remain separate approval and verification milestones. [Quality audit](QUALITY_AUDIT.md) · [Independent reader procedure](FOUNDING_HIVE.md#read-only-verification-after-the-update) · [Key recovery](FOUNDING_HIVE.md#publisher-key-recovery)
+
+## Public beta security gates
+
+Keep each beta limited to the behavior covered by its gate. Run checks on the intended release artifact and infrastructure, and record who verified the results before expanding access.
+
+| Release stage | Required exit evidence |
+| --- | --- |
+| Limited read-only beta | Validate an isolated HTTPS origin, response headers, static artifact allowlist and rollback. Keep public intake disabled. Verify signed publication and immutable recovery. The independent public discovery pilot remains 9 of 12. Complete it before promoting automatic public discovery. |
+| Local-pinning beta | Pass the read-only gate and pilot the installed companion from the supported local origin. Exercise pairing, restart and revocation, Kubo privacy, explicit approval, metered and disk-full recovery, and rollback on an independent setup. |
+| Community volunteer participation | Pass relevant local-pinning and public discovery gates. Verify voluntary onboarding, independent node retrieval of benign fixtures, resource and metered recovery, and the CID reporting and listing-review procedures. Preserve the distinction between self-report, observed retrieval and independent preservation. |
+| Public Founding Hive request intake | Keep disabled until network-separated admission and publishing, independent MOOP verification, bounded queued retrieval, rate and disk limits, blocklist and review, privacy and abuse response, shutdown and ledger rollback are demonstrated. Complete approved publisher backup and recovery. Remediate affected dependencies before adding any runtime that uses the vulnerable code. |
+| Future active content viewing | Require separate approval and demonstrate isolated origins, sandbox and network controls, platform and wallet boundaries, bounded resources, and adversarial browser testing. Keep the existing offline inert viewer through the beta. |
+
+The original checkpoint, verified revision chain and last-verified recovery remain in place. Isolated discovery tests establish application behavior under fixtures. Independent availability requires a live operator-approved pilot. [Release stages and rollback](RELEASE.md) · [Threat model and mitigations](THREAT_MODEL.md) · [Independent reader procedure](FOUNDING_HIVE.md#read-only-verification-after-the-update)
+
+## Storage and node verification
 
 - [x] Verify a live PinHive write for the locally seeded MOOP V10 CID through the independent Kubo pin API.
 - [x] Verify live network retrieval, a recursive pin, and offline readback for the 20-byte fixture on the receiving node. [Live test](LOCAL_COMPANION.md#live-network-retrieval-result)
@@ -106,12 +137,15 @@ Probe discoverability through delegated routing separately from storage. An inde
 - [x] Enforce Founding Hive admission and reservation limits using bounded offline DAG measurements and a local request ledger.
 - [ ] Prototype isolated, CID-verified remote DAG measurement with enforced staging, byte, block, time, and concurrency limits. Then review a public intake service separate from private management APIs. [Remote measurement boundary](FOUNDING_HIVE.md#remote-measurement-boundary)
 - [ ] Verify the node's real blockstore volume and account for headroom and concurrent writes before enforcing a disk-space policy. Keep pinning opt-in and automatic pinning deferred.
-- [ ] Review offline directory browsing and isolated previews for supported images and documents. Keep remote preview retrieval bounded before adding media, PDFs or website previews.
 - [x] Keep the existing local Kubo RPC private and expose only manual pinning and verification through a paired companion.
 - [ ] Capture a sanitized report from the next approved publication attempt on the affected Kubo setup. Verify retry and exact local readback before deciding whether a Kubo-specific fix is warranted. [Publication troubleshooting](LOCAL_COMPANION.md#publication-troubleshooting)
 - [ ] Verify retrieval independently of volunteer reports, use MOOP V15 for read-only validation, and distinguish observed replicas from targets.
 - [ ] Test recovery of the registry and frontend from independent mirrors. Evaluate whether to publish the static frontend via IPFS and attach a stable name.
 - [ ] Complete security review, privacy and moderation policies, capacity controls, and public launch readiness checks.
+
+## Post-launch viewer work
+
+Defer image previews, directory browsing, embedded websites, fullscreen viewing, PDF previews, and audio and video playback until after beta. A future website viewer needs a separate review of origin isolation, sandboxing, script execution and wallet access, untrusted file handling, external requests, privacy and transfer limits.
 
 ## Metered connections and resource protection
 

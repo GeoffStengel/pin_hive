@@ -155,6 +155,7 @@ export function createHivePolicy({
         try { eligible = await checkEligibility(wallet); }
         catch { throw new HiveError(503, "The publisher could not check MOOP eligibility. Try again later."); }
         if (eligible !== true) throw new HiveError(403, "This wallet needs at least 1 MOOP on Ethereum mainnet.");
+        if (request.expiresAt <= now()) throw new HiveError(409, "This signed request expired during eligibility verification.");
         let bytes;
         try { bytes = measurement(await measureContent(cid)); } catch { bytes = null; }
         if (request.expiresAt <= now()) throw new HiveError(409, "This signed request expired while it was being checked.");

@@ -1,5 +1,6 @@
 import { MOOP_CONFIG } from "./config.js";
 import { parseCid } from "./cid.js";
+import { parseUniqueJson } from "./json-input.js";
 import { getAddress, TypedDataEncoder, verifyTypedData } from "./vendor/ethereum-and-cid.js";
 
 export const MAX_TITLE_LENGTH = 80;
@@ -190,12 +191,7 @@ export function parseSignedRequestJson(text, now) {
       new TextEncoder().encode(text).length > MAX_JSON_BYTES) {
     throw new Error("Signed request JSON must be 8 KB or smaller.");
   }
-  let envelope;
-  try {
-    envelope = JSON.parse(text);
-  } catch {
-    throw new Error("Enter valid JSON from a signed request export.");
-  }
+  const envelope = parseUniqueJson(text, "Enter valid JSON from a signed request export.");
   requireValidSignature(envelope, now);
   return envelope;
 }

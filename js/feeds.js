@@ -2,6 +2,7 @@ import {
   currentUnixTime, inspectSignedRequest, signedRequestFingerprint
 } from "./requests.js";
 import { parseCid } from "./cid.js";
+import { parseUniqueJson } from "./json-input.js";
 import { CID, getAddress, TypedDataEncoder, verifyTypedData } from "./vendor/ethereum-and-cid.js";
 
 export const FEED_VERSION = 1;
@@ -163,12 +164,7 @@ export async function parseFeedJson(text, now = currentUnixTime()) {
   if (typeof text !== "string" || text.length > MAX_FEED_BYTES || encoder.encode(text).length > MAX_FEED_BYTES) {
     throw new Error("Feed JSON must be 256 KiB or smaller.");
   }
-  let feed;
-  try {
-    feed = JSON.parse(text);
-  } catch {
-    throw new Error("Enter valid JSON from a community feed export.");
-  }
+  const feed = parseUniqueJson(text, "Enter valid JSON from a community feed export.");
   validateManifest(feed);
   if (await identifyFeed(feed) !== feed.feedId) {
     throw new Error("The feed identifier does not match its contents.");

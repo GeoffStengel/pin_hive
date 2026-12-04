@@ -150,7 +150,21 @@ test("offline content routes require pairing, reject unsupported data, and bound
   assert.equal((await send(route + "&other=x", { token })).status, 400);
   assert.equal((await send(`/publication-bytes?cid=${otherCid}`, { token })).status, 400);
   assert.equal(fake.calls.length, 0);
-  assert.equal((await send(route, { token })).status, 404);
+  const missing = await send(route, { token });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.diagnostic.code, "preview-local-missing");
+  fake.previewError = "this dag node is a directory";
+  const directory = await send(route, { token });
+  assert.equal(directory.status, 415);
+  assert.equal(directory.body.diagnostic.code, "preview-directory");
+  fake.previewError = "this dag node is not a regular file";
+  assert.equal((await send(route, { token })).body.diagnostic.code, "preview-unsupported");
+  fake.previewError = "unknown failure from a private node path";
+  const failed = await send(route, { token });
+  assert.equal(failed.status, 502);
+  assert.equal(failed.body.diagnostic.code, "preview-failed");
+  assert.doesNotMatch(JSON.stringify(failed.body), /private node path/);
+  fake.previewError = "";
   fake.files.set(otherCid, Buffer.from("<html>unsafe</html>"));
   assert.equal((await send(route, { token })).status, 415);
   fake.files.set(otherCid, Buffer.alloc(LOCAL_PREVIEW_MAX_BYTES + 1, 65));
@@ -222,12 +236,16 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
       return res.end(fake.feedMode === "wrong-bytes" ? Buffer.from("corrupt") : fake.blocks.get(target));
     }
     if (url.pathname === "/api/v0/cat") {
-      if (!fake.files.has(target)) return reply(404, { Message: "file missing" });
+      if (fake.previewError) return reply(500, { Message: fake.previewError });
+      if (!fake.files.has(target)) return reply(500, { Message: `block was not found locally (offline): ipld: could not find ${target}` });
       res.writeHead(200, { "Content-Type": "application/octet-stream" });
       return res.end(fake.files.get(target));
     }
-    if (url.pathname === "/api/v0/repo/stat") return reply(200, { RepoPath: "C:/private",
-      NumObjects: url.searchParams.get("size-only") === "true" ? 0 : 4, SizeStat: { RepoSize: 1200, StorageMax: "10000000000" } });
+    if (url.pathname === "/api/v0/repo/stat") {
+      if (fake.waitForRepository) await fake.waitForRepository();
+      return reply(200, { RepoPath: "C:/private",
+        NumObjects: url.searchParams.get("size-only") === "true" ? 0 : 4, SizeStat: { RepoSize: 1200, StorageMax: "10000000000" } });
+    }
     if (url.pathname === "/api/v0/stats/bw") {
       if (fake.holdBandwidth) return fake.holdBandwidth(res);
       if (fake.bandwidthJson) {
@@ -613,6 +631,26 @@ test("diagnostics require pairing, limit each RPC, and return only typed storage
   assert.equal((await send("/metrics", { token })).body.pins.count, 1);
   fake.badMetrics = true;
   assert.equal((await send("/metrics", { token })).body.pins, null);
+});
+
+test("a completed observation cannot return protected data to a replaced session", async (t) => {
+  const { send, pair, fake } = await fixture(t);
+  const oldToken = await pair();
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(release.resolve);
+  fake.waitForRepository = async () => {
+    started.resolve();
+    await release.promise;
+  };
+  const observation = send("/metrics", { token: oldToken });
+  await started.promise;
+  const newToken = await pair();
+  release.resolve();
+  const result = await observation;
+  assert.equal(result.status, 401);
+  assert.deepEqual(Object.keys(result.body), ["error"]);
+  assert.equal((await send("/metrics", { token: newToken })).body.repository.bytes, "1200");
 });
 
 test("an existing recursive pin prevents confirmation, including one added after consent was prepared", async (t) => {

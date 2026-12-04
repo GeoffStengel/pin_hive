@@ -71,7 +71,14 @@ test("static and combined startup expose the Founding Hive only when configured"
           assert.deepEqual(await summary.json(), { enabled: false, status: "disabled", code: "founding-hive-disabled" });
           assert.equal((await fetch(origin + "/api/hive/feed", { signal: controller })).status, 404);
           assert.equal((await fetch(origin + "/api/hive", { method: "POST", signal: controller })).status, 405);
-          assert.equal((await fetch(`${origin}/`, { signal: controller })).status, 200);
+          const homepage = await fetch(`${origin}/`, { signal: controller });
+          assert.equal(homepage.status, 200);
+          assert.equal(homepage.headers.get("x-content-type-options"), "nosniff");
+          assert.equal(homepage.headers.get("content-security-policy"), "frame-ancestors 'none'");
+          assert.equal(homepage.headers.get("referrer-policy"), "no-referrer");
+          assert.match(homepage.headers.get("permissions-policy"), /camera=\(\)/);
+          assert.match(await homepage.text(), /script-src 'self'/);
+          assert.equal((await fetch(`${origin}/package-lock.json`, { signal: controller })).status, 404);
           continue;
         }
         assert.equal(summary.status, 200);
@@ -241,6 +248,7 @@ test("persisted request replay decisions survive restart and a stale process can
 test("independent eligibility reads Ethereum mainnet and the configured token contract", async () => {
   let chain = "0x1";
   let balance = 10n ** 18n;
+  let conflictingError = false;
   const calls = [];
   const verify = createMoopCheck("https://rpc.example.org/mainnet", async (url, options) => {
     assert.equal(url.href, "https://rpc.example.org/mainnet");
@@ -248,18 +256,40 @@ test("independent eligibility reads Ethereum mainnet and the configured token co
     const body = JSON.parse(options.body);
     calls.push(body);
     const result = body.method === "eth_chainId" ? chain : `0x${balance.toString(16).padStart(64, "0")}`;
-    return Response.json({ jsonrpc: "2.0", id: 1, result });
+    return Response.json({ jsonrpc: "2.0", id: 1, result, ...(conflictingError ? { error: { code: -32000 } } : {}) });
   });
   assert.equal(await verify(owner.address), true);
   assert.equal(calls[1].params[0].to, MOOP_CONFIG.tokenAddress);
   assert.ok(calls[1].params[0].data.endsWith(owner.address.slice(2).toLowerCase()));
   balance--;
   assert.equal(await verify(owner.address), false);
+  conflictingError = true;
+  await assert.rejects(verify(owner.address), /did not return a result/);
+  conflictingError = false;
   chain = "0x89";
   await assert.rejects(verify(owner.address), /not on Ethereum mainnet/);
   assert.throws(() => createMoopCheck("http://rpc.example.org/"), /Use an HTTPS/);
   const denied = fixture({ checkEligibility: async () => false });
   await assert.rejects(denied.submit(await signed(originalCid)), /needs at least 1 MOOP/);
+});
+
+test("a request expiring during independent eligibility never reaches measurement or persistence", async () => {
+  let time = epoch;
+  let measurements = 0;
+  let saves = 0;
+  const envelope = await signed(originalCid);
+  const policy = createHivePolicy({
+    now: () => time,
+    persist: async () => { saves++; },
+    async checkEligibility(address) {
+      assert.equal(address, owner.address);
+      time = envelope.request.expiresAt;
+      return true;
+    },
+    async measureContent() { measurements++; return "10"; }
+  });
+  await assert.rejects(policy.submit(JSON.stringify(envelope)), /expired during eligibility/);
+  assert.deepEqual([measurements, saves], [0, 0]);
 });
 
 test("the development API requires exact origin, bounds the body, and protects operator changes", async (context) => {

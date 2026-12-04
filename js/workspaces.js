@@ -37,6 +37,7 @@ export function initializeWorkspaces(onLegacyPin) {
   }
 
   function render(workspace, hive) {
+    const previousWorkspace = currentWorkspace;
     const nextHive = hive ?? currentHive;
     const primaryChanged = workspace !== currentWorkspace;
     const hiveChanged = workspace === "my-hive" && nextHive !== currentHive;
@@ -57,7 +58,7 @@ export function initializeWorkspaces(onLegacyPin) {
           hiveTabs.find((button) => button.dataset.hive === nextHive);
         tab.focus({ preventScroll: true });
       }
-      for (const listener of workspaceListeners) listener(workspace, nextHive);
+      for (const listener of workspaceListeners) listener(workspace, nextHive, previousWorkspace);
     }
   }
 
