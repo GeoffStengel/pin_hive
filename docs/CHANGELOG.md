@@ -3,6 +3,82 @@
 
 All notable project changes are documented here.
 
+## [0.9.21] - 2026-12-03
+
+- Added eight expandable Help & How-to Guides in Settings, with shortcuts from Storage and IPFS Desktop settings.
+- Added coverage-gated daily and billing-period estimates, a measured budget pace, readable transfer units, and chart time labels. Resource Protection remains advisory.
+- Accounting backs off during local outages and resumes with a fresh baseline. Recorded intervals and preferences stay available after reconnecting.
+- Documented version-specific resource controls, intermittent operation, and safe verification for metered connections.
+
+## [0.9.20.1] - 2026-11-29
+
+- Node Activity and Resource Protection open when entering Storage. Both can be closed, and background refreshes respect that choice.
+- Monthly bandwidth budgets use plain decimal GB in the form and exact bytes in storage. Existing budgets are shown as saved, with an explicit correction option for unusually small amounts.
+- The budget card shows the measured remaining allowance or overage. Its ratio and advisories reflect the current budget. The reset-day control explains UTC and short-month behavior.
+
+## [0.9.20] - 2026-11-29
+
+- Added opt-in companion-side bandwidth accounting with exact byte deltas, daily and recurring UTC billing totals, coverage, and five historical views.
+- Added wallet-free monthly budget preferences, an advisory budget ring, and persistent threshold state at 50%, 75%, 90%, and 100%.
+- Added status-dot colors and a quiet expired-pairing warning. Successful copy actions now highlight the control and announce confirmation without a floating toast.
+
+## [0.9.19] - 2026-11-29
+
+- Added **Storage → Node Activity** with repository and traffic ratios, distinct connected IPFS peers, an explicit object count, and incoming/outgoing rate history.
+- Added bounded, authenticated read-only measurements through the local companion. Sampling pauses when the section is closed or the tab is hidden. The graph leaves gaps across failures, pauses, and detected counter resets.
+- Documented the boundaries of Kubo accounting, physical disk checks, and future metered operation. Resource Protection shows the current monitoring scope and planned controls.
+
+## [0.9.18] - 2026-11-28
+
+- Distinguished IPNS resolution, transport failures and cooldowns from immutable publication retrieval in Diagnostics. Added retention and recovery events for the configured Founding Hive source.
+- Preserved an older locally verified publication when the same browser's trusted subscription advances. Kept the configured IPNS name, publisher wallet and version-1 checkpoint.
+- Documented live resolver evidence, the browser verification requirements for signed IPNS records, and the next steps for the existing two-revision pilot.
+
+## [0.9.17] - 2026-11-28
+
+- Covered automatic wallet-free Founding Hive discovery and verified two-revision continuity with isolated fixtures. Signed predecessor feed IDs now match the verified preceding snapshot when supplied.
+- Prepared the separately approved live publication and stable IPNS pilot. Documented publisher key custody and the current IPNS resolver limits.
+- Moved the Pin workspace's Content Viewer below its main actions and added a compact empty state. Previews remain explicit and use the same bounded offline read.
+- Documented the future MOOP resource principle. The existing 1 MOOP rule for community requests and wallet-free local and volunteer workflows remain in effect.
+
+## [0.9.16] - 2026-11-28
+
+- Integrated the same expandable Content Viewer into Pin, Explore, My Pins, My Requests and publication details. Previews start on request, abort when the CID changes and distinguish payload availability from verified pin status.
+- Removed the permanent 56 px notification row and restored consistent workspace spacing. Notifications float inside the workspace without moving content or covering primary controls. The skip link appears on keyboard focus.
+- Scoped Founding Hive receipt lookups and browser caches to the exact signed request fingerprint. Separated historical browser balance records, current eligibility, and admission in the interface.
+
+## [0.9.15] - 2026-11-28
+
+- Added sequential publication retrieval with authenticated offline reads, public gateway fallback, progress, cancellation and exact-byte plus signature verification.
+- Added optional Founding Hive discovery from a configured publisher, IPNS name and trusted checkpoint. Diagnostics now explains service transitions and gateway outcomes.
+- Added five publication steps, a persistent verified result, top-of-workspace notifications and a bounded offline Content Viewer for text and JSON.
+- Recorded the first successful live publication and independently checked its downloaded file and public gateway response.
+
+## [0.9.14] - 2026-11-27
+
+- Shared the compact card and search toolbar patterns across My Pins and My Requests. Expanded details span the desktop row and follow the selected card on mobile.
+- Grouped pin actions and unified the local name editor. My Requests shows signing, submission, publication, and preservation evidence separately and links to contextual JSON tools from Technical details.
+- Moved node diagnostics to IPFS Desktop settings and kept the history selector in My Pins. Compact inventory controls distinguish recursive-only compatibility from direct and recursive coverage.
+
+## [0.9.13] - 2026-11-27
+
+- Replaced the secondary My Hive navigation with count cards and a unified library of recorded contributions and existing IPFS pins.
+- Added automatic, bounded local inventory on My Pins, page-aware filters, editable browser-local names, and compact pin details.
+- Standardized short clipboard toasts and distinguished Publication CIDs from Content CIDs, including in the publication confirmation.
+
+## [0.9.12] - 2026-11-27
+
+- Added Settings → Diagnostics with tab-local, bounded technical reports, clipboard controls, and clearing.
+- Added sanitized publication failure details for preparation, node checks, existing pin lookup, write, and readback. Verified the normal raw-CID absence response in isolated tests.
+- Returned HTTP 200 for intentional Founding Hive disablement. Kept distinct presentation for malformed or failed responses and retained earlier checked figures.
+
+## [0.9.11] - 2026-11-27
+
+- Reset optional panels and workspace scroll on navigation while keeping drafts, filters, pairing, active work, and required confirmations.
+- Preserved the hand-tuned Pin actions, Explore source entry, expanded section colors, and keyboard skip link. Removed obsolete storage allocation markup and retained the contribution ring and metrics.
+- Distinguished local service, IPFS Desktop, and Founding Hive connection states. Gateway absence and incomplete local measurements have separate messages.
+- Rejected incomplete or ambiguous local DAG measurements. Founding Hive admission continues to use local blocks only. Storage identifies physical disk availability as unverified.
+
 ## [0.9.10] - 2026-11-26
 
 - Replaced the reserve slider with a direct contribution plan and a two-color ring. Legacy preferences retain their exact effective contribution.

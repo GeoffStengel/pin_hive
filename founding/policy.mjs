@@ -98,11 +98,15 @@ export function createHivePolicy({
   }
 
   return {
-    allowance(input, id) {
+    allowance(input, id, fingerprint = null) {
       const wallet = requireWallet(input);
       if (id !== null && !requestIdPattern.test(id)) throw new HiveError(400, "Enter a valid signed request ID.");
+      if (fingerprint !== null && (id === null || !requestIdPattern.test(fingerprint))) {
+        throw new HiveError(400, "Enter a valid signed request fingerprint and ID.");
+      }
       const entry = id === null ? undefined : state.requests.find(({ wallet: owner, envelope }) =>
-        owner === wallet && envelope.request.requestId === id);
+        owner === wallet && envelope.request.requestId === id &&
+          (fingerprint === null || signedRequestFingerprint(envelope) === fingerprint));
       return { maximum: String(limits.wallet), remaining: String(remaining(wallet)), individual: String(limits.individual),
         request: entry ? receipt(entry) : null };
     },

@@ -2,6 +2,7 @@
 
 Use the current logo, dark teal and green palette, compact application frame, and four primary tabs.
 
+- Use one workspace with expandable content and minimal navigation. Workspaces handle tasks and popups primarily handle confirmations.
 - Give each screen one primary task. Replace the active content when changing tasks, and use contextual actions.
 - Use visual information to communicate meaning. Reveal technical details on demand and use the same vocabulary across workflows.
 - Preserve unfinished work. Clear obsolete messages and completed form inputs. Keep approved work running and show the result on return.
@@ -13,16 +14,38 @@ Use the current logo, dark teal and green palette, compact application frame, an
 | --- | --- |
 | Pin | Preserve content on your device or request community preservation. |
 | Explore | Read the Living Hive overview, browse Pin Requests, and review content for voluntary preservation. **Manage Sources** opens discovery and subscriptions. Manual JSON import is under Settings → Advanced Tools. |
-| My Hive | Switch among **My Pins**, **My Pin Requests**, and **My Publications**. The active subsection replaces the others. Publishing moves from request selection to publisher identification to review and approval. |
+| My Hive | Select **My Pins**, **My Requests**, or **Publications** from the three dashboard cards. The active subsection replaces the others. Publishing moves from request selection to publisher identification to review and approval. |
 | Storage | Adjust a personal contribution plan and see how recorded content relates to it. Open technical details for repository measurements. |
 
-Navigating to another workspace or subsection starts at the top. Returning to a draft or preview keeps the active step and its data. Back to Explore hides source forms while preserving their entries in the current tab. Stage headings and navigation controls receive focus where useful. Closing an unapproved publication review or leaving My Publications preserves the preview. Approved work continues. Saved records, trusted subscriptions, and storage preferences retain their existing browser or local-service scope.
+### Remember data, reset the interface
+
+Switching workspaces or My Hive sections starts at the top and closes optional disclosures, including nested technical details. Restore intentional defaults such as My Pins on entry to My Hive and Saved publications and subscriptions in source management. Close optional Settings and wallet panels when the route changes. Back to Explore closes the source tools while retaining their entries, search, and filters. Opening a direct request from a source can reveal it without changing the saved filters.
+
+Keep the active step, unfinished input, connections, and operation results in the current tab. Keep required confirmation dialogs visible through ordinary navigation. If publication preparation completes offscreen, present its confirmation on return to Publications. An already approved action finishes independently of the visible workspace. A fresh load uses clean controls and restores existing browser or service records under their established persistence rules.
+
+Move focus to the new tab when the focused content was hidden. Leave intentional focus on the destination heading or form control. Settings dismissal returns focus to its trigger when that trigger is still usable. Skip to content is visible on keyboard focus and moves focus to the main workspace without changing routes.
 
 The wallet dropdown is the single location for wallet identity, network, MOOP balance, and wallet actions. Request Pin to Hive shows a short eligibility message and offers the same dropdown when attention is needed. Keep Settings → Advanced Tools collapsed by default. Contextual JSON and recovery shortcuts select the relevant item there. Keep ordinary CID copying and sharing in view.
 
-In My Pin Requests, show signed and saved state, the latest available publisher receipt, and feed membership as separate evidence. Show the connected node's preservation evidence separately. A pending publisher receipt records submission and pending size verification. An accepted receipt records admission for publication.
+In My Requests, show signed and saved state, the latest available publisher receipt, and feed membership as separate evidence. Show the connected node's preservation evidence separately. A pending publisher receipt records submission and pending size verification. An accepted receipt records admission for publication.
 
-Storage opens with the contribution ring, remaining planned capacity, and a labeled allocation bar. The selected amount appears in the ring and defines the entire plan. The ring and allocation bar use the same colors for measured contributions and remaining capacity. The Settings shortcut leads to the same editor. Put contribution scope, exact bytes, and repository evidence in disclosures.
+Share local observations between cards only for the same canonical CID and connected node. A local pin check or explicit inventory observation is current for one minute. A node change or failed inventory refresh clears the corresponding shared evidence. Keep older inventory labeled stale and never infer absence from an unlisted page.
+
+Storage opens with the contribution ring and labeled metric cards for measured contributions and remaining planned capacity. The selected amount appears in the ring and defines the plan. The ring and metric keys share the measured and remaining colors. The Settings shortcut leads to the same editor. Put contribution scope, exact bytes, and repository evidence in disclosures.
+
+### Guide the user through the task
+
+Keep publication progress visible from request selection through the verified result. Each step has one primary action. Put the transition to confirmation before the included request list so it remains reachable on a small screen. Explain that publisher signing completes the identity step and publishing requires its own confirmation. Keep prepared bytes available across navigation and offer explicit saving for recovery after a reload. Show local verification, the Publication CID, and sharing in the result.
+
+Place temporary notifications in a compact overlay inside the workspace. Preserve the same workspace boundaries before, during and after a notice. Prefer a free spot near the top, avoid primary controls and keep essential outcomes inline. Reveal the skip link only when it has visible keyboard focus.
+
+In Pin, keep the Content Viewer below both pin actions, their descriptions, and **Check CID health**. The heading and compact empty state are visible before entry. Use the shared CID input and mount the preview only on request so the primary controls stay in place. Elsewhere expand the viewer within the currently open card. Separate the returned payload size from measured DAG size and show local availability separately from node-scoped preservation evidence. Restore focus to the opener when Escape or the collapse button closes the preview. Keep verification failures and lookup cancellation visible as text.
+
+## Diagnostics and operation feedback
+
+Keep routine behavior quiet. Record optional-service disablement and recovery as information, and report real availability problems as warnings or errors. A cancelled confirmation and a completed check that finds no pin are ordinary outcomes.
+
+Put meaningful technical failures in the collapsed Diagnostics section at the bottom of Settings. Keep primary messages actionable, report sanitized facts at the failing stage, and keep reports in memory during workspace navigation. Close technical disclosures on exit. Copying or clearing is a deliberate user action. Successful copies show a short overlay toast. Failures report an actionable message and a sanitized diagnostic without including the clipboard value. Extend coverage incrementally as real application problems are discovered.
 
 ## Evidence and visual design
 
@@ -37,12 +60,27 @@ Use restrained tinted tiles for comparable measurements. Put the value first and
 | Requests discovered and PinHive contributions recorded | Browser-local saved feeds and contribution records. A contribution record describes a past verified write for a particular node. |
 | Current local preservation | CID pin status checks on the connected node. Show the checked subset and keep unknown states visible. |
 | Community nodes and independently verified copies | No verified count is available. The overview shows a dash for each and explains the missing evidence. |
-| Storage planner | User-selected plan and known logical recorded bytes. The ring shows the selected amount and the bar shows measured and remaining capacity. Zero plans and unknown sizes are labeled directly. |
+| Storage planner | User-selected plan and known logical recorded bytes. The ring and labeled metrics show the selected amount, measured contributions, and remaining capacity. Zero plans and unknown sizes are labeled directly. |
 | Repository and disk | The paired node reports repository usage separately. Physical available disk capacity is unavailable in this release. |
 
-The Founding Hive keeps its last valid values and check time after a refresh failure and labels them as earlier results. A new tab or reload without a valid response shows an unavailable state. Checks happen at startup, after successful submission, or when requested. Known zero values display as zero. Measurements use decimal MB and GB or bytes for small values. Planning arithmetic retains exact bytes.
+The Founding Hive keeps its last valid values and check time after a refresh failure and labels them as earlier results. A new tab or reload without a valid response shows an unavailable state. The local development server explicitly identifies intentional disablement. Frontend-only hosts and transient failures have separate messages. Checks happen at startup, after successful submission, or when requested. Known zero values display as zero. Measurements use decimal MB and GB or bytes for small values. Planning arithmetic retains exact bytes.
 
-My Pins opens with counts and measured sizes for the selected contribution scope. **Node Details** shows the full connected identifier and lets users switch to earlier scopes. Older records stay unassigned. Cards keep the title, size, recorded date, last checked local status, and copy or health actions in view. **Pin details** contains the full CID, exact bytes and diagnostic information. **Check CID health** still includes public gateway probes. Existing IPFS pins remain expanded and render one page of the paired node's inventory at a time.
+The My Hive cards count the connected node's explicit pins, saved requests and drafts, and locally verified publications. Show unavailable inventory as a dash. Known empty inventories use zero. The contribution summary describes recorded history and measured logical bytes for the selected scope. **Settings → IPFS Desktop → Technical details** shows the connected Node ID and inventory capability. The compact selector in My Pins switches contribution history scopes. Older records stay unassigned.
+
+My Pins automatically loads one inventory page while the view is active and refreshes an outdated page on return. A labeled refresh icon shows progress and prevents overlapping operations. Keep earlier same-node results visibly stale after a failed refresh. Distinguish loading, empty and unavailable states, including which results were searched. Inventory coverage explains partial pages, recursive-only compatibility and explicitly listed roots.
+
+Display names use an explicit local name, a known request title, an available node pin name, or Unnamed content. Use an original filename only when reliable evidence is available without retrieval. User names apply to a canonical CID across nodes in this browser origin. Legacy node-specific labels remain a fallback before an explicit save or removal. The original records stay intact.
+
+Use **Content CID** for the preserved object and **Publication CID** for a collection of signed Pin Requests. The publication confirmation shows and copies the exact prepared CID. Protocol names and advanced interchange controls can keep “feed” and “snapshot” where precision matters.
+
+## Shared content cards
+
+- Use the compact header for the icon, title, shortened Content CID, known size, and current classification. The full CID and exact measured bytes belong in the details. The labeled copy button always copies the full CID.
+- At two columns, keep both cards in their positions and span the details panel across the row beneath them. At one column, put the panel immediately beneath the selected card. Keep one panel open per gallery. A second activation closes the selected card. Navigation closes optional panels without clearing pending names, filters, or records.
+- Put the panel after its card in the DOM. Use a native button with an accessible label, `aria-expanded`, and `aria-controls`. Label the panel with its heading. Preserve focus on the trigger during expansion and restore it when Escape closes the panel. Keep icon controls at least 44 px wide and tall.
+- Lead with current evidence, then the full CID and compact metadata. Use two metadata columns when labels and values fit. Group related actions and let them wrap. Preserve the external gateway warning. The pencil and Edit name action open the same local editor. Signed requests have no name editor.
+- Pair a labeled search field and filter in one toolbar. Keep counts and search coverage visible, and explain whether an empty result came from a filter or unavailable data. Keep technical shortcuts within a disclosure when ordinary actions can stand on their own.
+- Reuse `js/content-cards.js` and `js/ui.js` for structure, focus, copy, metadata and toolbar behavior. Keep verification, accounting and publication rules in their workspaces. Explore reuses the toolbar event wiring. Explore and Publications can adopt the full gallery later when their workflows are reviewed, retaining their own provenance and publication states.
 
 ## Volunteer storage preferences
 
@@ -50,10 +88,30 @@ Earlier preferences in `pinhive-preferences-v1` are read in place. The planner c
 
 The plan guides voluntary contributions. Physical disk protection would independently check the node's actual free disk space and minimum safe headroom, then compare the requested size and remaining contribution capacity. Safe enforcement also requires bounded retrieval and a way to handle unexpectedly large or unknown downloads, including partial transfers. Repository usage and logical content sizes are separate observations.
 
+## Node Activity
+
+Keep Node Activity as a disclosure inside Storage, separate from contribution planning. Use green for the measured repository share of its configured target, cyan for incoming traffic, amber for outgoing traffic, soft red for an exceeded target, and muted gray for unknown values. The bandwidth ratio compares incoming with the sum of both counters. The outbound graph uses a dashed stroke so the series remain distinguishable by line style. Keep the chart, ratios, and grid dimensions stable as samples refresh.
+
+Zero means the measurement succeeded with a result of zero. Show a dash for unmeasured or unknown values and explain the reason nearby. Announce loading and failure through the shared status for the instrument panel. Mark retained observations as stale in their cards and in the chart. Start measurement only while the disclosure is open in the visible Storage workspace. [Sampling behavior and limits](LOCAL_COMPANION.md#node-activity)
+
+Open Node Activity and Resource Protection when entering Storage. Keep both disclosures keyboard operable and respect their state during refreshes. Keep optional background accounting separate from live UI polling. Use a plain decimal field with a decimal keyboard and a visible GB label for the monthly budget. Put the UTC reset day, coverage, and advisory status beside it. Show the ratio and remaining allowance only when there are measured bytes for the matching period. Traffic summaries use readable decimal units. Short-range history shows detailed measurements. Longer views show aggregated average rates and keep gaps and partial coverage visible.
+
+Label the ring **Budget used** and describe coverage as the share of time measured. Use B/s for sub-kilobyte transfer rates and preserve measured zero. Show chart endpoints and the latest live observation with compact labels. Present billing estimates and budget pace only after sustained, recent measurements meet the coverage rule. [Accounting and coverage](LOCAL_COMPANION.md#bandwidth-accounting-and-advisory-budgets)
+
+## Help & How-to Guides
+
+Keep Help in Settings and keep the footer shortcut. Use native topic disclosures, one open at a time. Contextual buttons open the matching topic and focus its summary. Closing Settings returns focus to the control that opened it. Use a single guide for each subject and preserve the direct manual pinning shortcut. Keep technical procedures in developer documentation and make in-app guides available without IPFS Desktop or a wallet.
+
+## Contextual feedback
+
+Communicate results close to the control that produced them. A successful copy highlights the button border and briefly shows a green check in the icon's place or in the corner of a text button. Keep its label, size and focus, announce success in a polite screen-reader region, and return the button to its original appearance after about two seconds. A clipboard failure can still show an actionable alert. Reserve floating notifications for events that require attention, and keep important pin and publication results available on their original screens.
+
+Color only the IPFS Desktop status dot. Green means connected, soft red means disconnected or unavailable, amber means pairing expired, and muted gray means checking or unknown. Keep the status wording and standard text color. An expired pairing keeps the existing reconnection controls and a sanitized warning in Diagnostics.
+
 ## Future community reporting
 
 Use authenticated, expiring participant records with distinct verified node identities for participation counts. Record pledged storage as timestamped commitments from authenticated participants. For measured community contributions, aggregate verified retention measurements under a documented deduplication rule. Label remaining contribution capacity as reported, with its scope and freshness, until it is independently verified. For independent preservation, obtain CID-verified retrieval and evidence that the recording nodes operate independently. For growth, collect a series of timestamped, comparable, verified observations. Ordinary peer discovery, wallet connections, browser sessions, reservations, and gateway availability each provide different evidence.
 
 ## Live verification
 
-Check the existing accepted request against the configured Founding Hive, then publish its first Pin Request Feed through the explicit approval dialog. Discover it from a separate wallet-free browser and compare the exact CID and verified publisher wallet. Use fixtures for stale and unavailable states. Use an already-pinned test CID to verify the volunteer flow without a new write. [Live community discovery tests](COMMUNITY_FEED_PROTOCOL.md#live-community-discovery-tests)
+Compare the exact Publication CID and verified publisher wallet in a separate wallet-free browser. Use fixtures for stale and unavailable states. Use an already-pinned test CID to verify the volunteer flow without a new write. [Live community discovery tests](COMMUNITY_FEED_PROTOCOL.md#live-community-discovery-tests)

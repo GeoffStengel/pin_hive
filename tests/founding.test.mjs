@@ -14,8 +14,8 @@ import { MOOP_CONFIG } from "../js/config.js";
 import { cidIdentity } from "../js/cid.js";
 import { COMPANION_API_VERSION } from "../js/companion-config.js";
 import { feedBlockCid } from "../js/gateway.js";
-import { parseFeedJson } from "../js/feeds.js";
-import { createRequest, makeSignedEnvelope, parseRequestContent, REQUEST_DOMAIN, REQUEST_TYPES } from "../js/requests.js";
+import { createFeed, parseFeedJson } from "../js/feeds.js";
+import { createRequest, makeSignedEnvelope, parseRequestContent, REQUEST_DOMAIN, REQUEST_TYPES, signedRequestFingerprint } from "../js/requests.js";
 
 const owner = Wallet.createRandom();
 const other = Wallet.createRandom();
@@ -66,7 +66,11 @@ test("static and combined startup expose the Founding Hive only when configured"
         }
         const summary = await fetch(`${origin}/api/hive`, { signal: controller });
         if (!founding) {
-          assert.equal(summary.status, 404);
+          assert.equal(summary.status, 200);
+          assert.equal(summary.headers.get("cache-control"), "no-store");
+          assert.deepEqual(await summary.json(), { enabled: false, status: "disabled", code: "founding-hive-disabled" });
+          assert.equal((await fetch(origin + "/api/hive/feed", { signal: controller })).status, 404);
+          assert.equal((await fetch(origin + "/api/hive", { method: "POST", signal: controller })).status, 405);
           assert.equal((await fetch(`${origin}/`, { signal: controller })).status, 200);
           continue;
         }
@@ -259,7 +263,12 @@ test("independent eligibility reads Ethereum mainnet and the configured token co
 });
 
 test("the development API requires exact origin, bounds the body, and protects operator changes", async (context) => {
-  const { policy, sizes } = fixture();
+  let eligible = false;
+  const checked = [];
+  const { policy, sizes, saved } = fixture({ checkEligibility: async (wallet) => {
+    checked.push(wallet);
+    return eligible;
+  } });
   sizes.set(alias, bytes(40));
   let handler;
   const server = createServer((request, response) => void handler(request, response));
@@ -276,9 +285,42 @@ test("the development API requires exact origin, bounds the body, and protects o
   });
   assert.equal((await post("/requests", envelope, "https://other.example")).status, 403);
   assert.equal((await post("/requests", "a".repeat(8_193))).status, 413);
+  const feed = await createFeed([envelope], {
+    publisherAddress: other.address, sequence: 1,
+    sign: ({ domain, types, message }) => other.signTypedData(domain, { FeedSnapshot: types.FeedSnapshot }, message)
+  }, epoch);
+  assert.equal(feed.entries[0].status, "verified");
+  assert.equal(feed.publisherAddress, other.address);
+  assert.equal((await post("/requests", JSON.parse(feed.text))).status, 400);
+  assert.equal((await post("/requests", { ...envelope, preparation: { balance: "1000000000000000000", checkedAt: epoch } })).status, 400);
+  assert.equal((await post("/requests", { ...envelope, request: { ...envelope.request, requester: other.address } })).status, 400);
+  assert.equal((await post("/requests", envelope)).status, 403);
+  assert.deepEqual(checked, [owner.address]);
+  assert.equal(saved(), undefined);
+  assert.equal((await fetch(origin + "/api/hive/feed")).status, 204);
+  assert.equal((await post("/manage", { action: "reserve", value: originalCid }, origin, operatorToken)).status, 409);
+  eligible = true;
   const accepted = await post("/requests", envelope);
   assert.equal((await accepted.json()).status, "accepted");
   const id = envelope.request.requestId;
+  const fingerprint = signedRequestFingerprint(envelope);
+  const conflictingRequest = { ...envelope.request, title: "Different signed payload" };
+  const conflicting = makeSignedEnvelope(conflictingRequest, await owner.signTypedData(REQUEST_DOMAIN, REQUEST_TYPES, conflictingRequest));
+  eligible = false;
+  const lookup = async (query) => fetch(`${origin}/api/hive/requests?${new URLSearchParams(query)}`);
+  const found = await lookup({ wallet: owner.address, id, fingerprint });
+  assert.equal((await found.json()).request.status, "accepted");
+  const wrongPayload = await lookup({ wallet: owner.address, id, fingerprint: signedRequestFingerprint(conflicting) });
+  assert.equal((await wrongPayload.json()).request, null);
+  const wrongWallet = await lookup({ wallet: other.address, id, fingerprint });
+  assert.equal((await wrongWallet.json()).request, null);
+  assert.equal((await lookup({ wallet: owner.address, fingerprint })).status, 400);
+  assert.equal((await lookup({ wallet: owner.address, id, fingerprint: "invalid" })).status, 400);
+  assert.equal((await post("/requests", conflicting)).status, 409);
+  assert.equal((await post("/requests", await signed(await cidFor("New request while ineligible")))).status, 403);
+  assert.equal((await post("/requests", envelope)).status, 200, "Exact replay only reports the admission already recorded");
+  assert.equal(policy.overview().accepted, 1);
+  assert.equal((await post("/manage", { action: "reserve", value: originalCid })).status, 403);
   assert.equal((await post("/manage", { action: "cancel", value: id })).status, 403);
   assert.equal((await post("/manage", { action: "cancel", value: id }, origin, operatorToken)).status, 200);
   const find = await fetch(`${origin}/api/hive/requests?${new URLSearchParams({ wallet: owner.address, id })}`);

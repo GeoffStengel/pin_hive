@@ -1,4 +1,11 @@
 /* START: Application configuration */
+export const APP_VERSION = "0.9.21";
+// Set to { name, wallet, checkpoint } only after verifying all three public values out of band.
+export const FOUNDING_PUBLICATION_SOURCE = {
+  name: "k51qzi5uqu5dhpaqiy0izc2qf8auukucmq16x1r5a1yjfth2g9amq3yv3utyey",
+  wallet: "0xd406056470a454513946B05980E330AA3822C0cf",
+  checkpoint: "bafkreidkdeygq4velv6gdd6h2tktuhdwflrwitbwgkp3obtxt5kb633wia"
+};
 export const APP_CONFIG = Object.freeze({
   catalogStorageKey: "pinhive-catalog-v1",
   requestStorageKey: "pinhive-requests-v2",

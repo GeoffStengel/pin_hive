@@ -1,12 +1,13 @@
 import { cidIdentity, isKuboPeerId, parseCid } from "./cid.js";
 import { decodeFeedBytes, isFeedId, MAX_FEED_BYTES, normalizePublisherAddress, parseFeedJson } from "./feeds.js";
-import { feedBlockCid, parseIpnsName } from "./gateway.js";
+import { feedBlockCid, parseIpnsName, parseRawFeedCid } from "./gateway.js";
 import { discoverPublisherUpdate, publisherCheckpoint, verifyPublisherSnapshot } from "./followed-feed.js";
 
 export const FEED_STORAGE_KEY = "pinhive-feeds-v1";
 export const PIN_TRACKING_KEY = "pinhive-pin-tracking-v1";
 export const PIN_CONTRIBUTIONS_KEY = "pinhive-pin-contributions-v2";
 export const LEGACY_PIN_CONTRIBUTIONS_KEY = "pinhive-pin-contributions-v1";
+export const CONTENT_NAMES_KEY = "pinhive-content-names-v1";
 export const REMOTE_REPORTS_KEY = "pinhive-remote-reports-v1";
 export const TRACKING_STATUSES = Object.freeze({
   interested: "Interested", planning: "Planning to pin", attempted: "Pinning attempted", pinned: "Self-reported pinned"
@@ -83,7 +84,9 @@ async function validateSource(source, { text, publisherAddress }) {
     const expectedPublisher = normalizePublisherAddress(source.expectedPublisher);
     const checked = await verifyPublisherSnapshot(text, expectedPublisher);
     if (checked.cid !== source.cid) throw new Error("Saved publisher snapshot bytes do not match its CID.");
-    return { kind: "publisher", address: source.address, expectedPublisher, cid: checked.cid, lastRefreshAt: source.lastRefreshAt };
+    const checkpoint = source.checkpoint === undefined ? undefined : parseRawFeedCid(source.checkpoint);
+    return { kind: "publisher", address: source.address, expectedPublisher, cid: checked.cid, lastRefreshAt: source.lastRefreshAt,
+      ...(checkpoint ? { checkpoint } : {}) };
   }
   throw new Error("Saved feed source information is invalid.");
 }
@@ -115,16 +118,17 @@ export function createFeedStore(
         }
       }));
     },
-    async save(text, source) {
+    async save(text, source, { signal } = {}) {
       const report = await parseFeedJson(text);
       const verifiedSource = await validateSource(source, report);
       const id = report.feed.feedId;
       await collection.change((records) => {
+        signal?.throwIfAborted();
         const index = records.findIndex((record) => record?.id === id);
         if (index < 0) return [{ id, text, source: verifiedSource }, ...records];
         const existing = records[index];
         if (verifiedSource.kind !== "ipfs" || existing.text !== text ||
-            (existing.source?.kind === "ipfs" && existing.source.subscribedAt)) {
+            existing.source?.kind === "publisher" || (existing.source?.kind === "ipfs" && existing.source.subscribedAt)) {
           throw new Error("This feed is already saved locally.");
         }
         return records.map((record, position) => position === index ? { ...record, source: verifiedSource } : record);
@@ -142,22 +146,29 @@ export function createFeedStore(
         return records.map((record) => record === existing ? { ...record, publication } : record);
       });
     },
-    async follow(name, wallet, checkpoint, lookup) {
+    async follow(name, wallet, checkpoint, lookup, { configured = false, signal } = {}) {
       const { report, source } = await publisherCheckpoint(name, wallet, checkpoint, lookup);
+      if (configured) source.checkpoint = source.cid;
       const id = report.feed.feedId;
       await collection.change((records) => {
+        signal?.throwIfAborted();
         if (records.some((record) => record.source?.kind === "publisher" && record.source.address === source.address &&
             record.source.expectedPublisher === source.expectedPublisher)) throw new Error("You already follow this publisher at that name.");
+        const existing = records.find((record) => record.id === id);
+        if (configured && existing?.text === report.text && existing.source?.kind !== "publisher") {
+          return records.map((record) => record === existing ? { ...record, source } : record);
+        }
         if (records.some((record) => record.id === id)) throw new Error("This checkpoint is already saved. Remove the duplicate before following.");
         return [{ id, text: report.text, source }, ...records];
       });
       return { ...report, source };
     },
-    async refreshPublisher(previous, lookup) {
+    async refreshPublisher(previous, lookup, { signal } = {}) {
       if (previous.source.kind !== "publisher") throw new Error("Choose a followed publisher.");
       const { report, source } = await discoverPublisherUpdate(previous, lookup);
       const id = report.feed.feedId;
       await collection.change((records) => {
+        signal?.throwIfAborted();
         const prior = records.find((record) => record.id === previous.feed.feedId && record.text === previous.text &&
           record.source?.kind === "publisher" && record.source.address === previous.source.address &&
           record.source.expectedPublisher === previous.source.expectedPublisher &&
@@ -166,12 +177,17 @@ export function createFeedStore(
         if (records.some((record) => record !== prior && record.id === id)) {
           throw new Error("The new snapshot is already saved elsewhere in this browser. The subscription was kept.");
         }
-        return records.map((record) => record === prior ? { id, text: report.text, source,
-          ...(id === record.id && record.publication ? { publication: record.publication } : {}) } : record);
+        return records.flatMap((record) => {
+          if (record !== prior) return [record];
+          const updated = { id, text: report.text, source };
+          if (!record.publication) return [updated];
+          if (id === record.id) return [{ ...updated, publication: record.publication }];
+          return [updated, { ...record, source: { kind: "local" } }];
+        });
       });
       return { ...report, source };
     },
-    async refresh(previous, text, source, now = Date.now()) {
+    async refresh(previous, text, source, now = Date.now(), { signal } = {}) {
       if (previous.source.kind !== "ipfs" || source.kind !== "ipfs" || source.address !== previous.source.address ||
           text !== previous.text) {
         throw new Error("The refreshed bytes do not match this immutable feed.");
@@ -179,6 +195,7 @@ export function createFeedStore(
       const report = await parseFeedJson(text);
       const verifiedSource = await validateSource({ ...previous.source, lastRefreshAt: now }, report);
       await collection.change((records) => {
+        signal?.throwIfAborted();
         const index = records.findIndex((record) => record?.id === report.feed.feedId &&
           record.source?.kind === "ipfs" && record.source.address === source.address &&
           record.source.subscribedAt === previous.source.subscribedAt && record.text === text);
@@ -252,6 +269,44 @@ export function createPinTrackingStore(
 }
 /* END: Personal pin tracking */
 
+/* START: Browser-local names shared by canonical CID */
+function validDisplayName(value) {
+  return typeof value === "string" && value.trim().length <= 80 && !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value);
+}
+
+export function createContentNameStore(getStorage = () => globalThis.localStorage, locks = globalThis.navigator?.locks) {
+  const collection = localCollection(CONTENT_NAMES_KEY, "content names", 1000, 512 * 1024, getStorage, locks);
+  function readNames(records) {
+    try {
+      const names = new Map();
+      for (const { cid, name } of records) {
+        if (cid !== cidIdentity(cid) || names.has(cid) ||
+            (name !== null && (!validDisplayName(name) || !name || name.trim() !== name))) throw new Error();
+        names.set(cid, name);
+      }
+      return names;
+    } catch {
+      throw new Error("Saved content names could not be read. The original browser data was kept.");
+    }
+  }
+  return {
+    list: () => readNames(collection.read()),
+    async save(input, value, { suppressLegacy = false } = {}) {
+      const cid = cidIdentity(input);
+      if (!validDisplayName(value)) return false;
+      const name = value.trim();
+      await collection.change((records) => {
+        const names = readNames(records);
+        if (name || suppressLegacy) names.set(cid, name || null);
+        else names.delete(cid);
+        return [...names].map(([cid, name]) => ({ cid, name }));
+      });
+      return true;
+    }
+  };
+}
+/* END: Browser-local names shared by canonical CID */
+
 /* START: Browser records of confirmed companion writes */
 export function createPinContributionStore(
   getStorage = () => globalThis.localStorage, locks = globalThis.navigator?.locks
@@ -259,7 +314,7 @@ export function createPinContributionStore(
   const validBytes = (bytes) => typeof bytes === "string" && /^(0|[1-9][0-9]{0,19})$/.test(bytes) &&
     BigInt(bytes) <= 2n ** 64n - 1n;
   function cleanLabel(value) {
-    if (typeof value !== "string" || value.trim().length > 80 || /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value)) {
+    if (!validDisplayName(value)) {
       throw new Error("Enter a label of up to 80 characters without control characters.");
     }
     return value.trim();

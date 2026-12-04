@@ -24,6 +24,12 @@ export const server = createServer({
     return;
   }
   if (hive && await hive(request, response)) return;
+  if (!hive && request.method === "GET" && request.url === "/api/hive") {
+    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff" });
+    response.end(JSON.stringify({ enabled: false, status: "disabled", code: "founding-hive-disabled" }));
+    return;
+  }
   if (!["GET", "HEAD"].includes(request.method)) {
     response.writeHead(405, { Allow: "GET, HEAD" }).end();
     return;

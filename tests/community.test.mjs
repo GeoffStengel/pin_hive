@@ -5,11 +5,13 @@ import { Wallet } from "ethers";
 import { CID } from "multiformats/basics";
 import { APP_CONFIG } from "../js/config.js";
 import {
-  createFeedStore, createPinContributionStore, createPinTrackingStore, createRemoteReportStore,
+  CONTENT_NAMES_KEY, createContentNameStore, createFeedStore, createPinContributionStore, createPinTrackingStore, createRemoteReportStore,
   FEED_STORAGE_KEY, LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUTIONS_KEY, PIN_TRACKING_KEY, pinCommands, readFeedFile
 } from "../js/community-store.js";
 import { createFeed, identifyFeed, MAX_FEED_BYTES, MAX_FEED_REQUESTS, parseFeedJson } from "../js/feeds.js";
 import { checkGatewayHealth, discoverFeed, feedBlockCid, gatewayContentUrl, parseIpnsName } from "../js/gateway.js";
+import { configuredPublisher } from "../js/followed-feed.js";
+import { clearDiagnosticReports, diagnosticReports } from "../js/logger.js";
 import { createRequestStore } from "../js/request-store.js";
 import { nextPublication } from "../js/publication-history.js";
 import { formatStorageSize } from "../js/storage-size.js";
@@ -145,6 +147,10 @@ test("health probes are HEAD-only, do not follow redirects, and differentiate HT
     throw new TypeError("Failed to fetch");
   } });
   assert.deepEqual(ambiguous.map(({ state }) => state), ["http-error", "inconclusive"]);
+  for (const status of [404, 410]) {
+    const unavailable = await checkGatewayHealth(cid, { fetcher: async () => new Response(null, { status }) });
+    assert.deepEqual(unavailable.map(({ state }) => state), ["content-unavailable", "content-unavailable"]);
+  }
   assert.match(ambiguous[1].detail, /inspection link may still load/);
 });
 
@@ -178,6 +184,29 @@ function memoryStorage() {
   const records = new Map();
   return { getItem: (key) => records.get(key) ?? null, setItem: (key, value) => records.set(key, value) };
 }
+
+test("content names share canonical identity and keep original contribution and corrupt records intact", async () => {
+  const storage = memoryStorage();
+  const names = createContentNameStore(() => storage, null);
+  const canonical = CID.parse(cidV0).toV1().toString();
+  const original = "original contribution records";
+  storage.setItem(PIN_CONTRIBUTIONS_KEY, original);
+  assert.equal(await names.save(cidV0, "  <img src=x>  "), true);
+  assert.equal(names.list().get(canonical), "<img src=x>");
+  assert.equal(await names.save(canonical, "x".repeat(81)), false);
+  assert.equal(await names.save(canonical, "x\u202e"), false);
+  assert.equal((await createContentNameStore(() => storage, null).list()).get(canonical), "<img src=x>");
+  assert.equal(await names.save(canonical, "", { suppressLegacy: true }), true);
+  assert.deepEqual([...names.list()], [[canonical, null]]);
+  assert.equal(await names.save(cidV0, "name"), true);
+  assert.equal(await names.save(cidV0, ""), true);
+  assert.equal(names.list().has(canonical), false);
+  assert.equal(storage.getItem(PIN_CONTRIBUTIONS_KEY), original);
+  const invalid = JSON.stringify({ version: 1, records: [{ cid: cidV0, name: "bad key" }] });
+  storage.setItem(CONTENT_NAMES_KEY, invalid);
+  await assert.rejects(names.save(cidV0, "safe"), /original browser data was kept/);
+  assert.equal(storage.getItem(CONTENT_NAMES_KEY), invalid);
+});
 
 test("contribution history separates nodes, deduplicates aliases, and preserves unassigned v1 history", async () => {
   const storage = memoryStorage();
@@ -401,20 +430,21 @@ test("keeps publication evidence distinct from discovery and preserves the exact
   assert.equal(afterDiscovery.text, text);
 });
 
-test("followed publisher refresh accepts signed succession and retains the checkpoint after rollback, fork, or failure", async () => {
+test("followed publisher verifies the checkpoint and retains its last verified revision after invalid updates", async () => {
   const signer = Wallet.createRandom();
   const untrusted = Wallet.createRandom();
   const envelope = await signed("Followed community archive");
-  async function snapshot(sequence, previousSnapshotCid = "", publisher = signer) {
-    const { text } = await createFeed([envelope], {
-      sequence, previousSnapshotCid, publisherAddress: publisher.address,
+  async function snapshot(sequence, previousSnapshotCid = "", publisher = signer, previousFeedId = "") {
+    const { text, feed } = await createFeed([envelope], {
+      sequence, previousSnapshotCid, previousFeedId, publisherAddress: publisher.address,
       sign: ({ domain, types, message }) => publisher.signTypedData(domain, { FeedSnapshot: types.FeedSnapshot }, message)
     });
-    return { text, cid: await feedBlockCid(encoder.encode(text)) };
+    return { text, feedId: feed.feedId, cid: await feedBlockCid(encoder.encode(text)) };
   }
   const first = await snapshot(1);
   const second = await snapshot(2, first.cid);
-  const third = await snapshot(3, second.cid);
+  const third = await snapshot(3, second.cid, signer, second.feedId);
+  const wrongFeedId = await snapshot(3, second.cid, signer, first.feedId);
   const fork = await snapshot(2);
   const spoof = await snapshot(4, third.cid, untrusted);
   const distant = await snapshot(9, third.cid);
@@ -424,7 +454,7 @@ test("followed publisher refresh accepts signed succession and retains the check
   const calls = [];
   const lookup = async (kind, address, { timeoutMs }) => {
     calls.push({ kind, address });
-    assert.ok(timeoutMs <= 6_000);
+    assert.equal(timeoutMs, 40_000);
     if (kind === "ipns") {
       assert.equal(address, resolvedName);
       if (!resolved) throw new Error("Gateway unavailable");
@@ -434,10 +464,18 @@ test("followed publisher refresh accepts signed succession and retains the check
   };
   const store = createFeedStore(() => memory, null);
   const memory = memoryStorage();
+  byCid.set(first.cid, second.text);
+  await assert.rejects(store.follow(cidV0, signer.address, first.cid, lookup), /bytes do not match/);
+  byCid.set(first.cid, first.text);
+  await assert.rejects(store.follow(cidV0, untrusted.address, first.cid, lookup), /not signed by the selected publisher/);
+  assert.deepEqual(await store.list(), []);
   const followed = await store.follow(cidV0, signer.address, first.cid, lookup);
   assert.equal(followed.source.cid, first.cid);
   resolved = fork.text;
   await assert.rejects(store.refreshPublisher(followed, lookup), /does not link/);
+  resolved = wrongFeedId.text;
+  await assert.rejects(store.refreshPublisher(followed, lookup), /previous feed ID does not match/);
+  assert.equal((await store.list())[0].source.cid, first.cid);
   resolved = third.text;
   await store.refreshPublisher(followed, lookup);
   assert.ok(calls.some(({ address }) => address === second.cid));
@@ -450,6 +488,31 @@ test("followed publisher refresh accepts signed succession and retains the check
     await assert.rejects(store.refreshPublisher(latest, lookup), error);
     assert.equal((await store.list())[0].source.cid, third.cid);
   }
+});
+
+test("publisher refresh preserves local publication evidence and rejects a late write", async () => {
+  const storage = memoryStorage();
+  const store = createFeedStore(() => storage, null);
+  const envelope = await signed("Locally published archive");
+  const options = { publisherAddress: wallet.address,
+    sign: ({ domain, types, message }) => wallet.signTypedData(domain, { FeedSnapshot: types.FeedSnapshot }, message) };
+  const first = await createFeed([envelope], { ...options, sequence: 1 });
+  const cid = await feedBlockCid(encoder.encode(first.text));
+  const evidence = { cid, nodeId: cidV0, observedAt: 2_000 };
+  const second = await createFeed([envelope], { ...options, sequence: 2, previousSnapshotCid: cid });
+  const followed = await store.follow(cidV0, wallet.address, cid, async () => first);
+  await store.recordPublication(first.text, evidence);
+  let finishLookup;
+  const late = store.refreshPublisher(followed, () => new Promise((resolve) => { finishLookup = resolve; }));
+  await store.refreshPublisher(followed, async () => second);
+  finishLookup(first);
+  await assert.rejects(late, /subscription changed while it was being checked/);
+  const [current, historical] = await store.list();
+  assert.equal(current.source.kind, "publisher");
+  assert.equal(current.text, second.text);
+  assert.deepEqual(historical.source, { kind: "local" });
+  assert.deepEqual(historical.publication, evidence);
+  assert.equal(historical.text, first.text);
 });
 
 test("pin status persists across instances, tracks equivalent CIDs once, and rejects invalid status and command input", async () => {
@@ -538,4 +601,101 @@ test("gateway response sizes, redirects, HTTP errors, network failures, and time
   await assert.rejects(get(async (_, { signal }) => new Promise((resolve, reject) => {
     signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   }), 10), /timed out/);
+});
+
+test("IPNS hint lookup reports rate limits and opaque network failures without trying an immutable fallback", async () => {
+  const calls = [];
+  const cooldowns = new Map();
+  const url = "https://ipfs.io/ipns/example.com";
+  const privateError = "credential or path from browser transport";
+  const responses = [
+    () => new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+    () => { throw new TypeError(privateError); }
+  ];
+  clearDiagnosticReports();
+  const lookup = () => discoverFeed("ipns", "example.com", {
+    cooldowns,
+    readLocal: () => assert.fail("IPNS must not use the offline CID reader"),
+    fetcher: async (url, options) => {
+      calls.push(url);
+      assert.equal(options.redirect, "error");
+      assert.equal(options.referrerPolicy, "no-referrer");
+      return responses.shift()();
+    }
+  });
+  await assert.rejects(lookup(), /HTTP 429/);
+  await assert.rejects(lookup(), /rate limited/);
+  assert.deepEqual(calls, [url]);
+  cooldowns.clear();
+  await assert.rejects(lookup(), /could not be reached/);
+  assert.deepEqual(calls, [url, url]);
+  const reports = diagnosticReports();
+  assert.deepEqual(reports.map(({ operation, code, reason, stage, httpStatus }) => [operation, code, reason, stage, httpStatus]), [
+    ["resolve-ipns", "gateway-failure", "network-error", "transport", undefined],
+    ["resolve-ipns", "gateway-cooldown-active", undefined, "response", undefined],
+    ["resolve-ipns", "gateway-rate-limited", undefined, "response", 429]
+  ]);
+  for (const value of [url, "example.com", privateError]) assert.ok(!JSON.stringify(reports).includes(value));
+});
+
+test("publication retrieval prefers verified local bytes, caps the complete lookup, and honors gateway cooldowns", async () => {
+  const { text } = await createFeed([await signed("Mirror fixture")]);
+  const bytes = encoder.encode(text);
+  const cid = await feedBlockCid(bytes);
+  const calls = [];
+  const cooldowns = new Map();
+  const fetcher = async (url, options) => {
+    const { hostname } = new URL(url);
+    calls.push(hostname);
+    assert.equal(options.mode, "cors");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.headers.Authorization, undefined);
+    if (hostname === "ipfs.io") return new Response(null, { status: 429, headers: { "Retry-After": "123" } });
+    return new Response(bytes);
+  };
+  const readLocal = async () => bytes;
+  const result = { text, source: { address: cid, kind: "ipfs" } };
+  assert.deepEqual(await discoverFeed("ipfs", cid, { fetcher, readLocal, cooldowns }), result);
+  assert.deepEqual(calls, []);
+  clearDiagnosticReports();
+  assert.deepEqual(await discoverFeed("ipfs", cid, { fetcher, cooldowns }), result);
+  assert.deepEqual(await discoverFeed("ipfs", cid, { fetcher, cooldowns }), result);
+  assert.deepEqual(calls, ["ipfs.io", "gateway.pinata.cloud", "gateway.pinata.cloud"]);
+  assert.ok(cooldowns.get("ipfs.io") > Date.now() + 100_000);
+  const reports = diagnosticReports();
+  assert.ok(reports.some(({ code, httpStatus }) => code === "gateway-rate-limited" && httpStatus === 429));
+  assert.ok(reports.some(({ code, severity, occurrences }) =>
+    code === "gateway-fallback-succeeded" && severity === "information" && occurrences === 2));
+  assert.ok(!JSON.stringify(reports).includes(cid));
+
+  const neverReply = () => new Promise(() => {});
+  await assert.rejects(discoverFeed("ipfs", cid, { fetcher: neverReply, cooldowns: new Map(), timeoutMs: 10 }), /timed out/);
+  const controller = new AbortController();
+  const pending = discoverFeed("ipfs", cid, { fetcher: neverReply, signal: controller.signal });
+  controller.abort();
+  await assert.rejects(pending, /cancelled/);
+  await assert.rejects(discoverFeed("ipfs", cid, { fetcher, readLocal: async () => encoder.encode("wrong") }), /bytes do not match/);
+});
+
+test("publication discovery rejects malformed manifests and bad signatures even at the matching CID", async () => {
+  const original = await createFeed([await signed("Corrupt fixture")]);
+  const changed = JSON.parse(original.text);
+  changed.requests[0].envelope.request.title = "Changed after signing";
+  changed.feedId = await identifyFeed(changed);
+  for (const [text, message] of [["{broken", /valid PinHive publication/], [JSON.stringify(changed), /invalid or conflicting request signature/]]) {
+    const bytes = encoder.encode(text);
+    const cid = await feedBlockCid(bytes);
+    await assert.rejects(discoverFeed("ipfs", cid, {
+      fetcher: async () => new Response(bytes), cooldowns: new Map()
+    }), message);
+  }
+});
+
+test("the configured publisher requires a normalized wallet, name and exact checkpoint", async () => {
+  const { text } = await createFeed([await signed("Checkpoint fixture")]);
+  const checkpoint = await feedBlockCid(encoder.encode(text));
+  assert.deepEqual(configuredPublisher({ checkpoint, name: cidV0, wallet: wallet.address }),
+    { checkpoint, name: parseIpnsName(cidV0), wallet: wallet.address });
+  assert.throws(() => configuredPublisher({ checkpoint: cidV0, name: cidV0, wallet: wallet.address }), /raw SHA-256/);
+  assert.throws(() => configuredPublisher({ checkpoint, name: "http://localhost", wallet: wallet.address }), /IPNS peer key/);
 });

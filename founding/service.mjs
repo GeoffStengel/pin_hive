@@ -149,8 +149,9 @@ export function createHiveHandler({ origin, policy, operatorToken, now = Date.no
       if (request.method === "GET" && path === "/api/hive" && !url.search) {
         send(response, 200, policy.overview());
       } else if (request.method === "GET" && path === "/api/hive/requests" && query.getAll("wallet").length === 1 &&
-          query.getAll("id").length <= 1 && query.size === 1 + query.getAll("id").length) {
-        send(response, 200, policy.allowance(query.get("wallet"), query.get("id")));
+          query.getAll("id").length <= 1 && query.getAll("fingerprint").length <= 1 &&
+          query.size === 1 + Number(query.has("id")) + Number(query.has("fingerprint"))) {
+        send(response, 200, policy.allowance(query.get("wallet"), query.get("id"), query.get("fingerprint")));
       } else if (request.method === "GET" && path === "/api/hive/feed" && !url.search) {
         if (feedOpen) throw new HiveError(429, "A community snapshot is already being prepared.");
         feedOpen = true;

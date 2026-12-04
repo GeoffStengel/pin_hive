@@ -2,7 +2,27 @@
 
 PinHive explores community preservation of IPFS content. Requesters hold at least 1 MOOP on Ethereum mainnet. Volunteers choose what to pin and can participate without a wallet. The project targets three independent replicas per CID and plans to add independent disk headroom checks.
 
-## Delivered through v0.9.10
+## Delivered through v0.9.21
+
+- [x] Add contextual Help guides, coverage-gated traffic estimates, and quieter accounting recovery on metered or intermittent connections.
+- [x] Add opt-in persistent IPFS byte accounting, UTC billing periods, advisory budgets, and bounded historical graphs.
+- [x] Make copy successes and routine pairing expiry contextual while retaining accessible status and Diagnostics.
+- [x] Add local Node Activity with measured peers, repository usage, bounded traffic history, and an explicit object count.
+- [x] Separate IPNS resolution and immutable lookup diagnostics. Report retained verified Founding Hive publications and verified recovery, and preserve local author history across subscription refresh.
+- [x] Verify automatic wallet-free Founding Hive bootstrap and two-revision continuity in fixtures. Prepare the separately approved live pilot and give Content Viewer a distinct section below the Pin actions.
+- [x] Inline offline viewer, compact notifications and an eligibility audit with fingerprint-scoped Founding Hive receipt lookups.
+- [x] First verified live signed publication and matching public gateway retrieval.
+- [x] Bounded gateway fallback, optional trusted publisher bootstrap, publication progress and initial offline Content Viewer.
+- [x] Share compact pin and request cards, full-width desktop details, contextual request tools and inventory capability diagnostics.
+- [x] Unify My Hive's contributions and automatically loaded inventory with scoped counts, search, and browser-local naming.
+- [x] Use brief clipboard feedback and label the exact Publication CID separately from content.
+
+- [x] Add a compact, incrementally extensible Diagnostics panel and report the failing stage in the local publication workflow.
+- [x] Treat intentionally disabled Founding Hive as a normal status response.
+
+- [x] Reset optional workspace panels while preserving drafts, connections, confirmations, and active operations.
+- [x] Preserve the compact Pin and Explore layouts and simplify Storage around the contribution ring and measured metrics.
+- [x] Separate disabled publisher, failed connection, and incomplete content measurement states.
 
 - [x] Static GitHub Pages-compatible site, local dashboard, volunteer preferences, and capacity calculator.
 - [x] Ethereum mainnet wallet checks and read-only verification of at least 1 MOOP.
@@ -58,7 +78,9 @@ Keep the exact loopback Host and Origin checks, short-lived in-memory sessions, 
 
 ## Next core milestone for community discovery
 
-Run the approved two-revision subscription test with independent publisher and reader profiles. Test gateways, mirrors, offline recovery, and a publisher host migration. Add verification of signed IPNS records, key binding, expiry, and record sequence to complement the existing signed snapshot chain. Define key recovery and moderation before any public submission pilot. [Live discovery procedures](COMMUNITY_FEED_PROTOCOL.md#live-community-discovery-tests)
+The local pilot has its verified Founding Hive wallet, dedicated IPNS name and version-1 checkpoint. Native Kubo resolves the first reference. The next live publication and update to that same name require separate approval. Complete the two-revision pilot in an independent wallet-free browser and record public routing separately from immutable recovery. [Operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
+
+Validate a fixed public resolver and an authenticated IPNS record implementation before enabling a new path. Rehearse secure IPNS key backup and migration, including the publishing state and an independent reader check. Define key recovery and moderation before any public submission pilot. Consider signed empty publication snapshots as a future compatibility-reviewed protocol change so a publisher can explicitly advertise that no active requests remain. The current manifest requires at least one request. [Resolver compatibility](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility) · [Key recovery](FOUNDING_HIVE.md#publisher-key-recovery)
 
 | Approach | How discovery works | Main trade-off |
 | --- | --- | --- |
@@ -80,12 +102,45 @@ Probe discoverability through delegated routing separately from storage. An inde
 - [x] Verify live network retrieval, a recursive pin, and offline readback for the 20-byte fixture on the receiving node. [Live test](LOCAL_COMPANION.md#live-network-retrieval-result)
 - [ ] Complete the approved independent-provider retrieval test with a fresh, safe CID and offline readback. [Procedure](LOCAL_COMPANION.md#independent-network-retrieval-test)
 - [x] Enforce Founding Hive admission and reservation limits using bounded offline DAG measurements and a local request ledger.
-- [ ] Design bounded, CID-verified retrieval for remote-only content and a reviewed public intake service separate from private management APIs.
-- [ ] Define node-level capacity enforcement before offering hard physical storage quotas. Keep pinning opt-in and automatic pinning deferred.
+- [ ] Prototype isolated, CID-verified remote DAG measurement with enforced staging, byte, block, time, and concurrency limits. Then review a public intake service separate from private management APIs. [Remote measurement boundary](FOUNDING_HIVE.md#remote-measurement-boundary)
+- [ ] Verify the node's real blockstore volume and account for headroom and concurrent writes before enforcing a disk-space policy. Keep pinning opt-in and automatic pinning deferred.
+- [ ] Review offline directory browsing and isolated previews for supported images and documents. Keep remote preview retrieval bounded before adding media, PDFs or website previews.
 - [x] Keep the existing local Kubo RPC private and expose only manual pinning and verification through a paired companion.
+- [ ] Capture a sanitized report from the next approved publication attempt on the affected Kubo setup. Verify retry and exact local readback before deciding whether a Kubo-specific fix is warranted. [Publication troubleshooting](LOCAL_COMPANION.md#publication-troubleshooting)
 - [ ] Verify retrieval independently of volunteer reports, use MOOP V15 for read-only validation, and distinguish observed replicas from targets.
 - [ ] Test recovery of the registry and frontend from independent mirrors. Evaluate whether to publish the static frontend via IPFS and attach a stable name.
 - [ ] Complete security review, privacy and moderation policies, capacity controls, and public launch readiness checks.
+
+## Metered connections and resource protection
+
+**Monitoring** measures local IPFS activity. **Advisory protection** adds budget alerts and coverage-gated planning estimates in **Storage → Node Activity → Resource Protection**. **Active protection** would have to apply and verify a real limit. v0.9.21 offers the first two. Kubo 0.36.0 has no documented general incoming/outgoing byte-rate setting or recurring quota. Windows outbound throttling alone would leave incoming traffic and total billable usage unbounded. Treat the following as controls to evaluate, never as an enabled profile. [Pinned Kubo configuration reference](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md) · [Windows QoS policy](https://learn.microsoft.com/windows-server/networking/technologies/qos/qos-policy-top)
+
+### Kubo 0.36.0 controls and trade-offs
+
+Kubo loads the configuration at startup. Changes to Kubo settings in the table require restarting the daemon. An empty object or unset field uses the relevant defaults. The table describes upstream support and expected trade-offs. Traffic, power and availability effects still require measurement on the intended system. [Kubo configuration loading](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#the-kubo-config-file)
+
+| Control | Verified scope and effects | Verification and rollback |
+| --- | --- | --- |
+| Connection manager | The basic manager trims connections toward `LowWater` (32) after crossing `HighWater` (96), subject to grace, sweep timing and protected peers. Connection count can exceed the threshold. Fewer open connections can lower idle overhead, but dialing churn and slower lookups can offset gains. CPU and memory effects depend on churn. [Connection manager](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#swarmconnmgr) | Compare connected peers, WAN bytes and lookup times. Restore original settings and restart if costs rise or retrieval degrades. |
+| Libp2p resource manager | Enabled by default. It bounds resources such as connections, streams and networking memory. `MaxMemory` applies to the networking stack. `MaxFileDescriptors` is ignored on Windows. Tighter limits can deny useful connections and interfere with discovery or serving. They offer no direct bandwidth ceiling. [Resource manager](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#swarmresourcemgr) | Inspect runtime scopes with the read-only `ipfs swarm resources` against a trusted local daemon. Compare application memory, stream denials and retrieval. Restore original limits and restart. |
+| Routing and discovery | `auto` supports the Amino DHT plus delegated routers. `autoclient` stops serving DHT queries while retaining client discovery and delegated routing. `dhtclient` uses the Amino DHT without the default delegated routers. `none` disables routing, making normal content and IPNS discovery unreliable. The optional accelerated client keeps a larger routing table and periodically scans the DHT. Changing modes can shift network, CPU and memory costs. [Routing modes](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#routingtype) · [IPNS routing and expiry](https://docs.ipfs.tech/concepts/ipns/) | Compare idle and startup traffic, lookup latency and failures. Verify existing CID retrieval and IPNS resolution from another node. Restore the previous mode and restart. |
+| Providing and reproviding | `Provider.Enabled` covers initial and periodic publication of provider records. The default reprovider interval is 22 hours. Setting it to zero disables both systems in this version. Reprovider strategy can narrow which records are announced, and large pinsets use CPU and memory. Fewer announces may reduce background work while making retained content harder for others to find. This controls content-provider discovery. IPNS publication and renewal are separate. [Provider settings](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#providerenabled) · [Reprovider settings](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#reprovider) | Observe long enough to span a reprovider cycle and verify independent retrieval of a disposable CID. Restore provider settings and restart, then allow discovery records time to propagate. |
+| Bandwidth sampling | `Swarm.DisableBandwidthMetrics` disables the statistics reporter for possible small performance and memory savings. It cannot throttle traffic and removes the measurement PinHive relies on. Release 0.36.0 also enables HTTP block retrieval and Bitswap broadcast reduction by default, so measure the actual WAN path rather than extrapolating from a peer count or repository size. [Bandwidth reporter setting](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#swarmdisablebandwidthmetrics) · [Kubo release behavior](https://github.com/ipfs/kubo/releases/tag/v0.36.0) | Leave statistics enabled for a budget trial. Compare loopback `stats/bw`, OS or router network counters and ISP measures. Restore the setting and restart if measurement was disabled on a test node. |
+| Repository target | `Datastore.StorageMax` contributes to automatic garbage-collection thresholds when enabled. It reserves no physical storage and sets no bandwidth limit. Lowering it can increase cleanup work or shorten cache retention without changing IPFS routing traffic. No change from the operator's 10 GB target to 2 GB has been approved. [Datastore target](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#datastorestoragemax) | Inspect repository size and actual blockstore volume separately. To evaluate cleanup effects, use a disposable store and check pinned content before and after. Restore the old target and restart. A restored target cannot restore discarded cache blocks. |
+| Manual shutdown | Use IPFS Desktop’s Quit action or an authorized local Kubo shutdown for a separately managed daemon. Closing the browser, the companion, or the Desktop window is not a daemon shutdown. A stopped daemon no longer serves traffic or spends CPU and memory on IPFS, and its retained content remains on disk during a normal stop. IPNS records can expire while a publisher is offline. [Manual pause and recovery](LOCAL_COMPANION.md#manual-metered-recovery-check) · [IPNS validity](https://docs.ipfs.tech/concepts/ipns/#ipns-record-validity) | Verify the loopback version endpoint is unreachable, then relaunch manually. Confirm the same local pins, fresh accounting baseline and independent retrieval after recovery. |
+| Windows network and process controls | The Windows metered setting affects services and apps that honor it. Kubo compliance has not been verified. Policy-based QoS can shape outbound traffic for a selected application where supported. True ingress or link-wide shaping would need separate OS or router support. A Go memory target such as `GOMEMLIMIT` is soft and a lower target can spend more CPU on collection. These controls do not need a Kubo restart for OS policy changes, although existing flows must be retested and a process environment change requires restarting Kubo. [Windows metered networking](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/metered-connections-in-windows) · [Windows QoS](https://learn.microsoft.com/windows-server/networking/technologies/qos/qos-policy-top) · [Go memory limit](https://go.dev/doc/gc-guide#Memory_limit) | Test only after separate approval, on a disposable setup. Verify policy matches the intended binary and both TCP and UDP as applicable. Measure both directions independently, check connection failures, CPU and memory, and restore the original OS policy or process environment. |
+
+### Operator observations and next pilot
+
+The operator reported Kubo 0.36.0 with a 10 GB repository target, approximately 68 MB of data, 4,117 objects and 120 connected peers at the time of the check. There were no explicit connection manager, resource manager or routing overrides. November 29's five-minute sample recorded about 6.037 MB incoming and 2.025 MB outgoing, equivalent to about 69.65 GB per 30 days at that rate. December 3's sample recorded 5,049,546 bytes incoming and 3,283,976 bytes outgoing. Its 8,333,522 bytes average about 27.78 kB/s, or 2.40 GB daily and 72.00 GB over 30 days if sustained. These are projections from short observations. The desired 1–2 GB monthly total and energy costs remain unverified. Use the ISP meter for billing and a power meter for actual electricity use.
+
+Evaluate **Metered / Solar** for intermittent, manual operation and lower background work, **Balanced** as the existing behavior, **Dedicated Hive Node** for sustained publishing and serving with independently verified capacity, and **Custom** for documented operator choices. None is applied by PinHive. Kubo’s upstream `lowpower` profile is a bundled, legacy configuration that changes routing and several services. It is neither a measured profile for this connection nor a quota. [Upstream lowpower profile](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#lowpower-profile)
+
+1. With separate approval, confirm the exact binary and local endpoint. Use a disposable repository with a distinct node identity. Keep a protected backup of the configuration and original OS policy, including whether fields were unset. A Kubo configuration can contain private key material, so keep backups private and out of the project. Record read-only pin status and confirm the existing trusted publication still resolves.
+2. Measure comparable startup, idle, retrieval and serving windows at baseline and after changing one control. Restart for Kubo configuration changes. Record IPFS counters, WAN bytes in both directions, CPU and memory, and watt-hours from a meter if energy is in scope. Run long enough to capture periodic events. An isolated short test can show functionality but cannot establish a monthly billing bound.
+3. Test local pin retention, retrieval from a separate node, provider discovery and IPNS lookup. Check throughput above and below any proposed limit, restart behavior and recovery after loss of connectivity. If unavailable or degraded, restore the exact backup or policy, restart where required, and repeat the baseline checks. Never trigger unpinning or deletion when a budget is crossed.
+
+Before adding active protection, require an independently verified limit for the intended traffic scope and explicit user authorization with a tested rollback. The original Founding Hive request expired. The two-revision public pilot, secure key backup and publication discovery work remain separate milestones. [Founding Hive operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
 
 ## Future Raspberry Pi 400 pilot
 
@@ -98,6 +153,12 @@ Use 64-bit Raspberry Pi OS with Desktop for the first visual pilot. Raspberry Pi
 5. **Independent preservation.** Use two Kubo repositories with different Peer IDs and a disposable, checksummed fixture. Explicitly retain it on the second node, verify its recursive pin and full offline readback, then retest after reboot with the publisher offline. Keep existing founding-node pins through the pilot. Any later retirement requires a separate, explicit operator decision with independent preservation evidence. [Two-node procedure](COMMUNITY_FEED_PROTOCOL.md#separate-two-node-test)
 
 ## MOOP reference
+
+> Contributing resources should remain free. Consuming shared community resources should generally require holding at least 1 MOOP.
+
+Browsing, local previews, pinning to a personal device, local storage management, volunteering, local JSON inspection and local signature verification remain wallet-free. **Request Pin to Hive** requires a wallet holding at least 1 MOOP. Founding Hive independently checks eligibility on submission for acceptance. A valid signature, current MOOP eligibility and an acceptance receipt are separate observations.
+
+Inspecting data locally uses the visitor's resources. Sending data to shared infrastructure can consume operator resources. Possible future eligibility checks for shared storage, remote measurement or retrieval, and other resource-intensive service operations require their own approval. The current direction is holding the token, with no membership tiers, subscriptions, token consumption, burns or per-operation payments. Token eligibility can deter some abuse. Shared services still need rate limits, validation, bounded operations and storage protections.
 
 | Item | Value |
 | --- | --- |

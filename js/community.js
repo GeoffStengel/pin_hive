@@ -1,11 +1,17 @@
 import { createFeed, MAX_FEED_BYTES, MAX_FEED_REQUESTS, normalizePublisherAddress, parseFeedJson } from "./feeds.js";
 import { createFeedStore, FEED_STORAGE_KEY, readFeedFile } from "./community-store.js";
 import { discoverFeed, feedBlockCid, parseRawFeedCid } from "./gateway.js";
+import { FOUNDING_PUBLICATION_SOURCE } from "./config.js";
+import { configuredPublisher } from "./followed-feed.js";
+import { reportDiagnostic } from "./logger.js";
+import { notify } from "./notifications.js";
 import { cidIdentity, parseCidInput } from "./cid.js";
 import { currentUnixTime, signedRequestFingerprint } from "./requests.js";
 import { initializeFeedPublication } from "./feed-publication.js";
 import { nextPublication } from "./publication-history.js";
 import { formatStorageSize } from "./storage-size.js";
+import { resetDisclosures } from "./workspaces.js";
+import { bindSearchToolbar, contentPreviewButton } from "./ui.js";
 import {
   action, appendContentView, copyText, element, formatRequestDate, requestJsonFile,
   setRequestMetadata, showMessage
@@ -20,8 +26,8 @@ const recordLabels = {
 
 function publicationStatus(report) {
   if (report.publication) return "Published to IPFS";
-  if (report.source?.lastRefreshAt || report.source?.kind === "ipns") return "Discovered in a Pin Request Feed";
-  return "Included in a saved Pin Request Feed";
+  if (report.source?.lastRefreshAt || report.source?.kind === "ipns") return "Discovered in published Pin Requests";
+  return "Included in a saved collection";
 }
 
 /* START: Feed preview and verification reports */
@@ -36,34 +42,38 @@ function badge(label, variation = "") {
 }
 
 function reportCard(report, {
-  preview = false, expanded = false, onSave, onRemove, onRefresh, onPublish, openRequests, status, reportConflict, sizeBadge, openExport
+  preview = false, expanded = false, onSave, onRemove, onRefresh, onPublish, openRequests, status, reportConflict,
+  sizeBadge, openExport, inspectPublication, returnToPublications
 }) {
   const { feed, source, entries, text, publisherAddress, publication } = report;
   const card = element("article", null, "cid-card feed-card");
   card.dataset.feedId = feed.feedId;
-  const heading = preview ? "Pin Request Preview" : feed.publisher?.name || "Pin Request Feed";
+  const heading = preview ? "Pin Request Preview" : feed.publisher?.name || "Pin Request collection";
   const badges = element("div", null, "request-statuses");
-  badges.append(badge(preview && onSave ? "Publication prepared" : source.kind === "local" ? "Saved locally" : "Imported Pin Request Feed"));
+  badges.append(badge(preview && onSave ? "Publication prepared" : source.kind === "local" ? "Saved locally" : "Imported Pin Requests"));
   badges.append(publication ? badge("Published to IPFS", "status-verified") : badge("Publication not confirmed"));
   if (source.kind === "ipfs") badges.append(badge("CID bytes verified"), badge("Publication subscription"));
   if (source.kind === "ipns") badges.append(badge("Network source unverified"));
   if (source.kind === "publisher") badges.append(badge("Followed publisher"), badge("Name lookup unverified"));
   if (publisherAddress) badges.append(badge("Pin Request Publisher signature verified", "status-verified"));
   if (source.expectedPublisher) badges.append(badge("Matches your selected publisher"));
+  if (preview && publication) card.append(element("p", `Publication successful · ${entries.length} ${entries.length === 1 ? "request" : "requests"} included.`,
+    "publication-success"));
   card.append(element("h4", heading), badges, element("p", reportSummary(entries), "record-note muted-note"),
     element("p", formatRequestDate(feed.createdAt), "record-note muted-note"));
 
   const details = element("details", null, "request-card-details");
   details.open = expanded;
   const metadata = element("dl", null, "request-metadata");
-  const fields = [["Pin Request Feed ID", feed.feedId], ["Format version", String(feed.formatVersion)]];
+  const fields = [["Pin Request Feed ID", feed.feedId], ["Format version", String(feed.formatVersion)],
+    ["Requester eligibility", "MOOP balance and Founding Hive acceptance are unverified by this publication."]];
   if (feed.publisher?.name) fields.push(["Publisher display name (self-reported)", feed.publisher.name]);
   if (publisherAddress) fields.push(["Publisher wallet", publisherAddress], ["Publication Version", String(feed.sequence)]);
   if (feed.previousFeedId) fields.push(["Previous Pin Request Feed ID", feed.previousFeedId]);
   if (feed.previousSnapshotCid) fields.push(["Previous Publication CID", feed.previousSnapshotCid]);
-  if (source.address) fields.push([source.kind === "ipfs" ? "Source CID" : "Source IPNS name", source.address]);
-  if (source.kind === "publisher") fields.push(["Verified snapshot CID", source.cid]);
-  if (source.kind === "ipfs" || source.kind === "publisher") fields.push(["Last successful gateway check", source.lastRefreshAt
+  if (source.address) fields.push([source.kind === "ipfs" ? "Publication CID" : "Source IPNS name", source.address]);
+  if (source.kind === "publisher") fields.push(["Verified Publication CID", source.cid]);
+  if (source.kind === "ipfs" || source.kind === "publisher") fields.push(["Last verified publication check", source.lastRefreshAt
     ? new Date(source.lastRefreshAt).toLocaleString() : "Unavailable"]);
   if (publication) fields.push(["Local publication verified", new Date(publication.observedAt).toLocaleString()],
     ["Publishing node ID", publication.nodeId]);
@@ -79,7 +89,7 @@ function reportCard(report, {
       const { request } = entry.envelope;
       row.append(sizeBadge(request.cid));
       if (preview) {
-        fields.push([`Request ${entry.position} CID`, request.cid], [`Request ${entry.position} wallet`, request.requester]);
+        fields.push([`Request ${entry.position} Content CID`, request.cid], [`Request ${entry.position} wallet`, request.requester]);
       } else if (entry.status !== "duplicate") {
         const link = element("a", "Inspect request", "content-gateway-link");
         link.href = `#feed-request-${entry.id}-${entry.fingerprint.slice(2)}`;
@@ -89,7 +99,7 @@ function reportCard(report, {
     records.append(row);
   }
   setRequestMetadata(metadata, fields);
-  details.append(element("summary", "Pin Request Feed details"), metadata);
+  details.append(element("summary", "Publication details"), metadata);
   if (preview && !publication) card.append(records);
   else details.append(records);
   card.append(details);
@@ -98,19 +108,20 @@ function reportCard(report, {
   if (onPublish) {
     const publish = action(publication ? "Verify or republish" : "Publish Pin Requests to IPFS", onPublish);
     if (!publication) publish.classList.replace("button-outline", "button-primary");
-    controls.append(publish);
+    if (preview && !publication) {
+      const next = element("div", null, "request-actions");
+      next.append(publish);
+      card.insertBefore(next, badges);
+    } else controls.append(publish);
   }
-  if (onSave) controls.append(action("Save Pin Request Feed", onSave));
+  if (onSave) controls.append(action("Save publication draft", onSave));
   function copyReference(label, asLink) {
     return action(label, async (event) => {
       const button = event.currentTarget;
       button.disabled = true;
       try {
-        const cid = await feedBlockCid(encoder.encode(text));
-        await copyText(asLink ? `ipfs://${cid}` : cid, asLink ? "Feed share link" : "Raw feed CID", status);
-        if (!card.querySelector(".raw-feed-cid")) {
-          card.insertBefore(element("code", cid, "cid-value raw-feed-cid"), controls);
-        }
+        const cid = publication?.cid ?? await feedBlockCid(encoder.encode(text));
+        await copyText(asLink ? `ipfs://${cid}` : cid, asLink ? "Publication link" : "Publication CID", button);
       } catch (error) {
         showMessage(status, error.message, true);
       } finally {
@@ -118,23 +129,43 @@ function reportCard(report, {
       }
     });
   }
-  controls.append(copyReference(publication ? "Copy CID" : "Copy raw feed CID", false),
-    copyReference(publication ? "Copy share link" : "Copy IPFS link", true));
+  controls.append(copyReference("Copy Publication CID", false), copyReference("Copy publication link", true));
   if (publication) {
-    card.append(element("code", publication.cid, "cid-value raw-feed-cid"),
-      element("p", "Verified on the publishing node. Public discovery depends on network reachability.", "record-note muted-note"));
-    controls.append(action("View Pin Request Feed", () => {
+    card.append(element("p", "Publication CID", "record-note muted-note"),
+      element("code", publication.cid, "cid-value raw-feed-cid"),
+      element("p", "Verified on the publishing node. Public reachability and independent preservation require separate checks.", "record-note muted-note"));
+    controls.append(action("View publication details", () => {
       details.open = true;
       details.querySelector("summary").focus();
     }));
+    if (returnToPublications) {
+      const share = action("Share publication", async (event) => {
+        const link = `ipfs://${publication.cid}`;
+        const trigger = event.currentTarget;
+        if (!navigator.share) return copyText(link, "Publication link", trigger);
+        try { await navigator.share({ title: heading, text: link }); }
+        catch (error) {
+          if (error.name !== "AbortError") await copyText(link, "Publication link", trigger);
+        }
+      });
+      controls.prepend(action("Return to Publications", returnToPublications), share);
+      controls.firstChild.classList.replace("button-outline", "button-primary");
+    }
   }
-  if (openRequests) controls.append(action("Return to My Pin Requests", openRequests));
+  if (inspectPublication) {
+    const metadataActions = element("div", null, "request-actions");
+    const inspect = action("Inspect publication metadata", (event) => inspectPublication(report, event.currentTarget));
+    inspect.setAttribute("aria-expanded", "false");
+    metadataActions.append(inspect);
+    details.append(metadataActions);
+  }
+  if (openRequests) controls.append(action("Return to My Requests", openRequests));
   if (onRefresh) controls.append(action("Check for New Pin Requests", onRefresh));
-  controls.append(action("Feed JSON and recovery", () => openExport({
+  controls.append(action("Publication JSON and recovery", () => openExport({
     title: heading, text, feed: true, clipboardLabel: "Feed JSON", copyLabel: "Copy exact JSON",
     downloadLabel: "Export Pin Request Feed", filename: `community-feed-${feed.feedId.slice(7)}.json`
   })));
-  if (onRemove) controls.append(action("Remove Pin Request Feed", onRemove));
+  if (onRemove) controls.append(action("Remove saved copy", onRemove));
   card.append(controls);
   return card;
 }
@@ -179,10 +210,14 @@ function requesterEns(entry, local, identity) {
   return local?.fingerprint === entry.fingerprint ? local.preparation?.ens : null;
 }
 
+function requestCardId(entry) {
+  return `feed-request-${entry.id}-${entry.fingerprint.slice(2)}`;
+}
+
 function communityRequestCard(entry, local, savedState, identity, status, volunteer, addRequest, openExport) {
   const { request } = entry.envelope;
   const card = element("article", null, "cid-card community-request-card");
-  card.id = `feed-request-${entry.id}-${entry.fingerprint.slice(2)}`;
+  card.id = requestCardId(entry);
   card.dataset.fingerprint = entry.fingerprint;
   const title = element("h4", request.title);
   title.dir = "auto";
@@ -207,7 +242,8 @@ function communityRequestCard(entry, local, savedState, identity, status, volunt
     ["Expires", formatRequestDate(request.expiresAt)], ["Request ID", request.requestId],
     ["Request signature", "Verified"], ...(savedState === "Saved locally" ? [] : [["Browser record", savedState]]),
     ["Independent preservation", "Unverified"],
-    ["MOOP eligibility", "PinHive checks MOOP before signing. Feed verification checks the signed chain and token contract. Balance is unverified here."]
+    ["Current MOOP eligibility", "Unverified here. Founding Hive checks the balance at admission."],
+    ["Founding Hive acceptance", "Unverified by this publication."]
   ];
   if (identity.ens && identity.address?.toLowerCase() === request.requester.toLowerCase()) {
     fields.splice(1, 0, ["Verified ENS", identity.ens]);
@@ -223,6 +259,7 @@ function communityRequestCard(entry, local, savedState, identity, status, volunt
   setRequestMetadata(list, fields);
   const viewContent = element("div", null, "pin-content-view");
   appendContentView(viewContent, request.cid);
+  viewContent.append(contentPreviewButton(request.cid));
   details.append(element("summary", "Request details and gateway link"), element("code", request.cid, "cid-value"), list,
     viewContent, volunteer.cardActions(request.cid, request.title));
 
@@ -237,7 +274,7 @@ function communityRequestCard(entry, local, savedState, identity, status, volunt
   const primary = element("div", null, "request-actions");
   primary.append(volunteer.primaryAction(request.cid, request.title, {
     requester: request.requester, fingerprint: entry.fingerprint, fromExplore: true
-  }), action("Copy CID", () => void copyText(request.cid, "CID", status)));
+  }), action("Copy Content CID", (event) => void copyText(request.cid, "CID", event.currentTarget)));
   card.append(primary, details);
   return card;
 }
@@ -246,11 +283,14 @@ function communityRequestCard(entry, local, savedState, identity, status, volunt
 /* START: Community dashboard events and local state */
 export function initializeCommunityFeeds(
   requestStore, reloadLocalRequests, volunteer, {
-    companion, hive, openPublications, openRequests, preparePublisherSignature, onFeedMembership, openExport, openPublisherTools
+    companion, hive, openPublications, openRequests, preparePublisherSignature, onFeedMembership, onDiscoveredTitles,
+    openExport, openPublisherTools, inspectPublication
   }
 ) {
   const store = createFeedStore();
   const createForm = get("feed-create-form");
+  const composer = get("publication-composer");
+  const publicationHistory = get("publication-history");
   const choices = get("feed-create-choices");
   const preview = get("feed-preview");
   const createStatus = get("feed-create-message");
@@ -264,6 +304,12 @@ export function initializeCommunityFeeds(
   const sourceTools = get("feed-management");
   const exploreEmpty = get("explore-empty");
   const exploreEmptyAction = get("explore-empty-action");
+  const retrieval = get("publication-retrieval");
+  const retrievalProgress = get("publication-retrieval-progress");
+  const cancelLookup = get("cancel-publication-retrieval");
+  const foundingDiscovery = get("founding-publication-discovery");
+  const foundingStatus = get("founding-publication-status");
+  const refreshFounding = get("refresh-founding-publication");
   const sourceSelect = get("feed-request-source");
   const nextStage = get("feed-next-stage");
   const resumePreview = get("view-prepared-publication");
@@ -304,14 +350,32 @@ export function initializeCommunityFeeds(
   let identity = {};
   let revision = 0;
   let expirationTimer;
-  let gatewayBusy = false;
+  let gatewayOperation;
+  let automaticLookupAttempted = false;
+  let foundingSource;
+  let foundingRefreshFailed = false;
+  let acceptedCount;
   let previewReport;
   let previewContext;
   let previewSaved = false;
   let latestPublication;
   let historyReadable = true;
+  let inspectedRequest;
   try { publisherName.value = (localStorage.getItem("pinhive-publisher-display-name") ?? "").slice(0, 80); }
   catch { /* Publisher names can still be used without browser storage. */ }
+  if (FOUNDING_PUBLICATION_SOURCE !== null) {
+    foundingDiscovery.hidden = false;
+    try { foundingSource = configuredPublisher(FOUNDING_PUBLICATION_SOURCE); }
+    catch {
+      showMessage(foundingStatus, "The site’s trusted Founding Hive source could not be validated.", true);
+      refreshFounding.hidden = true;
+      reportDiagnostic({ component: "discovery", operation: "retrieve-publication", stage: "compatibility", code: "invalid-publication" });
+    }
+  }
+  hive.onOverview((accepted) => {
+    acceptedCount = accepted;
+    updateExploreEmpty();
+  });
   const publication = initializeFeedPublication(companion, async (report, evidence) => {
     latestPublication = { text: report.text, evidence };
     if (previewReport?.text === report.text && previewContext.revision === composerRevision) {
@@ -326,10 +390,10 @@ export function initializeCommunityFeeds(
       renderFeeds();
     }
     await reload();
-  });
+  }, setPublicationStep);
 
   function currentPublication(report) {
-    return latestPublication?.text === report.text ? { ...report, publication: latestPublication.evidence } : report;
+    return report && latestPublication?.text === report.text ? { ...report, publication: latestPublication.evidence } : report;
   }
 
   function publishAction(report, status, context) {
@@ -446,7 +510,7 @@ export function initializeCommunityFeeds(
         if (entry.sources.some(({ source }) => source.kind !== "local")) activeDiscovered++;
       }
       const size = sort.value === "newest" ? null : volunteer.measuredSize(request.cid);
-      const discovered = entry.sources.some((report) => publicationStatus(report) !== "Included in a saved Pin Request Feed");
+      const discovered = entry.sources.some((report) => publicationStatus(report) !== "Included in a saved collection");
       return { entry, request, normalized, conflict, expired, local, discovered, size: size == null ? null : BigInt(size) };
     });
     entries.sort((a, b) => {
@@ -460,11 +524,12 @@ export function initializeCommunityFeeds(
       return b.request.createdAt - a.request.createdAt || a.entry.fingerprint.localeCompare(b.entry.fingerprint);
     });
     for (const { entry, request, normalized, conflict, expired, local } of entries) {
-      if (normalized !== requestedCid && ![request.title, request.cid, normalized, request.requester, requesterEns(entry, local, identity)]
-        .some((value) => typeof value === "string" && value.toLowerCase().includes(term))) continue;
-      if (filter.value === "invalid" || (filter.value === "verified" && (conflict || expired)) ||
+      const linked = inspectedRequest === requestCardId(entry);
+      if (!linked && normalized !== requestedCid && ![request.title, request.cid, normalized, request.requester, requesterEns(entry, local, identity)]
+          .some((value) => typeof value === "string" && value.toLowerCase().includes(term))) continue;
+      if (!linked && (filter.value === "invalid" || (filter.value === "verified" && (conflict || expired)) ||
           (filter.value === "needs-pin" && (conflict || expired || volunteer.observedPin(normalized)?.state === "pinned")) ||
-          (filter.value === "conflict" && !conflict) || (filter.value === "expired" && !expired)) continue;
+          (filter.value === "conflict" && !conflict) || (filter.value === "expired" && !expired))) continue;
       const localState = !localReadable ? "Local catalog unavailable" :
         local?.fingerprint === entry.fingerprint ? "Saved locally" : local ? "ID used locally" : "Feed only";
       const card = communityRequestCard({ ...entry, conflict, expired, sameContent: activeByContent.get(normalized) }, local, localState,
@@ -483,20 +548,32 @@ export function initializeCommunityFeeds(
     renderHiveLocalStats();
     get("feed-request-count").textContent = `${cards.length} ${cards.length === 1 ? "request" : "requests"}`;
     exploreEmpty.hidden = cards.length > 0;
+    updateExploreEmpty();
+  }
+
+  function updateExploreEmpty() {
     if (!exploreEmpty.hidden) {
-      const filtering = Boolean(input || filter.value !== "all");
+      const filtering = Boolean(search.value.trim() || filter.value !== "all");
       get("explore-empty-heading").textContent = filtering ? "No matching Pin Requests" : "No published Pin Requests discovered";
       get("explore-empty-message").textContent = filtering ? "Try another search or clear your filters." :
-        "Discover a feed by CID or IPNS, import a file, or follow a publisher.";
-      exploreEmptyAction.textContent = filtering ? "Clear filters" : "Find Pin Request Feeds";
+        acceptedCount > 0 ? "Founding Hive has accepted requests. This list shows requests included in a discovered publication." :
+          foundingSource ? "Use the Founding Hive check above to look for a verified publication." :
+            "Use Manage Sources to find a publication, import a file, or follow a publisher.";
+      exploreEmptyAction.textContent = filtering ? "Clear filters" : "Find Published Pin Requests";
     }
   }
 
   function renderFeeds() {
     renderFeedList(savedFeedList, reports.filter((report) => report.source?.kind !== "local"),
       storageStatus, get("saved-feeds-panel").querySelector("summary"), "No sources saved in this browser.", false);
-    renderFeedList(publicationList, reports.filter((report) => report.source?.kind === "local" || report.publication),
-      publicationStatusMessage, get("publication-composer").querySelector("summary"), "No publications saved in this browser.", true);
+    const saved = reports.filter((report) => report.source?.kind === "local" || report.publication);
+    const count = saved.filter((report) => currentPublication(report).publication).length;
+    const readable = historyReadable && !reports.some(({ error }) => error);
+    get("hive-publications-count").textContent = readable ? String(count) : "—";
+    get("hive-publications-count-description").textContent = readable ?
+      count + " publications verified on a local node" : "Confirmed publication count unavailable";
+    renderFeedList(publicationList, saved,
+      publicationStatusMessage, composer.querySelector("summary"), "No publications saved in this browser.", true);
   }
 
   function renderFeedList(list, visibleReports, message, fallback, emptyText, author) {
@@ -507,26 +584,26 @@ export function initializeCommunityFeeds(
       async function remove() {
         await store.remove(report.feed?.feedId ?? report.id, author ? "publication" : "source");
         await reload();
-        showMessage(message, "Pin Request Feed removed from this browser.");
+        showMessage(message, "Saved copy removed from this browser.");
       }
       const onRemove = (event) => void runAction(event, message, remove);
       if (report.error) {
         const card = element("article", null, "cid-card");
-        card.append(element("h4", "Unreadable saved Pin Request Feed"), element("p", report.error, "record-note"));
-        if (report.id) card.append(action("Remove Pin Request Feed", onRemove));
+        card.append(element("h4", "Unreadable saved copy"), element("p", report.error, "record-note"));
+        if (report.id) card.append(action("Remove saved copy", onRemove));
         return card;
       }
       const onRefresh = !author && ["ipfs", "publisher"].includes(report.source.kind) ? (event) => void runAction(event, message, async () => {
-        await gatewayLookup(async () => {
-          showMessage(message, "Checking for pin requests at ipfs.io…");
+        await gatewayLookup(async (lookup, signal) => {
+          showMessage(message, "Checking for published Pin Requests…");
           if (report.source.kind === "publisher") {
-            const updated = await store.refreshPublisher(report);
+            const updated = await store.refreshPublisher(report, lookup, { signal });
             await reload();
             showMessage(message, `Publisher checked · publication version ${updated.feed.sequence}.`);
             return;
           }
-          const { text, source } = await discoverFeed("ipfs", report.source.address);
-          await store.refresh(report, text, source);
+          const { text, source } = await lookup("ipfs", report.source.address);
+          await store.refresh(report, text, source, Date.now(), { signal });
           await reload();
           showMessage(message, "Publication checked. CID bytes and signatures verified.");
         });
@@ -535,7 +612,7 @@ export function initializeCommunityFeeds(
       return reportCard(displayed, {
         expanded: expanded.has(report.feed.feedId),
         onRemove, onRefresh, status: message, reportConflict, sizeBadge: volunteer.sizeBadge, openExport,
-        onPublish: author ? publishAction(report, message) : undefined,
+        onPublish: author ? publishAction(report, message) : undefined, inspectPublication,
         openRequests: displayed.publication ? openRequests : undefined
       });
     });
@@ -566,6 +643,8 @@ export function initializeCommunityFeeds(
     updatePublicationVersion();
     candidates = groupCommunityRequests(reports);
     conflictingIds = new Set(candidates.filter(({ conflict }) => conflict).map(({ id }) => id));
+    onDiscoveredTitles(new Map(candidates.filter(({ conflict, status }) => !conflict && ["verified", "expired"].includes(status))
+      .map(({ envelope: { request } }) => [cidIdentity(request.cid), request.title])));
     onFeedMembership(new Map(candidates.map(({ fingerprint, sources }) => {
       const best = sources.find(({ publication }) => publication) ??
         sources.find(({ source }) => source.lastRefreshAt || source.kind === "ipns") ?? sources[0];
@@ -601,7 +680,7 @@ export function initializeCommunityFeeds(
       if (target !== createForm || expectedComposer === composerRevision) showMessage(message, error.message, true);
     } finally {
       pendingActions.delete(target);
-      control.disabled = target === createForm && !choices.querySelector("input");
+      control.disabled = target === createForm && !selections.size;
     }
   }
 
@@ -613,10 +692,74 @@ export function initializeCommunityFeeds(
   }
 
   async function gatewayLookup(perform) {
-    if (gatewayBusy) throw new Error("A feed lookup is already running.");
-    gatewayBusy = true;
-    try { await perform(); } finally { gatewayBusy = false; }
+    if (gatewayOperation) throw new Error("A publication lookup is already running.");
+    const controller = new AbortController();
+    const deadline = AbortSignal.timeout(55_000);
+    const signal = AbortSignal.any([controller.signal, deadline]);
+    gatewayOperation = controller;
+    const opener = document.activeElement;
+    refreshFounding.disabled = true;
+    showMessage(retrievalProgress, "Checking publication sources…");
+    retrieval.hidden = false;
+    const lookup = (kind, input) => discoverFeed(kind, input, { signal,
+      readLocal: companion.canReadOffline ? companion.readPublication : undefined,
+      onProgress: (message) => showMessage(retrievalProgress, message) });
+    try {
+      return await perform(lookup, signal);
+    } catch (error) {
+      if (controller.signal.aborted) throw new DOMException("Publication lookup cancelled.", "AbortError");
+      if (deadline.aborted) {
+        reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication", stage: "response", code: "gateway-timeout" });
+        throw new Error("Publication lookup timed out.");
+      }
+      throw error;
+    } finally {
+      const restoreFocus = document.activeElement === cancelLookup;
+      retrieval.hidden = true;
+      refreshFounding.disabled = false;
+      gatewayOperation = null;
+      if (restoreFocus) requestAnimationFrame(() => {
+        if (document.activeElement !== document.body && document.activeElement !== cancelLookup) return;
+        const available = (control) => control?.isConnected && control.getClientRects().length && !control.disabled;
+        (available(opener) ? opener : available(refreshFounding) ? refreshFounding : sourceTools.querySelector("summary")).focus();
+      });
+    }
   }
+  cancelLookup.addEventListener("click", () => gatewayOperation?.abort());
+
+  async function discoverFoundingPublication(force = false) {
+    if (!foundingSource || gatewayOperation || (!force && automaticLookupAttempted)) return;
+    automaticLookupAttempted = true;
+    const { name, wallet, checkpoint } = foundingSource;
+    let trusted;
+    showMessage(foundingStatus, "Checking the trusted Founding Hive source…");
+    try {
+      await gatewayLookup(async (lookup, signal) => {
+        trusted = (await store.list()).find(({ source }) => source?.kind === "publisher" &&
+          source.address === name && source.expectedPublisher === wallet && source.checkpoint === checkpoint);
+        if (!trusted) {
+          trusted = await store.follow(name, wallet, checkpoint, lookup, { configured: true, signal });
+          await reload();
+        } else if (!force && Date.now() - trusted.source.lastRefreshAt < 15 * 60_000) return;
+        trusted = await store.refreshPublisher(trusted, lookup, { signal });
+        await reload();
+        if (foundingRefreshFailed) {
+          foundingRefreshFailed = false;
+          reportDiagnostic({ severity: "information", component: "discovery", operation: "refresh-publisher",
+            stage: "verified-result", code: "publisher-refresh-recovered" });
+        }
+      });
+      showMessage(foundingStatus, `Founding Hive publication verified · version ${trusted.feed.sequence}.`);
+    } catch (error) {
+      if (trusted && error.name !== "AbortError") {
+        foundingRefreshFailed = true;
+        reportDiagnostic({ severity: "warning", component: "discovery", operation: "refresh-publisher",
+          stage: "response", code: "verified-publication-retained" });
+      }
+      showMessage(foundingStatus, trusted ? `Showing the last verified Founding Hive publication. ${error.message}` : error.message, true);
+    }
+  }
+  refreshFounding.addEventListener("click", () => void discoverFoundingPublication(true));
 
   function updatePublicationVersion({ reset = false } = {}) {
     const signed = signPublisher.checked;
@@ -676,9 +819,12 @@ export function initializeCommunityFeeds(
   });
   function openComposer(requestId) {
     openPublications();
-    const composer = createForm.closest("details");
     composer.open = true;
     if (publication.pending()) return;
+    if (!requestId && previewReport && !previewSaved && previewContext?.revision === composerRevision) {
+      showComposerStage("review");
+      return;
+    }
     if (publisherRecords || sourceLoading) selectLocal();
     showComposerStage("selection");
     const record = localRecords.get(requestId);
@@ -692,15 +838,32 @@ export function initializeCommunityFeeds(
     (checkbox ?? composer.querySelector("summary")).focus();
   }
   get("share-community-feed").addEventListener("click", () => openComposer());
+  composer.addEventListener("toggle", () => {
+    resetDisclosures(composer.open ? publicationHistory : composer);
+    if (!composer.closest("[hidden]")) get("main-content").scrollTop = 0;
+  });
+
 
   function showComposerStage(stage, focus = true) {
+    if (currentStage !== stage) resetDisclosures(stages[currentStage]);
     currentStage = stage;
+    setPublicationStep(stage === "review" && currentPublication(previewReport)?.publication ? "result" : stage);
     for (const [name, region] of Object.entries(stages)) region.hidden = stage !== name;
     resumePreview.hidden = !previewReport;
-    if (focus && !get("my-publications").closest("[hidden]")) {
+    if (focus && composer.open && !composer.closest("[hidden]")) {
       get("main-content").scrollTop = 0;
       stages[stage].querySelector("h3").focus({ preventScroll: true });
     }
+  }
+
+  function setPublicationStep(stage) {
+    const steps = {
+      selection: [1, "Select Pin Requests"], identity: [2, "Identify publisher and sign"],
+      review: [3, "Review publication"], publish: [4, "Confirm and publish to IPFS"], result: [5, "Publication result"]
+    };
+    const [value, label] = steps[stage];
+    get("publication-step-progress").value = value;
+    showMessage(get("publication-step-label"), `Step ${value} of 5 · ${label}`);
   }
 
   function validateSelection() {
@@ -777,10 +940,10 @@ export function initializeCommunityFeeds(
     const available = publisherRecords ?? localRecords;
     const unique = new Map();
     for (const [id] of selections) {
-      const request = available.get(id)?.envelope.request;
-      if (!request) continue;
-      const root = cidIdentity(request.cid);
-      const size = volunteer.measuredSize(root) ?? (publisherRecords ? hive.measuredRequestSize(request) : null);
+      const envelope = available.get(id)?.envelope;
+      if (!envelope) continue;
+      const root = cidIdentity(envelope.request.cid);
+      const size = volunteer.measuredSize(root) ?? (publisherRecords ? hive.measuredRequestSize(envelope) : null);
       if (!unique.has(root) || unique.get(root) == null) unique.set(root, size);
     }
     let measured = 0n;
@@ -791,6 +954,7 @@ export function initializeCommunityFeeds(
       measured += BigInt(size);
     }
     const unknown = unique.size - known;
+    nextStage.disabled = sourceLoading || selections.size < 1 || selections.size > MAX_FEED_REQUESTS;
     selectionSummary.textContent = [
       `${selections.size} selected`, known ? `${formatStorageSize(measured)} measured` : null,
       unknown ? `${unknown} ${unknown === 1 ? "size" : "sizes"} unknown` : null
@@ -820,12 +984,11 @@ export function initializeCommunityFeeds(
     get("feed-create-source").textContent = publisherRecords ? "Accepted by the Founding Hive" : "My signed pin requests";
     loadAccepted.hidden = !publisherRecords;
     loadAccepted.disabled = sourceLoading;
-    nextStage.disabled = sourceLoading;
     choices.replaceChildren(...options);
     if (focusedId) options.find((option) => option.firstChild.value === focusedId)?.firstChild.focus({ preventScroll: true });
     if (!options.length && !sourceLoading) choices.append(element("p", publisherRecords ? "The Founding Hive has no accepted, active pin requests." :
       "Save a signed pin request to start a publication.", "record-note muted-note"));
-    get("feed-create-button").disabled = !options.length || pendingActions.has(createForm);
+    get("feed-create-button").disabled = !selections.size || pendingActions.has(createForm);
     renderSelectionSummary();
     if (selectionChanged) composerChanged();
   }
@@ -843,8 +1006,12 @@ export function initializeCommunityFeeds(
     });
     preview.replaceChildren(reportCard(report, {
       preview: true, expanded: samePreview && previousCard.querySelector(".request-card-details").open,
-      onSave, openExport,
-      onPublish: stale ? undefined : publishAction(report, createStatus, report.publication ? undefined : previewContext),
+      onSave, openExport, inspectPublication,
+      onPublish: stale || report.publication ? undefined : publishAction(report, createStatus, previewContext),
+      returnToPublications: report.publication ? () => {
+        composer.open = false;
+        composer.querySelector("summary").focus();
+      } : undefined,
       openRequests, status: createStatus, reportConflict, sizeBadge: volunteer.sizeBadge
     }));
     if (stale) preview.prepend(element("p", "This preview uses earlier choices. Save or export it, or prepare a new preview.", "record-note muted-note"));
@@ -866,6 +1033,10 @@ export function initializeCommunityFeeds(
   submit(createForm, createStatus, async () => {
     if (currentStage !== "identity") return;
     if (publication.pending()) throw new Error("Finish the current publication before preparing another snapshot.");
+    if (previewReport && previewContext?.revision === composerRevision && !currentPublication(previewReport).publication) {
+      showComposerStage("review");
+      return;
+    }
     if (previewReport && !previewSaved) throw new Error("Save or discard the current preview before preparing another one.");
     if (!validateSelection()) return;
     const expected = composerRevision;
@@ -923,7 +1094,9 @@ export function initializeCommunityFeeds(
     catch { /* A browser preference is optional. */ }
     renderPreview();
     showComposerStage("review");
-    showMessage(createStatus, "Pin Request preview ready.");
+    showMessage(createStatus, publisher.publisherAddress ?
+      "Publisher signature verified. Review the publication, then confirm it separately." : "Pin Request preview ready. Publishing requires confirmation.");
+    if (publisher.publisherAddress) notify("Publisher signature verified.", { type: "success", duration: 4000, key: "publication-signature", announce: false });
   });
 
   const importForm = get("feed-import-form");
@@ -959,14 +1132,14 @@ export function initializeCommunityFeeds(
     const kind = discoveryKind.value;
     const expected = kind === "ipfs" ? get("feed-expected-publisher").value.trim() : "";
     const expectedPublisher = expected ? normalizePublisherAddress(expected) : null;
-    await gatewayLookup(async () => {
-      showMessage(discoverStatus, "Requesting feed bytes from ipfs.io…");
-      const { text, source } = await discoverFeed(kind, get("feed-discover-address").value);
+    await gatewayLookup(async (lookup, signal) => {
+      showMessage(discoverStatus, "Looking for the publication…");
+      const { text, source } = await lookup(kind, get("feed-discover-address").value);
       if (source.kind === "ipfs") {
         source.lastRefreshAt = source.subscribedAt = Date.now();
         if (expectedPublisher) source.expectedPublisher = expectedPublisher;
       }
-      const report = await store.save(text, source);
+      const report = await store.save(text, source, { signal });
       await reload();
       const evidence = source.kind === "ipfs" ? "CID bytes verified." : "Network source unverified.";
       showMessage(discoverStatus, `Pin Request Feed fetched and saved locally. ${evidence} ${reportSummary(report.entries)}.`);
@@ -975,10 +1148,10 @@ export function initializeCommunityFeeds(
   const followForm = get("feed-follow-form");
   const followStatus = get("feed-follow-message");
   submit(followForm, followStatus, async () => {
-    await gatewayLookup(async () => {
+    await gatewayLookup(async (lookup, signal) => {
       showMessage(followStatus, "Verifying your publisher checkpoint…");
       const saved = await store.follow(get("feed-follow-name").value, get("feed-follow-wallet").value,
-        get("feed-follow-checkpoint").value);
+        get("feed-follow-checkpoint").value, lookup, { signal });
       followForm.reset();
       await reload();
       showMessage(followStatus, `Following publisher from verified sequence ${saved.feed.sequence}.`);
@@ -994,8 +1167,7 @@ export function initializeCommunityFeeds(
     event.preventDefault();
     sourceTools.open = false;
     get("explore-tab").click();
-    search.value = "";
-    filter.value = "all";
+    inspectedRequest = link.hash.slice(1);
     renderRequests();
     const target = get(link.hash.slice(1)) ?? requestList;
     target.scrollIntoView({ block: "start" });
@@ -1009,6 +1181,7 @@ export function initializeCommunityFeeds(
   }
 
   sourceTools.addEventListener("toggle", () => {
+    resetDisclosures(sourceTools.open ? get("explore-discovery") : sourceTools);
     if (!sourceTools.closest("[hidden]") && (sourceTools.open || sourceTools.contains(document.activeElement))) {
       get("main-content").scrollTop = 0;
     }
@@ -1027,12 +1200,15 @@ export function initializeCommunityFeeds(
     }
   });
 
-  search.addEventListener("input", renderRequests);
-  filter.addEventListener("change", renderRequests);
+  function applyFilters() {
+    inspectedRequest = undefined;
+    renderRequests();
+  }
+  bindSearchToolbar(search, filter, applyFilters);
   sort.addEventListener("change", renderRequests);
   get("show-unverified-pins").addEventListener("click", () => {
     filter.value = "needs-pin";
-    renderRequests();
+    applyFilters();
     filter.focus();
   });
   window.addEventListener("storage", ({ key }) => {
@@ -1045,7 +1221,11 @@ export function initializeCommunityFeeds(
 
   return {
     openComposer,
-    leavePublications: () => publication.leaveWorkspace(),
+    enterExplore: () => void discoverFoundingPublication(),
+    resumePublicationReview: publication.resumeReview,
+    leaveExplore() {
+      if (inspectedRequest) applyFilters();
+    },
     needsRecovery: () => publication.pending() || Boolean(previewReport && !previewSaved),
     focusRequest(fingerprint) {
       sourceTools.open = false;

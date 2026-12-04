@@ -11,6 +11,7 @@ const formatDate = (time) => formatRequestDate(Math.floor(time / 1000));
 const gatewayLabels = {
   responded: "Successful HEAD probe",
   "rate-limited": "Rate limited",
+  "content-unavailable": "Content unavailable from this gateway",
   "http-error": "Gateway HTTP error",
   inconclusive: "Browser check inconclusive",
   timeout: "Timed out",
@@ -27,7 +28,7 @@ function renderHealthResult(cid, result, pinEvidence, technicalOpen) {
   const availability = result?.gateways?.map(({ name, state }) => `${name}: ${availabilityLabels[state]}`).join(" · ");
   setRequestMetadata(metadata, [
     ["Local pin", pinEvidence || result?.localError || "Unchecked"],
-    ["Content size", size ? formatStorageSize(size.bytes) : result?.sizeError || "Unknown"],
+    ["Content size", size ? formatStorageSize(size.bytes) : result?.sizeError || "—"],
     ["Public gateways", availability || "Unchecked"],
     ["Verified remote replicas", "Unavailable"]
   ]);
@@ -36,7 +37,7 @@ function renderHealthResult(cid, result, pinEvidence, technicalOpen) {
   technical.open = technicalOpen;
   const technicalMetadata = element("dl", null, "request-metadata");
   setRequestMetadata(technicalMetadata, [
-    ["Local DAG", size ? `${formatStorageSize(size.bytes, { exact: true })} across ${size.blocks} blocks` : "Unmeasured"],
+    ["Local DAG", size ? `${formatStorageSize(size.bytes, { exact: true })} across ${size.blocks} blocks` : result?.sizeError ? "Unavailable" : "—"],
     ["Payload retrieval", "Unverified by HEAD probes"],
     ["Routing providers", "Unchecked"]
   ]);
@@ -193,7 +194,7 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
 
   measure.addEventListener("click", () => void runCheck(async (cid) => {
     const result = await localPinning.measure(cid).catch((error) => ({ error: error.message }));
-    const sizeError = result.error ?? (result.size ? null : "IPFS Desktop could not measure the full content size from the data on this device.");
+    const sizeError = result.error ?? (result.size ? null : "Measurement incomplete. The full content size could not be verified from local blocks.");
     saveResult(cid, { ...results.get(cid), size: result.size, sizeError });
     if (current !== cid) return;
     showMessage(message, sizeError || `Content size measured on this device: ${formatStorageSize(result.size.bytes)}.`, Boolean(sizeError));

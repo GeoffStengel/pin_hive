@@ -1,6 +1,7 @@
 import { parseCid, parseCidInput } from "./cid.js";
-import { MAX_FEED_BYTES, decodeFeedBytes, sha256 } from "./feeds.js";
+import { MAX_FEED_BYTES, decodeFeedBytes, parseFeedJson, sha256 } from "./feeds.js";
 import { CID, bases, digest } from "./vendor/ethereum-and-cid.js";
+import { reportDiagnostic } from "./logger.js";
 
 export const GATEWAY_ORIGIN = "https://ipfs.io";
 const RAW_CODEC = 0x55;
@@ -85,7 +86,9 @@ export async function checkGatewayHealth(input, { fetcher = globalThis.fetch, ti
           (response.status >= 300 && response.status < 400)) {
         return { name, url, elapsed, state: "redirected", detail: "Gateway redirected the probe. Open the inspection link to follow it." };
       }
-      return { name, url, elapsed, state: response.ok ? "responded" : response.status === 429 ? "rate-limited" : "http-error",
+      const state = response.ok ? "responded" : response.status === 429 ? "rate-limited" :
+        response.status === 404 || response.status === 410 ? "content-unavailable" : "http-error";
+      return { name, url, elapsed, state,
         detail: `HTTP ${response.status}` };
     } catch {
       return { name, url, elapsed: Math.round(performance.now() - started), state: signal.aborted ? "timeout" : "inconclusive",
@@ -101,59 +104,197 @@ export async function feedBlockCid(bytes) {
 /* END: Validated gateway addresses */
 
 /* START: Bounded read-only feed discovery */
-async function collectResponse(response) {
-  if (Number(response.headers.get("content-length")) > MAX_FEED_BYTES) {
-    throw new Error("The gateway response exceeds the 256 KiB feed limit.");
+const primaryGateway = { name: "ipfs.io", origin: GATEWAY_ORIGIN, timeout: 10_000 };
+const fallbackGateway = { name: "gateway.pinata.cloud", origin: "https://gateway.pinata.cloud", timeout: 24_000 };
+const publicCooldowns = new Map();
+export const PUBLICATION_DEADLINE_MS = 40_000;
+
+class RetrievalError extends Error {
+  constructor(message, code, { retry = false, status, reason } = {}) {
+    super(message);
+    this.code = code;
+    this.retry = retry;
+    this.status = status;
+    this.reason = reason;
   }
-  if (!response.body) throw new Error("The gateway returned no feed content.");
+}
+
+function reportRetrieval(operation, code, { gateway, httpStatus, severity = "warning", reason } = {}) {
+  reportDiagnostic({ severity, component: "discovery", operation, stage: reason === "network-error" ? "transport" : "response",
+    code, gateway, httpStatus, reason });
+}
+
+function untilAborted(signal, pending) {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    Promise.resolve(pending).then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+async function collectResponse(response, signal) {
+  if (Number(response.headers.get("content-length")) > MAX_FEED_BYTES) {
+    throw new RetrievalError("The gateway response exceeds the 256 KiB feed limit.", "response-too-large");
+  }
+  if (!response.body) throw new RetrievalError("The gateway returned no feed content.", "invalid-publication");
   const reader = response.body.getReader();
   const buffer = new Uint8Array(MAX_FEED_BYTES);
   let length = 0;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await untilAborted(signal, reader.read());
       if (done) return buffer.subarray(0, length);
       if (length + value.byteLength > MAX_FEED_BYTES) {
-        throw new Error("The gateway response exceeds the 256 KiB feed limit.");
+        throw new RetrievalError("The gateway response exceeds the 256 KiB feed limit.", "response-too-large");
       }
       buffer.set(value, length);
       length += value.byteLength;
     }
   } finally {
+    void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }
 
-export async function discoverFeed(kind, input, { fetcher = globalThis.fetch, timeoutMs = TIMEOUT_MS } = {}) {
-  if (!["ipfs", "ipns"].includes(kind)) throw new Error("Choose IPFS CID or IPNS name.");
-  const address = kind === "ipfs" ? parseRawFeedCid(input) : parseIpnsName(input);
-  const url = new URL(`/${kind}/${address}`, GATEWAY_ORIGIN);
+function retryDelay(value, now) {
+  if (!value) return 60_000;
+  const milliseconds = /^\d{1,10}$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now;
+  return Number.isFinite(milliseconds) ? Math.max(0, milliseconds) : 60_000;
+}
+
+async function fetchPublication(gateway, kind, address, fetcher, cooldowns, signal) {
+  const url = new URL(`/${kind}/${address}`, gateway.origin);
   if (kind === "ipfs") url.searchParams.set("format", "raw");
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  let bytes;
-  try {
-    const response = await fetcher(url.href, {
-      method: "GET", credentials: "omit", redirect: "error", cache: "no-store",
-      referrerPolicy: "no-referrer", signal: controller.signal,
-      headers: { Accept: kind === "ipfs" ? "application/vnd.ipld.raw" : "application/json, text/plain;q=0.8, */*;q=0.5" }
-    });
-    if (response.redirected || (response.url && response.url !== url.href)) {
-      throw new Error("The gateway attempted to redirect the feed request.");
+  const response = await untilAborted(signal, fetcher(url.href, {
+    method: "GET", mode: "cors", credentials: "omit", redirect: "error", cache: "no-store",
+    referrerPolicy: "no-referrer", signal,
+    headers: { Accept: kind === "ipfs" ? "application/vnd.ipld.raw" : "application/json, text/plain;q=0.8, */*;q=0.5" }
+  }));
+  if (response.redirected || (response.url && response.url !== url.href)) {
+    throw new RetrievalError("The gateway attempted to redirect the feed request.", "gateway-failure");
+  }
+  if (!response.ok) {
+    const status = response.status;
+    if (status === 429 || (status === 503 && response.headers.get("retry-after"))) {
+      const now = Date.now();
+      cooldowns.set(gateway.name, now + retryDelay(response.headers.get("retry-after"), now));
     }
-    if (!response.ok) throw new Error(`The gateway returned HTTP ${response.status}.`);
-    bytes = await collectResponse(response);
-  } catch (error) {
-    if (controller.signal.aborted) throw new Error("The gateway request timed out.");
-    if (error instanceof TypeError) throw new Error("The gateway could not be reached. Check connectivity, browser access, or gateway availability.");
-    throw error;
-  } finally {
-    clearTimeout(timeout);
-    controller.abort();
+    throw new RetrievalError(`The gateway returned HTTP ${status}.`, status === 429 ? "gateway-rate-limited" : "gateway-failure",
+      { retry: [403, 404, 410, 429].includes(status) || status >= 500, status });
+  }
+  return collectResponse(response, signal);
+}
+
+async function verifyPublicationBytes(bytes, kind, address) {
+  if (!(bytes instanceof Uint8Array) || bytes.length > MAX_FEED_BYTES) {
+    throw new RetrievalError("The response exceeds the 256 KiB feed limit or has an invalid byte representation.", "response-too-large");
   }
   if (kind === "ipfs" && await feedBlockCid(bytes) !== address) {
-    throw new Error("The gateway bytes do not match the requested CID.");
+    throw new RetrievalError("The gateway bytes do not match the requested CID.", "publication-cid-mismatch");
   }
-  return { text: decodeFeedBytes(bytes), source: { kind, address } };
+  let text;
+  try { text = decodeFeedBytes(bytes); }
+  catch { throw new RetrievalError("The publication is not valid UTF-8 JSON.", "invalid-publication"); }
+  try {
+    const report = await parseFeedJson(text);
+    if (report.entries.some(({ status }) => !["verified", "expired"].includes(status))) {
+      throw new RetrievalError("The publication contains an invalid or conflicting request signature.", "signature-verification-failed");
+    }
+  } catch (error) {
+    if (error instanceof RetrievalError) throw error;
+    const signature = /signature|signer/i.test(error.message);
+    throw new RetrievalError(signature ? "The publisher signature could not be verified." : "The gateway did not return a valid PinHive publication.",
+      signature ? "signature-verification-failed" : "invalid-publication");
+  }
+  return { text, source: { kind, address } };
+}
+
+export async function discoverFeed(kind, input, {
+  fetcher = globalThis.fetch, readLocal, signal, onProgress = () => {}, cooldowns = publicCooldowns,
+  timeoutMs = PUBLICATION_DEADLINE_MS
+} = {}) {
+  if (!["ipfs", "ipns"].includes(kind)) throw new Error("Choose IPFS CID or IPNS name.");
+  const address = kind === "ipfs" ? parseRawFeedCid(input) : parseIpnsName(input);
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), timeoutMs);
+  const overall = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
+  try {
+    return await retrievePublication(kind, address, { fetcher, readLocal, signal, onProgress, cooldowns, overall });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function retrievePublication(kind, address, { fetcher, readLocal, signal, onProgress, cooldowns, overall }) {
+  const resolvingName = kind === "ipns";
+  // The existing IPNS gateway returns candidate feed bytes as a routing hint.
+  // Only an immutable lookup can use the offline block reader or the CID fallback.
+  const attempts = resolvingName ? [primaryGateway] : [primaryGateway, fallbackGateway];
+  const operation = resolvingName ? "resolve-ipns" : "retrieve-publication";
+  const deadlineError = () => new RetrievalError("Publication retrieval timed out.", "gateway-timeout");
+  const checkDeadline = () => {
+    if (signal?.aborted) throw new Error("Publication lookup cancelled.");
+    if (overall.aborted) {
+      reportRetrieval(operation, "gateway-timeout");
+      throw deadlineError();
+    }
+  };
+  checkDeadline();
+  if (kind === "ipfs" && readLocal) {
+    onProgress("Checking the connected IPFS node for the publication…");
+    let local;
+    try {
+      const localSignal = AbortSignal.any([overall, AbortSignal.timeout(5_000)]);
+      local = await untilAborted(localSignal, readLocal(address, localSignal));
+    } catch { checkDeadline(); }
+    if (local) {
+      try {
+        const verified = await untilAborted(overall, verifyPublicationBytes(local, kind, address));
+        checkDeadline();
+        return verified;
+      } catch (error) {
+        checkDeadline();
+        reportRetrieval(operation, error.code, { severity: "error" });
+        throw error;
+      }
+    }
+  }
+  let failure;
+  for (const gateway of attempts) {
+    checkDeadline();
+    if ((cooldowns.get(gateway.name) ?? 0) > Date.now()) {
+      failure ??= new RetrievalError("The gateway is rate limited. Try again later.", "gateway-rate-limited");
+      reportRetrieval(operation, "gateway-cooldown-active", { gateway: gateway.name });
+      continue;
+    }
+    onProgress(resolvingName ? `Resolving the publisher name through ${gateway.name}…` :
+      `Retrieving publication from ${gateway.name}…`);
+    const cleanup = new AbortController();
+    const attempt = AbortSignal.any([overall, cleanup.signal, AbortSignal.timeout(gateway.timeout)]);
+    try {
+      const bytes = await fetchPublication(gateway, kind, address, fetcher, cooldowns, attempt);
+      const result = await untilAborted(overall, verifyPublicationBytes(bytes, kind, address));
+      checkDeadline();
+      if (gateway === fallbackGateway) reportRetrieval(operation, "gateway-fallback-succeeded", {
+        gateway: gateway.name, severity: "information"
+      });
+      return result;
+    } catch (error) {
+      checkDeadline();
+      failure = attempt.aborted ? new RetrievalError(deadlineError().message, "gateway-timeout", { retry: true }) :
+        error instanceof RetrievalError ? error : new RetrievalError(
+          "The gateway could not be reached. The browser could not distinguish a network, access, or gateway failure.",
+          "gateway-failure", { retry: true, reason: "network-error" });
+      const failedOperation = ["response-too-large", "invalid-publication", "publication-cid-mismatch",
+        "signature-verification-failed"].includes(failure.code) ? "retrieve-publication" : operation;
+      reportRetrieval(failedOperation, failure.code, { gateway: gateway.name, httpStatus: failure.status,
+        severity: failure.retry ? "warning" : "error", reason: failure.reason });
+      if (!failure.retry) throw failure;
+    } finally {
+      cleanup.abort();
+    }
+  }
+  throw failure;
 }
 /* END: Bounded read-only feed discovery */

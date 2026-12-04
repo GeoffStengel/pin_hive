@@ -1,48 +1,13 @@
 import { APP_CONFIG, MOOP_CONFIG } from "./config.js";
-import { gatewayContentUrl } from "./gateway.js";
 import { parseCid } from "./cid.js";
 import {
   MAX_JSON_BYTES, currentUnixTime, inspectSignedRequest, parseSignedRequestJson, signedRequestFingerprint
 } from "./requests.js";
 import { formatMoopBalance } from "./wallet.js";
+import { action, bindSearchToolbar, element, formatRequestDate, setRequestMetadata, showMessage } from "./ui.js";
+import { createContentCard, createContentCardGrid, contentActions, contentCid } from "./content-cards.js";
 
-/* START: Shared request presentation */
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-export function formatRequestDate(seconds) {
-  if (!Number.isSafeInteger(seconds)) return "Unavailable";
-  const date = new Date(seconds * 1000);
-  return Number.isFinite(date.getTime()) ? dateFormat.format(date) : "Unavailable";
-}
-
-export function showMessage(element, message, isError = false) {
-  element.textContent = message;
-  element.classList.toggle("error", isError);
-}
-
-export function element(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text != null) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
-export function setRequestMetadata(list, fields) {
-  list.replaceChildren(...fields.map(([label, value]) => {
-    const row = element("div");
-    row.append(element("dt", label), element("dd", value));
-    return row;
-  }));
-}
-
-export async function copyText(value, label, status) {
-  try {
-    await navigator.clipboard.writeText(value);
-    showMessage(status, `${label} copied.`);
-  } catch {
-    showMessage(status, "Clipboard access failed. Select the text manually or use the JSON export when available.", true);
-  }
-}
+export { action, appendContentView, copyText, downloadJson, element, formatRequestDate, setRequestMetadata, showMessage } from "./ui.js";
 
 export function requestJson(record) {
   return JSON.stringify(record, null, 2);
@@ -55,19 +20,6 @@ export function requestJsonFile(record, id, title, labels = {}) {
     copyLabel: "Copy JSON", downloadLabel: "Export JSON", ...labels
   };
 }
-
-export function downloadJson(text, filename) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const link = element("a");
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-/* END: Shared request presentation */
-
 /* START: Local record display */
 function displayText(value, limit = 512) {
   return typeof value === "string" ? value.slice(0, limit) : "";
@@ -105,78 +57,62 @@ function preparationDetails(view) {
   return { ...preparation, balance };
 }
 
-export function action(label, handler) {
-  const button = element("button", label, "button button-outline button-small");
-  button.type = "button";
-  button.addEventListener("click", handler);
-  return button;
-}
-
-export function appendContentView(target, cid) {
-  const link = element("a", "View Content", "button button-outline button-small");
-  link.href = gatewayContentUrl(cid);
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  target.append(element("p", "Unknown IPFS content may be unsafe. This link opens it through an external gateway in a new tab.",
-    "record-note muted-note"), link);
-}
-
-function createRequestCard(view, identity, status, editDraft, deleteRequest, expanded, volunteer, share, inFeed, hive, openExport) {
+function createRequestCard(view, identity, editDraft, deleteRequest, volunteer, share, publication, hive, openExport) {
   const { record, signed, verification, title, cid, validCid, requester, originalCid } = view;
-  const card = element("article", null, "cid-card");
-  card.dataset.requestId = record.id;
-  const heading = element("h3", title);
-  heading.dir = "auto";
-  const statuses = element("div", null, "request-statuses");
+  const card = createContentCard({ key: record.id, title, cid, copyable: validCid, icon: "request", detailsLabel: "Request details" });
+  card.header.dataset.requestId = record.id;
   const recordStatus = !signed ? "Draft saved locally" :
     verification.signer ? "Signed and saved locally" : "Saved locally · signature invalid";
-  const statusTone = !signed ? "" : verification.signer ? " status-verified" : " status-expired";
-  statuses.append(element("span", recordStatus, `cid-status${statusTone}`));
-  if (verification?.expired) statuses.append(element("span", "Expired", "cid-status status-expired"));
-  if (inFeed) statuses.append(element("span", inFeed, "cid-status"));
+  card.summary.append(element("span", verification?.expired ? recordStatus + " · Expired" : recordStatus));
+  card.summary.classList.add("request-card-summary");
+  if (validCid) card.summary.append(volunteer.sizeBadge(cid, "", { optional: true }));
 
-  const metadata = element("details", null, "request-card-details");
-  metadata.open = expanded;
-  const metadataList = element("dl", null, "request-metadata");
   const matchingWallet = requester && requester.toLowerCase() === identity.address?.toLowerCase();
   const preparation = preparationDetails(view);
   const ens = matchingWallet && identity.ens ? identity.ens : displayText(preparation?.ens, 255);
+  const facts = element("dl", null, "content-card-metadata");
   const fields = [
-    ["Requester wallet", requester || "Unspecified"],
     ["Created", formatRequestDate(view.request?.createdAt)],
-    ["Expires", signed ? formatRequestDate(view.request?.expiresAt) : "Set when signed"],
-    ["Request ID", record.id]
+    ["Expires", signed ? formatRequestDate(view.request?.expiresAt) + (verification.expired ? " · Expired" : "") : "Set when signed"]
   ];
-  if (ens) fields.splice(1, 0, [matchingWallet && identity.ens ? "Verified ENS" : "ENS at preparation", ens]);
-  if (originalCid && originalCid !== cid) fields.push(["Original CID", originalCid]);
   if (signed) {
     fields.push(["Request signature", verification.signer ? "Signature verified" : "Signature invalid"]);
+    fields.push(["Current MOOP eligibility", "Unverified for this request"]);
     fields.push(["MOOP balance at preparation", preparation
-      ? `Verified in this browser · ${formatMoopBalance(preparation.balance)} MOOP · ${formatRequestDate(preparation.checkedAt)}`
+      ? "Browser record · " + formatMoopBalance(preparation.balance) + " MOOP · " + formatRequestDate(preparation.checkedAt)
       : "No local check recorded"]);
-    if (verification.error) fields.push(["Verification details", verification.error]);
-    if (typeof record.sourceFeedId === "string" && /^sha256:[a-f0-9]{64}$/.test(record.sourceFeedId)) {
-      fields.push(["Source feed ID", record.sourceFeedId]);
-    }
   }
+  if (publication) fields.push(["Publication status", publication]);
   if (validCid) fields.push(["Independent preservation", "Unverified"]);
-  setRequestMetadata(metadataList, fields);
-  metadata.append(element("summary", "Request details"), element("code", cid || "CID unavailable", "cid-value"), metadataList);
-  if (verification?.signer) {
-    metadata.append(element("p", "Submitting shares the signed request with the Founding Hive.", "record-note muted-note"));
-  }
+  setRequestMetadata(facts, fields);
+  card.panel.append(contentCid(cid), facts);
+  if (validCid) card.panel.append(volunteer.evidenceBadge(cid, "Local preservation not checked"));
+  if (verification?.signer) card.panel.append(hive.requestActions(record.envelope, verification.expired));
+  if (!validCid && !signed) card.panel.append(element("p", "Open this draft to correct its CID.", "record-note"));
 
-  const actions = element("div", null, "cid-actions");
-  if (validCid) {
-    const viewContent = element("div", null, "pin-content-view");
-    appendContentView(viewContent, cid);
-    metadata.append(viewContent, volunteer.cardActions(cid, title));
-    actions.append(action("Copy CID", () => void copyText(cid, "CID", status)),
-      action("How to pin", () => volunteer.openInstructions(cid, title)));
+  const primary = [];
+  if (validCid) primary.push(action("How to pin", () => volunteer.openInstructions(cid, title)));
+  if (verification?.signer) primary.push(action("Include in publication", () => share(record.id)));
+  if (!signed) primary.push(action("Open draft", () => editDraft(record)));
+  card.panel.append(...contentActions(card.panel, validCid ? cid : "", primary));
+  if (validCid) card.panel.append(volunteer.cardActions(cid, title));
+
+  const technical = element("details", null, "request-import content-card-technical");
+  const technicalList = element("dl", null, "content-card-metadata");
+  const technicalFields = [["Requester wallet", requester || "Unspecified"], ["Request ID", record.id]];
+  if (ens) technicalFields.push([matchingWallet && identity.ens ? "Verified ENS" : "ENS at preparation", ens]);
+  if (originalCid && originalCid !== cid) technicalFields.push(["Original CID", originalCid]);
+  if (verification?.error) technicalFields.push(["Verification details", verification.error]);
+  if (signed && typeof record.sourceFeedId === "string" && /^sha256:[a-f0-9]{64}$/.test(record.sourceFeedId)) {
+    technicalFields.push(["Source feed ID", record.sourceFeedId]);
   }
-  if (verification?.signer) actions.append(action("Publish in a Pin Request Feed", () => share(record.id)));
-  if (!signed) actions.append(action("Open draft", () => editDraft(record)));
-  metadata.append(action("Delete locally", async (event) => {
+  setRequestMetadata(technicalList, technicalFields);
+  technical.append(element("summary", "Technical details"), technicalList);
+  if (!signed || verification.signer) {
+    const exportable = signed ? record.envelope : record;
+    technical.append(action("Request JSON tools", () => openExport(requestJsonFile(exportable, record.id, title))));
+  }
+  card.panel.append(technical, action("Delete locally", async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
     try {
@@ -185,17 +121,6 @@ function createRequestCard(view, identity, status, editDraft, deleteRequest, exp
       button.disabled = false;
     }
   }));
-
-  card.append(heading, statuses);
-  if (verification?.signer) card.append(hive.requestActions(record.envelope, verification.expired));
-  if (validCid) card.append(volunteer.evidenceBadge(cid, "Local preservation not checked"), volunteer.sizeBadge(cid));
-  if (!validCid && !signed) card.append(element("p", "Open this draft to correct its CID.", "record-note"));
-  if (!signed || verification.signer) {
-    const exportable = signed ? record.envelope : record;
-    actions.append(action("Request JSON tools", () => openExport(requestJsonFile(exportable, record.id, title))));
-  }
-  if (actions.childElementCount) card.append(actions);
-  card.append(metadata);
   return card;
 }
 /* END: Local record display */
@@ -205,7 +130,10 @@ export function initializeDashboard(store, editDraft, onLocalRecords, volunteer,
   const search = document.querySelector("#cid-search");
   const filter = document.querySelector("#request-filter");
   const list = document.querySelector("#cid-list");
+  const grid = createContentCardGrid(list, search);
   const empty = document.querySelector("#catalog-empty-message");
+  const emptyTitle = empty.querySelector("h3");
+  const emptyHint = empty.querySelector("p");
   const resultCount = document.querySelector("#catalog-result-count");
   const totalCount = document.querySelector("#community-cid-count");
   const validCount = document.querySelector("#valid-local-request-count");
@@ -223,10 +151,6 @@ export function initializeDashboard(store, editDraft, onLocalRecords, volunteer,
   let feedMembership = new Map();
 
   function render() {
-    const expanded = new Set([...list.querySelectorAll(".request-card-details[open]")].map((details) => details.parentElement.dataset.requestId));
-    const focused = document.activeElement;
-    const focusedCard = list.contains(focused) ? focused.closest(".cid-card") : null;
-    const focusedLabel = focusedCard ? focused.textContent : null;
     const term = search.value.trim().toLowerCase();
     const matches = views.filter((view) => {
       const matchesFilter = filter.value === "all" ||
@@ -236,19 +160,16 @@ export function initializeDashboard(store, editDraft, onLocalRecords, volunteer,
       return matchesFilter && [view.title, view.cid, view.originalCid, view.requester]
         .some((value) => value.toLowerCase().includes(term));
     });
-    const cards = matches.map((view) => createRequestCard(
-      view, identity, status, editDraft, deleteRequest, expanded.has(view.record.id), volunteer, share,
+    grid.render(matches.map((view) => createRequestCard(
+      view, identity, editDraft, deleteRequest, volunteer, share,
       view.verification?.signer && feedMembership.get(signedRequestFingerprint(view.record.envelope)), hive, openExport
-    ));
-    list.replaceChildren(...cards);
-    if (focusedCard) {
-      const replacement = cards.find((card) => card.dataset.requestId === focusedCard.dataset.requestId);
-      const replacementControl = [...(replacement?.querySelectorAll("summary, button") ?? [])]
-        .find((control) => control.textContent === focusedLabel);
-      (replacementControl ?? search).focus({ preventScroll: true });
-    }
+    )));
     resultCount.textContent = `${matches.length} ${matches.length === 1 ? "request" : "requests"}`;
-    empty.hidden = matches.length > 0;
+    empty.hidden = matches.length > 0 || Boolean(storageStatus.textContent);
+    const filtering = Boolean(term) || filter.value !== "all";
+    emptyTitle.textContent = filtering ? "No matching requests" : "No saved requests yet";
+    emptyHint.textContent = filtering
+      ? "Try a different search or filter." : "Create a Pin Request or import a signed request from Settings.";
   }
 
   function reload() {
@@ -272,6 +193,9 @@ export function initializeDashboard(store, editDraft, onLocalRecords, volunteer,
       storageStatus.textContent = error.message;
     }
     totalCount.textContent = readable ? String(views.length) : "Unavailable";
+    document.getElementById("hive-requests-count").textContent = readable ? String(views.length) : "—";
+    document.getElementById("hive-requests-count-description").textContent = readable ?
+      String(views.length) + " saved requests and drafts" : "Saved request count unavailable";
     validCount.textContent = readable ? String(views.filter(({ verification }) => (verification?.signer && !verification.expired)).length) : "Unavailable";
     onLocalRecords(views, readable);
     render();
@@ -287,8 +211,7 @@ export function initializeDashboard(store, editDraft, onLocalRecords, volunteer,
     }
   }
 
-  search.addEventListener("input", render);
-  filter.addEventListener("change", render);
+  bindSearchToolbar(search, filter, render);
   window.addEventListener("storage", (event) => {
     if ([null, APP_CONFIG.requestStorageKey, APP_CONFIG.catalogStorageKey].includes(event.key)) reload();
   });

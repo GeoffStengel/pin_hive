@@ -1,13 +1,13 @@
 {
   "name": "pinhive",
-  "version": "0.9.10",
+  "version": "0.9.21",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node tools/dev.mjs",
     "build:vendor": "node tools/build-vendor.mjs",
     "companion": "node companion/start.mjs",
-    "test": "node --test tests/requests.test.mjs tests/community.test.mjs tests/companion.test.mjs tests/founding.test.mjs",
+    "test": "node --test tests/requests.test.mjs tests/community.test.mjs tests/companion.test.mjs tests/founding.test.mjs tests/diagnostics.test.mjs tests/node-activity.test.mjs tests/bandwidth-accounting.test.mjs",
     "test:browser": "node --test tests/browser.test.mjs"
   },
   "dependencies": {

@@ -2,7 +2,8 @@ import { parseCid, parseCidInput } from "./cid.js";
 import { createPinTrackingStore, PIN_TRACKING_KEY, pinCommands } from "./community-store.js";
 import { action, appendContentView, copyText, element, showMessage } from "./dashboard.js";
 import { notify } from "./notifications.js";
-import { pinRecord } from "./pin-history.js";
+import { createPinCard } from "./pin-history.js";
+import { createContentCardGrid } from "./content-cards.js";
 
 /* START: Manual pinning and personal status controls */
 export function initializeVolunteerPinning(openPin, localPinning, inspectHealth, selectSharedCid, openManualTools) {
@@ -18,6 +19,7 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
   const message = document.getElementById("pin-tool-message");
   const count = document.getElementById("self-reported-pin-count");
   const personalPins = document.getElementById("personal-pins-list");
+  const personalGrid = createContentCardGrid(personalPins, personalPins.closest("details").querySelector("summary"));
   const store = createPinTrackingStore();
   let selectedCid = null;
   let pendingRoot = null;
@@ -27,14 +29,17 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
     try {
       const reported = store.list().filter(({ status }) => status === "pinned");
       count.textContent = String(reported.length);
-      personalPins.replaceChildren(...reported.map(({ cid }) =>
-        pinRecord({ cid, status: "Self-reported · unverified" }, inspectHealth)));
+      personalGrid.render(reported.map(({ cid }) => {
+        const card = createPinCard(cid, inspectHealth);
+        card.update({ status: "Self-reported · unverified", classification: "Self-reported · unverified" });
+        return card;
+      }));
       if (selectedCid) select.value = store.statusFor(selectedCid);
       select.disabled = false;
       save.disabled = saving;
     } catch (error) {
       count.textContent = "Unavailable";
-      personalPins.replaceChildren();
+      personalGrid.render([]);
       select.disabled = true;
       save.disabled = true;
       if (selectedCid) showMessage(message, error.message, true);
@@ -49,11 +54,11 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
       selectedCid = cid;
       contentView.replaceChildren();
       appendContentView(contentView, cid);
-      contentView.append(action("Copy CID", () => void copyText(cid, "CID", message)));
+      contentView.append(action("Copy CID", (event) => void copyText(cid, "CID", event.currentTarget)));
       const labels = ["Copy pin add", "Copy pin ls", "Copy pin verify"];
       list.replaceChildren(...commands.map((command, index) => {
         const row = element("li");
-        row.append(element("code", command, "cid-value"), action(labels[index], () => void copyText(command, "Command", message)));
+        row.append(element("code", command, "cid-value"), action(labels[index], (event) => void copyText(command, "Command", event.currentTarget)));
         return row;
       }));
       output.hidden = false;

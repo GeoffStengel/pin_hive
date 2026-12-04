@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
 import { test } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CID, digest } from "multiformats/basics";
 import { Wallet } from "ethers";
 import { startCompanion } from "../companion/server.mjs";
 import { requireLoopbackOrigin } from "../companion/kubo.mjs";
+import { budgetBytesFromGigabytes, budgetGigabytesFromBytes } from "../js/bandwidth-budget.js";
 import { cidIdentity } from "../js/cid.js";
-import { COMPANION_API_VERSION } from "../js/companion-config.js";
+import { COMPANION_API_VERSION, LOCAL_PREVIEW_MAX_BYTES, NODE_ACTIVITY_CAPABILITY } from "../js/companion-config.js";
 import { createFeed, identifyFeed, MAX_FEED_BYTES } from "../js/feeds.js";
 import { feedBlockCid } from "../js/gateway.js";
 import { createRequest, makeSignedEnvelope, parseRequestContent, REQUEST_DOMAIN, REQUEST_TYPES } from "../js/requests.js";
@@ -20,8 +24,156 @@ const nodeId = "QmZWmkZfpK4XGRwF6NsnMx8CCE1QEndheLK1Aps36d4Yaz";
 const rpcWithoutIdentity = ({ route }) => route !== "/api/v0/id";
 const statusPath = (value = cid) => `/pin-status?${new URLSearchParams({ cid: value })}`;
 
-async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeoutMs = 500 } = {}) {
-  const fake = { calls: [], pins: new Map(), blocks: new Map(), published: [], pinMode: "success", statusMode: "normal",
+test("bandwidth preferences and history require authenticated fixed routes", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pinhive-bandwidth-api-"));
+  const { send, pair } = await fixture(t, { bandwidthFile: join(directory, "bandwidth.json") });
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  assert.equal((await send("/health")).body.bandwidthAccounting, "local-v1");
+  assert.equal((await send("/bandwidth-accounting")).status, 401);
+  const token = await pair();
+  assert.equal((await send("/bandwidth-accounting", { token, origin: "https://elsewhere.invalid" })).status, 403);
+  for (const query of ["range=anything", "range=1h&range=7d", "target=private"]) {
+    assert.equal((await send(`/bandwidth-accounting?${query}`, { token })).status, 400);
+  }
+  const { body } = await send("/bandwidth-accounting?range=30d", { token });
+  assert.equal(body.state, "paused");
+  assert.equal(body.billing.combined, null);
+  const settings = { enabled: "false", budgetEnabled: "true", budgetBytes: "120000000000", billingDay: "29", alerts: "true" };
+  const set = (body) => send("/bandwidth-settings", { method: "POST", token, body });
+  assert.equal((await set({ ...settings, billingDay: "32" })).status, 400);
+  assert.equal((await set({ ...settings, budgetBytes: "0" })).status, 400);
+  assert.equal((await set(settings)).body.settings.budgetBytes, settings.budgetBytes);
+  assert.equal((await set({ ...settings, budgetEnabled: "false" })).body.settings.budgetEnabled, false);
+  assert.equal((await send("/bandwidth-accounting?range=5m", { token })).body.settings.billingDay, 29);
+});
+
+test("an existing byte budget survives a companion restart until the user explicitly saves a decimal GB correction", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pinhive-budget-restart-"));
+  const bandwidthFile = join(directory, "bandwidth.json");
+  const first = await fixture(t, { bandwidthFile });
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const preferences = { enabled: "false", budgetEnabled: "true", budgetBytes: "5", billingDay: "31", alerts: "true" };
+  const token = await first.pair();
+  const saved = await first.send("/bandwidth-settings", { method: "POST", token, body: preferences });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.settings.budgetBytes, "5");
+  assert.equal(budgetGigabytesFromBytes(saved.body.settings.budgetBytes), "0.000000005");
+  await new Promise((resolve) => first.companion.close(resolve));
+  const restarted = await fixture(t, { bandwidthFile });
+  const restartedToken = await restarted.pair();
+  const get = () => restarted.send("/bandwidth-accounting", { token: restartedToken });
+  assert.equal((await get()).body.settings.budgetBytes, "5");
+  const body = { ...preferences, budgetBytes: budgetBytesFromGigabytes("5") };
+  const updated = await restarted.send("/bandwidth-settings", { token: restartedToken, method: "POST", body });
+  assert.equal(updated.body.settings.budgetBytes, "5000000000");
+  await new Promise((resolve) => restarted.companion.close(resolve));
+  const reopened = await fixture(t, { bandwidthFile });
+  const reopenedToken = await reopened.pair();
+  const { settings } = (await reopened.send("/bandwidth-accounting", { token: reopenedToken })).body;
+  assert.equal(settings.budgetBytes, "5000000000");
+  assert.equal(budgetGigabytesFromBytes(settings.budgetBytes), "5");
+  assert.equal(settings.billingDay, 31);
+});
+
+test("node activity exposes only authenticated aggregates and counts objects only on request", async (t) => {
+  const { fake, send, pair } = await fixture(t);
+  const route = "/node-activity";
+  assert.equal((await send("/health")).body.nodeActivity, NODE_ACTIVITY_CAPABILITY);
+  assert.equal((await send(route)).status, 401);
+  const token = await pair();
+  assert.equal((await send(route, { token, origin: "https://other.invalid" })).status, 403);
+  assert.equal((await send(route, { token, method: "POST" })).status, 405);
+  for (const query of ["repository=private", "repo=full", "repository=size&repository=full"]) {
+    assert.equal((await send(`${route}?${query}`, { token })).status, 400);
+  }
+  assert.deepEqual(fake.calls, []);
+  const summary = await send(route + "?repository=size", { token });
+  assert.equal(summary.status, 200);
+  assert.equal(summary.headers["cache-control"], "no-store");
+  assert.deepEqual(summary.body.repository, { bytes: "1200", limit: "10000000000" });
+  assert.equal(summary.body.nodeId, nodeId);
+  assert.equal(summary.body.peers, 1);
+  const { sampledAt, ...traffic } = summary.body.bandwidth;
+  assert.ok(Number.isSafeInteger(sampledAt));
+  assert.deepEqual(traffic, { totalIn: "0", totalOut: "0", rateIn: 0, rateOut: 0 });
+  assert.doesNotMatch(JSON.stringify(summary.body), /C:\/private|\/ip4\//);
+  assert.equal((await send(route, { token })).status, 429);
+  fake.swarm = { Peers: null };
+  fake.bandwidthJson = '{"TotalIn":9223372036854775807,"TotalOut":0,"RateIn":0,"RateOut":0}';
+  const counted = await send(route + "?repository=full", { token });
+  assert.deepEqual(counted.body.repository, { bytes: "1200", limit: "10000000000", objects: "4" });
+  assert.equal(counted.body.bandwidth.totalIn, "9223372036854775807");
+  assert.equal(counted.body.peers, 0);
+  assert.equal((await send(route + "?repository=full", { token })).status, 429);
+  assert.deepEqual(fake.calls.filter(({ route }) => route === "/api/v0/repo/stat").map(({ query }) => query["size-only"]), ["true", "false"]);
+  assert.ok(fake.calls.every(({ route, method }) =>
+    method === "POST" && ["/api/v0/id", "/api/v0/stats/bw", "/api/v0/swarm/peers", "/api/v0/repo/stat"].includes(route)));
+});
+
+test("node activity bounds malformed and oversized results and discards readings from a changed node", async (t) => {
+  const { fake, send, pair } = await fixture(t);
+  const token = await pair();
+  fake.bandwidth = { TotalIn: -1, TotalOut: 0, RateIn: 0, RateOut: 0 };
+  fake.swarm = { Peers: [{ Peer: otherCid, Addr: "x".repeat(512 * 1024) }] };
+  const { body } = await send("/node-activity", { token });
+  assert.deepEqual(body, { nodeId, bandwidth: null, peers: null, repository: null });
+  assert.equal(fake.calls.some(({ route }) => route === "/api/v0/repo/stat"), false);
+  fake.idReplies = [nodeId, otherCid];
+  assert.deepEqual((await send("/node-activity?repository=full", { token })).body, { state: "node-changed", nodeId: otherCid });
+});
+
+test("node activity rejects overlap and cancels upstream reads when the browser leaves", async (t) => {
+  const { fake, send, pair } = await fixture(t);
+  const token = await pair();
+  const started = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  fake.holdBandwidth = (response) => {
+    response.once("close", closed.resolve);
+    started.resolve();
+  };
+  const controller = new AbortController();
+  const check = send("/node-activity", { token, signal: controller.signal });
+  await started.promise;
+  assert.equal((await send("/node-activity?repository=full", { token })).status, 409);
+  controller.abort();
+  await assert.rejects(check, { name: "AbortError" });
+  await closed.promise;
+});
+
+test("offline content routes require pairing, reject unsupported data, and bound Kubo reads", async (t) => {
+  const { fake, send, pair } = await fixture(t);
+  const route = `/content-preview?cid=${otherCid}`;
+  assert.equal((await send("/health")).body.localRead, "offline-v1");
+  assert.equal((await send(route)).status, 401);
+  const token = await pair();
+  assert.equal((await send(route, { token, origin: "https://elsewhere.invalid" })).status, 403);
+  assert.equal((await send(route + "&other=x", { token })).status, 400);
+  assert.equal((await send(`/publication-bytes?cid=${otherCid}`, { token })).status, 400);
+  assert.equal(fake.calls.length, 0);
+  assert.equal((await send(route, { token })).status, 404);
+  fake.files.set(otherCid, Buffer.from("<html>unsafe</html>"));
+  assert.equal((await send(route, { token })).status, 415);
+  fake.files.set(otherCid, Buffer.alloc(LOCAL_PREVIEW_MAX_BYTES + 1, 65));
+  assert.equal((await send(route, { token })).status, 413);
+  const bytes = Buffer.from('{"notice":"<script>inert</script>"}');
+  fake.files.set(otherCid, bytes);
+  const preview = await send(route, { token });
+  assert.equal(preview.status, 200);
+  assert.deepEqual(preview.body, bytes);
+  assert.equal(preview.headers["content-disposition"], "attachment");
+  assert.equal(preview.headers["x-content-type-options"], "nosniff");
+  assert.ok(fake.calls.every(({ route, query }) => route === "/api/v0/cat" && query.offline === "true" &&
+    Number(query.length) === LOCAL_PREVIEW_MAX_BYTES + 1 && query.arg === otherCid));
+  const address = await feedBlockCid(bytes);
+  fake.blocks.set(address, bytes);
+  const publication = await send(`/publication-bytes?cid=${address}`, { token });
+  assert.deepEqual(publication.body, bytes);
+  assert.equal(fake.calls.at(-1).route, "/api/v0/block/get");
+  assert.equal(fake.calls.at(-1).query.offline, "true");
+});
+
+async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeoutMs = 500, bandwidthFile } = {}) {
+  const fake = { calls: [], pins: new Map(), blocks: new Map(), files: new Map(), published: [], pinMode: "success", statusMode: "normal",
     reachable: true, nodeId };
   const announced = Promise.withResolvers();
   const release = Promise.withResolvers();
@@ -38,8 +190,15 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
       res.writeHead(code, { "content-type": "application/json" });
       res.end(JSON.stringify(value));
     };
+    if (url.pathname === "/debug/metrics/prometheus") {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      return res.end("process_start_time_seconds 1.7e+09\n");
+    }
     if (!fake.reachable) return reply(503, { Message: "Kubo unavailable" });
-    if (url.pathname === "/api/v0/id") return reply(200, { ID: fake.nodeId, Addresses: ["/ip4/127.0.0.1"] });
+    if (url.pathname === "/api/v0/id") {
+      const id = fake.idReplies?.length ? fake.idReplies.shift() : fake.nodeId;
+      return id ? reply(200, { ID: id, Addresses: ["/ip4/127.0.0.1"] }) : reply(503, { Message: "Identity lookup failed" });
+    }
     if (url.pathname === "/api/v0/version") return reply(200, { Version: "0.36.0" });
     const target = url.searchParams.get("arg");
     if (url.pathname === "/api/v0/block/put") {
@@ -53,6 +212,7 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
       if (fake.feedMode === "timeout") return reply(500, { Message: "context deadline exceeded" });
       fake.blocks.set(cid, bytes);
       if (fake.feedMode !== "unpinned") fake.pins.set(cid, "recursive");
+      if (fake.feedMode === "node-changed-after-write") fake.nodeId = otherCid;
       if (fake.feedMode === "wrong-cid") return reply(200, { Key: otherCid });
       return reply(200, { Key: cid, Size: bytes.length });
     }
@@ -61,14 +221,31 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
       res.writeHead(200, { "Content-Type": "application/vnd.ipld.raw" });
       return res.end(fake.feedMode === "wrong-bytes" ? Buffer.from("corrupt") : fake.blocks.get(target));
     }
-    if (url.pathname === "/api/v0/repo/stat") return reply(200, { RepoPath: "C:/private", SizeStat: { RepoSize: 1200, StorageMax: "10000000000" } });
-    if (url.pathname === "/api/v0/dag/stat") return reply(200, { DagStats: [{ Cid: target, Size: "600", NumBlocks: 7 }] });
+    if (url.pathname === "/api/v0/cat") {
+      if (!fake.files.has(target)) return reply(404, { Message: "file missing" });
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      return res.end(fake.files.get(target));
+    }
+    if (url.pathname === "/api/v0/repo/stat") return reply(200, { RepoPath: "C:/private",
+      NumObjects: url.searchParams.get("size-only") === "true" ? 0 : 4, SizeStat: { RepoSize: 1200, StorageMax: "10000000000" } });
+    if (url.pathname === "/api/v0/stats/bw") {
+      if (fake.holdBandwidth) return fake.holdBandwidth(res);
+      if (fake.bandwidthJson) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(fake.bandwidthJson);
+      }
+      return reply(200, fake.bandwidth ?? { TotalIn: 0, TotalOut: 0, RateIn: 0, RateOut: 0 });
+    }
+    if (url.pathname === "/api/v0/swarm/peers") return reply(200, fake.swarm ?? {
+      Peers: [{ Peer: otherCid, Addr: "/ip4/127.0.0.1/tcp/4001" }, { Peer: otherCid, Addr: "/ip4/127.0.0.1/tcp/4002" }]
+    });
+    if (url.pathname === "/api/v0/dag/stat") return reply(200, fake.dagStats ?? { DagStats: [{ Cid: target, Size: "600", NumBlocks: 7 }] });
     if (url.pathname === "/api/v0/pin/ls") {
       if (!target) {
         if (fake.badMetrics && url.searchParams.get("type") === "direct") return reply(200, { Keys: [] });
         if (fake.emptyDirect && url.searchParams.get("type") === "direct") return reply(200, {});
         const type = url.searchParams.get("type");
-        const roots = type === "recursive" ? fake.roots ?? [cid] : [otherCid];
+        const roots = type === "recursive" ? fake.roots ?? [cid] : fake.directRoots ?? [otherCid];
         return reply(200, { Keys: Object.fromEntries(roots.map((root) => [root, { Type: type, Name: "Private name" }])) });
       }
       if (fake.holdVerification && fake.pins.get(target) === "recursive") {
@@ -76,6 +253,7 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
         await verificationRelease.promise;
       }
       if (fake.statusMode === "malformed") return reply(200, { Keys: [] });
+      if (fake.statusMode === "hold-until-timeout") return;
       if (fake.statusMode === "error") return reply(500, { Message: "failed to open local repository at C:/private/" });
       if (fake.statusMode === "wrong-target") return reply(500, { Message: `path '${otherCid}' is not pinned` });
       if (!fake.pins.has(target)) return reply(500, { Message: `path '/ipfs/${target}' is not pinned` });
@@ -97,7 +275,7 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
   rpc.listen(0, "127.0.0.1");
   await once(rpc, "listening");
   const companion = await startCompanion({ siteOrigin, kuboOrigin: `http://127.0.0.1:${rpc.address().port}`,
-    phrase, port: 0, kuboTimeouts: { readTimeoutMs, pinTimeoutMs, feedTimeoutMs } });
+    phrase, port: 0, kuboTimeouts: { readTimeoutMs, pinTimeoutMs, feedTimeoutMs }, bandwidthFile });
   t.after(async () => {
     release.resolve();
     verificationRelease.resolve();
@@ -108,7 +286,7 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
     await Promise.all([close(rpc), close(companion)]);
   });
 
-  function send(path, { method = "GET", body, token, origin = siteOrigin, headers = {} } = {}) {
+  function send(path, { method = "GET", body, token, origin = siteOrigin, headers = {}, signal } = {}) {
     const payload = typeof body === "string" ? body : body === undefined ? undefined : JSON.stringify(body);
     const outgoing = {
       ...(origin === null ? {} : { Origin: origin }),
@@ -117,12 +295,13 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
       ...headers
     };
     return new Promise((resolve, reject) => {
-      const req = request({ host: "127.0.0.1", port: companion.address().port, path, method, headers: outgoing }, (res) => {
+      const req = request({ host: "127.0.0.1", port: companion.address().port, path, method, headers: outgoing, signal }, (res) => {
         const chunks = [];
         res.on("data", (chunk) => chunks.push(chunk));
         res.on("end", () => {
-          const raw = Buffer.concat(chunks).toString();
-          resolve({ status: res.statusCode, headers: res.headers, body: raw ? JSON.parse(raw) : undefined });
+          const raw = Buffer.concat(chunks);
+          const body = res.headers["content-type"] === "application/octet-stream" ? raw : raw.length ? JSON.parse(raw) : undefined;
+          resolve({ status: res.statusCode, headers: res.headers, body });
         });
         res.on("error", reject);
       });
@@ -191,6 +370,9 @@ test("feed publication requires a same-session confirmation and verifies the exa
   const approved = { cid: next.body.cid, confirmation: next.body.confirmation };
   assert.equal((await publish(token, { ...approved, cid: otherCid })).status, 409);
   assert.deepEqual((await publish(token, approved)).body, { state: "published", cid: expected, nodeId });
+  const beforeWrite = fake.calls.slice(0, fake.calls.findIndex(({ route }) => route === "/api/v0/block/put"));
+  assert.deepEqual(beforeWrite.find(({ route }) => route === "/api/v0/pin/ls")?.query,
+    { arg: expected, type: "all", stream: "false", offline: "true", timeout: "500ms" });
   assert.deepEqual(fake.published, [Buffer.from(text)]);
   assert.equal((await publish(token, approved)).status, 409);
   const retry = await prepare(token);
@@ -224,14 +406,71 @@ test("publication rejects invalid request or publisher signatures, a changed nod
   assert.equal((await publish(prepared)).body.state, "node-changed");
   assert.equal(fake.published.length, 0);
   fake.nodeId = nodeId;
-  for (const [mode, expected] of [["timeout", "publication-timeout"], ["wrong-cid", "publication-unverified"],
-    ["unpinned", "publication-unverified"], ["wrong-bytes", "publication-unverified"]]) {
+  for (const [mode, expected, stage] of [
+    ["reject", "publication-failed", "write"], ["timeout", "publication-timeout", "write"],
+    ["wrong-cid", "publication-unverified", "write"], ["unpinned", "publication-unverified", "post-write-pin"],
+    ["wrong-bytes", "publication-unverified", "written-readback"], ["node-changed-after-write", "publication-unverified", "post-write-node"]
+  ]) {
     fake.blocks.clear();
     fake.pins.clear();
     fake.feedMode = mode;
     prepared = (await prepare(feed)).body;
-    assert.equal((await publish(prepared)).body.state, expected);
+    const { body } = await publish(prepared);
+    assert.equal(body.state, expected);
+    assert.equal(body.diagnostic.stage, stage);
+    assert.equal(body.diagnostic.code, expected);
+    if (mode === "wrong-bytes") assert.equal(body.diagnostic.reason, "hash-mismatch");
+    if (mode === "node-changed-after-write") assert.equal(body.diagnostic.observed, "node-changed");
   }
+});
+
+test("publication diagnostics distinguish Kubo pin-lookup and identity failures before any write", async (t) => {
+  const { send, pair, fake } = await fixture(t, { readTimeoutMs: 180 });
+  const { text } = await signedFeed();
+  const token = await pair();
+  const prepare = () => send("/feed-publication-intent", { method: "POST", token, body: text });
+  const publish = ({ cid, confirmation }, origin, supplied = token) =>
+    send("/feed-publication", { method: "POST", token: supplied, origin, body: { cid, confirmation } });
+
+  fake.idReplies = [null];
+  const failedPreparation = await prepare();
+  assert.equal(failedPreparation.status, 503);
+  assert.deepEqual(failedPreparation.body.diagnostic, {
+    stage: "prepare-node", code: "kubo-unavailable", reason: "rejected", rpcMethod: "id",
+    rpcHttpStatus: 503, expected: "valid-node-id"
+  });
+  for (const [mode, reason, status] of [
+    ["wrong-target", "rejected", 500], ["error", "rejected", 500], ["malformed", "bad-response", undefined],
+    ["hold-until-timeout", "timeout", undefined]
+  ]) {
+    const prepared = (await prepare()).body;
+    fake.statusMode = mode;
+    const denied = await publish(prepared, "https://unrelated.example");
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.diagnostic, undefined);
+    const expired = await publish(prepared, siteOrigin, "a".repeat(64));
+    assert.equal(expired.status, 401);
+    assert.equal(expired.body.diagnostic, undefined);
+    const response = await publish(prepared);
+    assert.equal(response.body.state, "verification-unavailable");
+    const diagnostic = response.body.diagnostic;
+    assert.deepEqual(diagnostic, {
+      stage: "existing-pin", code: "verification-unavailable", reason, rpcMethod: "pin/ls", expected: "pin-status",
+      ...(status ? { rpcHttpStatus: status } : {})
+    });
+    assert.doesNotMatch(JSON.stringify(response.body), /C:\/private|Bearer|confirmation/);
+    assert.equal((await publish(prepared)).status, 409);
+  }
+  fake.statusMode = "normal";
+  const prepared = (await prepare()).body;
+  fake.idReplies = [nodeId, null];
+  const { body } = await publish(prepared);
+  assert.equal(body.state, "kubo-unavailable");
+  assert.equal(body.diagnostic.stage, "pre-write-node-recheck");
+  assert.equal(body.diagnostic.rpcMethod, "id");
+  assert.equal(body.diagnostic.rpcHttpStatus, 503);
+  assert.deepEqual(fake.published, []);
+  assert.ok(fake.calls.every(({ route }) => ["/api/v0/id", "/api/v0/pin/ls"].includes(route)));
 });
 
 test("only exact IPv4 loopback origins with explicit ports are accepted", () => {
@@ -335,6 +574,24 @@ test("manual one-use CID confirmation invokes one recursive pin and then verifie
   ]);
 });
 
+test("incomplete or ambiguous DAG statistics never become measurements", async (t) => {
+  const { fake, send, pair } = await fixture(t);
+  const token = await pair();
+  const complete = { Cid: cid, Size: "600", NumBlocks: 7 };
+  for (const DagStats of [[], [{ ...complete, NumBlocks: 0 }], [{ ...complete, Cid: otherCid }],
+    [complete, complete], [{ ...complete, Size: "-1" }]]) {
+    fake.dagStats = { DagStats };
+    assert.deepEqual((await send("/cid-size?cid=" + cid, { token })).body, { nodeId, size: null });
+  }
+  const measurements = fake.calls.filter(({ route }) => route === "/api/v0/dag/stat");
+  assert.equal(measurements.length, 5);
+  for (const { method, query } of measurements) {
+    assert.equal(method, "POST");
+    assert.deepEqual(query, { arg: cid, progress: "false", offline: "true", timeout: "500ms" });
+  }
+  assert.ok(fake.calls.every(({ route }) => ["/api/v0/id", "/api/v0/dag/stat"].includes(route)));
+});
+
 test("diagnostics require pairing, limit each RPC, and return only typed storage evidence", async (t) => {
   const { send, pair, fake } = await fixture(t);
   assert.equal((await send("/metrics")).status, 401);
@@ -422,6 +679,31 @@ test("recursive inventory is bounded, paged, and deduplicates CID aliases", asyn
   assert.equal((await send("/recursive-pins?offset=0", { token })).body.revision, first.revision);
   fake.roots.shift();
   assert.notEqual((await send("/recursive-pins?offset=0", { token })).body.revision, first.revision);
+});
+
+test("explicit inventory is paired, canonical, sorted, and separate from the legacy recursive page", async (t) => {
+  const { send, pair, fake } = await fixture(t);
+  const path = "/recursive-pins?offset=0&types=explicit";
+  assert.equal((await send("/health")).body.pinInventory, "explicit");
+  assert.equal((await send(path)).status, 401);
+  assert.equal(fake.calls.length, 0);
+  const token = await pair();
+  const canonical = cidIdentity(otherCid);
+  fake.roots = [otherCid, canonical];
+  fake.directRoots = [canonical, cid];
+  const response = await send(path, { token });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.total, 2);
+  assert.equal(response.body.nextOffset, null);
+  assert.deepEqual(response.body.pins.find((root) => root.cid === canonical), { cid: canonical, type: "recursive", name: "Private name" });
+  assert.deepEqual(response.body.pins.find((root) => root.cid === cid), { cid, type: "direct", name: "Private name" });
+  assert.equal(fake.calls.filter(({ query }) => query.names === "true").length, 2);
+  assert.deepEqual((await send("/recursive-pins?offset=0", { token })).body.roots, [canonical]);
+  assert.equal((await send(path + "&types=explicit", { token })).status, 400);
+  fake.badMetrics = true;
+  assert.equal((await send(path, { token })).status, 503);
+  assert.ok(fake.calls.filter(({ route }) => route === "/api/v0/pin/ls").every(({ query }) => query.offline === "true" &&
+    ["recursive", "direct"].includes(query.type)));
 });
 
 test("unknown pin status blocks both preparation and the final write until Kubo can verify again", async (t) => {

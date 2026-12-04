@@ -2,11 +2,16 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { cidIdentity, parseCid } from "../js/cid.js";
 import { decodeFeedBytes, MAX_FEED_BYTES, parseFeedJson } from "../js/feeds.js";
-import { feedBlockCid } from "../js/gateway.js";
+import { feedBlockCid, parseRawFeedCid } from "../js/gateway.js";
+import { parseLocalPreview } from "../js/preview-text.js";
+import { sanitizeDiagnostic } from "../js/logger.js";
 import {
-  COMPANION_API_VERSION, COMPANION_HOST, COMPANION_PORT, COMPANION_SERVICE, PIN_ELIGIBLE_STATES
+  BANDWIDTH_ACCOUNTING_CAPABILITY, COMPANION_API_VERSION, COMPANION_HOST, COMPANION_PORT, COMPANION_SERVICE, NODE_ACTIVITY_CAPABILITY,
+  NODE_ACTIVITY_DEADLINE_MS, PIN_ELIGIBLE_STATES
 } from "../js/companion-config.js";
 import { createKuboClient, requireLoopbackOrigin } from "./kubo.mjs";
+import { createBandwidthAccounting } from "./bandwidth-accounting.mjs";
+import { ranges, validateSettings } from "./bandwidth-history.mjs";
 
 const MAX_BODY_BYTES = 2_048;
 const PAIRING_WINDOW_MS = 60_000;
@@ -15,16 +20,36 @@ const SESSION_MS = 8 * 60 * 60 * 1_000;
 const INVENTORY_PAGE_SIZE = 20;
 const methods = new Map([
   ["/health", "GET"], ["/pair", "POST"], ["/node", "GET"],
-  ["/metrics", "GET"], ["/cid-size", "GET"], ["/recursive-pins", "GET"],
+  ["/metrics", "GET"], ["/node-activity", "GET"], ["/cid-size", "GET"], ["/recursive-pins", "GET"],
+  ["/bandwidth-accounting", "GET"], ["/bandwidth-settings", "POST"],
   ["/pin-status", "GET"], ["/pin-intent", "POST"], ["/pin", "POST"],
-  ["/feed-publication-intent", "POST"], ["/feed-publication", "POST"]
+  ["/feed-publication-intent", "POST"], ["/feed-publication", "POST"],
+  ["/publication-bytes", "GET"], ["/content-preview", "GET"]
 ]);
 
 class RequestError extends Error {
-  constructor(status, message) {
+  constructor(status, message, diagnostic) {
     super(message);
     this.status = status;
+    this.diagnostic = diagnostic;
   }
+}
+
+const publicationStages = {
+  before: ["pre-write-node", "existing-pin", "pre-write-node-recheck"],
+  after: ["post-write-node", "post-write-pin", "post-write-node-recheck"]
+};
+
+function rpcEvidence(error) {
+  return { reason: error?.reason ?? "unexpected-failure", rpcMethod: error?.rpcMethod, rpcHttpStatus: error?.rpcHttpStatus };
+}
+
+function operationDiagnostic(code, stage, evidence) {
+  return stage ? sanitizeDiagnostic({ ...evidence, code, stage }) : undefined;
+}
+
+function publicationFailure(state, stage, evidence) {
+  return { state, diagnostic: operationDiagnostic(state, stage, evidence) };
 }
 
 /* START: Strict HTTP and pairing boundaries */
@@ -113,18 +138,56 @@ function allowPreflight(request, response, method) {
 /* END: Strict HTTP and pairing boundaries */
 
 /* START: Companion service and one-at-a-time pinning */
-export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = COMPANION_PORT, kuboTimeouts }) {
+export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = COMPANION_PORT, kuboTimeouts, bandwidthFile }) {
   const allowedOrigin = requireLoopbackOrigin(siteOrigin, "The PinHive site");
   if (!validPairingPhrase(phrase)) throw new Error("Choose a private pairing phrase of 24 to 128 characters.");
   const pairingHash = hash(phrase);
   const kubo = createKuboClient(kuboOrigin, kuboTimeouts);
+  const accounting = bandwidthFile ? await createBandwidthAccounting({ path: bandwidthFile, readSample: (signal) => kubo.bandwidthSample(signal) }) : null;
   let attempts = [];
   let session;
   let activePin = null;
   let uncertainPin = null;
   let diagnosticsBusy = false;
+  const activityStarted = { sample: -Infinity, full: -Infinity };
   let preparingPublication = false;
   let publishing = false;
+  let readingContent = false;
+  let savingBandwidth = false;
+
+  async function readContent(route, cid, request, response, authorization) {
+    if (readingContent || activePin || diagnosticsBusy || publishing || preparingPublication) {
+      throw new RequestError(409, "Wait for the current local operation to finish.");
+    }
+    const publication = route === "/publication-bytes";
+    if (publication) {
+      try { parseRawFeedCid(cid); }
+      catch { throw new RequestError(400, "Supply a raw SHA-256 publication CID."); }
+    }
+    readingContent = true;
+    try {
+      let bytes;
+      try { bytes = await (publication ? kubo.readFeedBytes(cid) : kubo.readPreview(cid)); }
+      catch (error) {
+        const oversize = error.reason === "response-too-large";
+        const status = oversize ? 413 : ["timeout", "deadline"].includes(error.reason) ? 504 : 404;
+        throw new RequestError(status, "The requested bytes could not be read within the offline limits.",
+          operationDiagnostic(oversize ? "response-too-large" : "preview-unavailable", "response", rpcEvidence(error)));
+      }
+      if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
+      if (!publication) {
+        try { parseLocalPreview(bytes); }
+        catch (error) { throw new RequestError(415, error.message, operationDiagnostic("preview-unsupported", "response")); }
+      }
+      if (response.destroyed) return;
+      response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": bytes.length,
+        "Content-Disposition": "attachment", "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      response.end(bytes);
+    } finally {
+      readingContent = false;
+    }
+  }
 
   function assertRoomForPublication() {
     if (publishing || activePin || diagnosticsBusy || uncertainPin) {
@@ -169,27 +232,39 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       const [version, nodeId] = await Promise.all([kubo.version(), kubo.peerId()]);
       return { state: "kubo-connected", version, nodeId };
     } catch (error) {
-      return { state: "kubo-unavailable", reason: error.reason === "denied" ? "Check local Kubo RPC authorization." : undefined };
+      const reason = error.reason === "unreachable" ? "not-listening" :
+        error.reason === "denied" ? "access-denied" : undefined;
+      return { state: "kubo-unavailable", reason, diagnostic: operationDiagnostic("kubo-unavailable", "response", {
+        ...rpcEvidence(error), expected: "valid-node-id", observed: "unavailable"
+      }) };
     }
   }
 
-  async function lookupPin(cid) {
-    try {
-      return { state: await kubo.pinState(cid) };
-    } catch (error) {
-      return { state: error.reason === "unreachable" ? "kubo-unavailable" : "verification-unavailable" };
+  async function observePin(cid, expectedNode, publicationPhase) {
+    const [identityStage, pinStage, recheckStage] = publicationStages[publicationPhase] ?? [];
+    let stage = identityStage;
+    function changedNode(nodeId) {
+      return { state: "node-changed", nodeId, diagnostic: operationDiagnostic("node-changed", stage, {
+        rpcMethod: "id", reason: "node-mismatch", expected: "same-node", observed: "node-changed"
+      }) };
     }
-  }
-
-  async function observePin(cid, expectedNode) {
     try {
       const nodeId = await kubo.peerId();
-      if (expectedNode && expectedNode !== nodeId) return { state: "node-changed", nodeId };
-      const result = await lookupPin(cid);
+      if (expectedNode && expectedNode !== nodeId) return changedNode(nodeId);
+      let result;
+      try {
+        result = { state: await kubo.pinState(cid) };
+      } catch (error) {
+        const state = error.reason === "unreachable" ? "kubo-unavailable" : "verification-unavailable";
+        result = publicationFailure(state, pinStage, { ...rpcEvidence(error), expected: "pin-status" });
+      }
+      stage = recheckStage;
       const observedNode = await kubo.peerId();
-      return observedNode === nodeId ? { ...result, nodeId } : { state: "node-changed", nodeId: observedNode };
-    } catch {
-      return { state: "kubo-unavailable" };
+      return observedNode === nodeId ? { ...result, nodeId } : changedNode(observedNode);
+    } catch (error) {
+      return publicationFailure("kubo-unavailable", stage, {
+        ...rpcEvidence(error), expected: stage === recheckStage ? "same-node" : "valid-node-id"
+      });
     }
   }
 
@@ -233,33 +308,85 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
     }
   }
 
-  async function runDiagnostics(route, value) {
+  async function runDiagnostics(route, value, signal) {
     if (diagnosticsBusy || activePin || publishing) throw new RequestError(409, "Wait for the current local operation to finish.");
     diagnosticsBusy = true;
     try {
       let nodeId;
       try {
-        nodeId = await kubo.peerId();
+        nodeId = await kubo.peerId(signal);
       } catch {
         return { state: "kubo-unavailable" };
       }
       let result;
       if (route === "/metrics") result = await kubo.metrics();
+      else if (route === "/node-activity") result = await kubo.activity(value, signal);
       else if (route === "/recursive-pins") {
-        const roots = await kubo.recursiveRoots().catch(() => null);
-        if (!roots) throw new RequestError(503, "Kubo's bounded recursive pin listing is unavailable.");
-        const end = value + INVENTORY_PAGE_SIZE;
-        result = { roots: roots.slice(value, end), total: roots.length,
-          nextOffset: end < roots.length ? end : null, revision: hash(JSON.stringify(roots)).toString("hex") };
+        const { offset, explicit } = value;
+        const pins = await (explicit ? kubo.explicitPins() : kubo.recursiveRoots()).catch(() => null);
+        if (!pins) throw new RequestError(503, "Kubo's bounded pin inventory is unavailable.");
+        const end = offset + INVENTORY_PAGE_SIZE;
+        result = { [explicit ? "pins" : "roots"]: pins.slice(offset, end), total: pins.length,
+          nextOffset: end < pins.length ? end : null, revision: hash(JSON.stringify(pins)).toString("hex") };
       } else {
         result = { size: await kubo.dagSize(value).catch(() => null) };
       }
-      const observedNode = await kubo.peerId().catch(() => null);
+      const observedNode = await kubo.peerId(signal).catch(() => null);
       if (!observedNode) return { state: "kubo-unavailable" };
       return observedNode === nodeId ? { ...result, nodeId } : { state: "node-changed", nodeId: observedNode };
     } finally {
       diagnosticsBusy = false;
     }
+  }
+
+  async function readNodeActivity(url, request, response, authorization) {
+    const params = [...url.searchParams];
+    const repository = url.searchParams.get("repository");
+    if (params.length && (params.length !== 1 || !["size", "full"].includes(repository))) {
+      throw new RequestError(400, "Choose a supported repository measurement.");
+    }
+    if (diagnosticsBusy || activePin || publishing || preparingPublication || readingContent) {
+      throw new RequestError(409, "Wait for the current local operation to finish.");
+    }
+    const bucket = repository === "full" ? "full" : "sample";
+    const now = performance.now();
+    if (now - activityStarted[bucket] < (bucket === "full" ? 30_000 : 3_000)) {
+      throw new RequestError(429, "Wait before checking node activity again.");
+    }
+    activityStarted[bucket] = now;
+    const cancellation = new AbortController();
+    const deadline = AbortSignal.timeout(NODE_ACTIVITY_DEADLINE_MS);
+    const close = () => cancellation.abort();
+    response.once("close", close);
+    try {
+      const result = await runDiagnostics("/node-activity", repository, AbortSignal.any([deadline, cancellation.signal]));
+      if (cancellation.signal.aborted) return;
+      if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
+      if (deadline.aborted) throw new RequestError(504, "The node activity check timed out.");
+      return send(response, 200, result);
+    } finally {
+      response.off("close", close);
+    }
+  }
+
+  async function saveBandwidthSettings(request, response, authorization) {
+    const body = await readBody(request, ["enabled", "budgetEnabled", "budgetBytes", "billingDay", "alerts"]);
+    if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
+    let settings;
+    try {
+      if (![body.enabled, body.budgetEnabled, body.alerts].every((value) => /^(true|false)$/.test(value))) throw new Error();
+      if (!/^[1-9]\d?$/.test(body.billingDay)) throw new Error();
+      settings = validateSettings({ enabled: body.enabled === "true", budgetEnabled: body.budgetEnabled === "true",
+        budgetBytes: body.budgetBytes || null, billingDay: Number(body.billingDay), alerts: body.alerts === "true" });
+    } catch {
+      throw new RequestError(400, "Enter valid bandwidth settings.");
+    }
+    if (savingBandwidth) throw new RequestError(409, "Wait for the current settings save to finish.");
+    savingBandwidth = true;
+    try { await accounting.save(settings); }
+    catch { throw new RequestError(503, "Bandwidth settings could not be saved. The existing history was kept."); }
+    finally { savingBandwidth = false; }
+    return send(response, 200, accounting.view("1h"));
   }
 
   async function preparePublication(request, authorization) {
@@ -279,8 +406,13 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
         throw new RequestError(400, "Every included request must have a valid signature and a unique identifier.");
       }
       const cid = await feedBlockCid(bytes);
-      const nodeId = await kubo.peerId().catch(() => null);
-      if (!nodeId) throw new RequestError(503, "IPFS Desktop is unavailable. Check its connection and try again.");
+      let nodeId;
+      try {
+        nodeId = await kubo.peerId();
+      } catch (error) {
+        throw new RequestError(503, "IPFS Desktop is unavailable. Check its connection and try again.",
+          operationDiagnostic("kubo-unavailable", "prepare-node", { ...rpcEvidence(error), expected: "valid-node-id" }));
+      }
       if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
       assertRoomForPublication();
       const confirmation = secret();
@@ -289,6 +421,31 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
     } finally {
       preparingPublication = false;
     }
+  }
+
+  async function verifyFeedReadback(cid, nodeId, alreadyPinned) {
+    const unverified = "publication-unverified";
+    const stage = alreadyPinned ? "existing-readback" : "written-readback";
+    const identityStage = alreadyPinned ? "existing-final-node" : "written-final-node";
+    try {
+      if (!await kubo.hasFeedBytes(cid)) {
+        return publicationFailure(unverified, stage, {
+          rpcMethod: "block/get", reason: "hash-mismatch", expected: "matching-feed-bytes", observed: "hash-mismatch"
+        });
+      }
+    } catch (error) {
+      return publicationFailure(unverified, stage, { ...rpcEvidence(error), expected: "matching-feed-bytes" });
+    }
+    try {
+      if (await kubo.peerId() !== nodeId) {
+        return publicationFailure(unverified, identityStage, {
+          rpcMethod: "id", reason: "node-mismatch", expected: "same-node", observed: "node-changed"
+        });
+      }
+    } catch (error) {
+      return publicationFailure(unverified, identityStage, { ...rpcEvidence(error), expected: "same-node" });
+    }
+    return { state: alreadyPinned ? "already-published" : "published", cid, nodeId };
   }
 
   async function publishFeed(request, authorization) {
@@ -303,26 +460,25 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
     publishing = true;
     const { bytes, cid, nodeId } = prepared;
     try {
-      const existing = await observePin(cid, nodeId);
-      if (existing.state === "node-changed") return { state: "node-changed" };
-      if (existing.state === "pinned") {
-        const verified = await kubo.hasFeedBytes(cid).catch(() => false);
-        return verified && await kubo.peerId().catch(() => null) === nodeId
-          ? { state: "already-published", cid, nodeId } : { state: "publication-unverified" };
-      }
-      if (!PIN_ELIGIBLE_STATES.includes(existing.state)) return { state: existing.state };
+      const existing = await observePin(cid, nodeId, "before");
+      if (existing.state === "pinned") return await verifyFeedReadback(cid, nodeId, true);
+      if (!PIN_ELIGIBLE_STATES.includes(existing.state)) return { state: existing.state, diagnostic: existing.diagnostic };
       if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
       if (prepared.expires <= Date.now()) throw new RequestError(409, "Review the feed again before publication.");
       try {
         await kubo.putFeed(bytes, cid);
       } catch (error) {
-        if (["deadline", "timeout"].includes(error.reason)) return { state: "publication-timeout" };
-        return { state: error.reason === "rejected" ? "publication-failed" : "publication-unverified" };
+        const state = ["deadline", "timeout"].includes(error.reason) ? "publication-timeout" :
+          error.reason === "rejected" ? "publication-failed" : "publication-unverified";
+        return publicationFailure(state, "write", { ...rpcEvidence(error), expected: "matching-write-cid" });
       }
-      const observed = await observePin(cid, nodeId);
-      const verified = observed.state === "pinned" && await kubo.hasFeedBytes(cid).catch(() => false);
-      return verified && await kubo.peerId().catch(() => null) === nodeId
-        ? { state: "published", cid, nodeId } : { state: "publication-unverified" };
+      const observed = await observePin(cid, nodeId, "after");
+      if (observed.state !== "pinned") {
+        return publicationFailure("publication-unverified", observed.diagnostic?.stage ?? "post-write-pin", {
+          ...observed.diagnostic, expected: observed.diagnostic?.expected ?? "recursive-pin", observed: observed.state
+        });
+      }
+      return await verifyFeedReadback(cid, nodeId, false);
     } finally {
       publishing = false;
     }
@@ -338,31 +494,50 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       const url = new URL(request.url, `http://${COMPANION_HOST}`);
       const route = url.pathname;
       const method = methods.get(route);
-      const acceptsCid = route === "/pin-status" || route === "/cid-size";
+      const readsContent = route === "/publication-bytes" || route === "/content-preview";
+      const acceptsCid = route === "/pin-status" || route === "/cid-size" || readsContent;
       if (!method || request.url.split("?")[0] !== route || url.hash ||
-          (!acceptsCid && route !== "/recursive-pins" && url.search)) {
+          (!acceptsCid && !["/recursive-pins", "/node-activity", "/bandwidth-accounting"].includes(route) && url.search)) {
         throw new RequestError(404, "Unknown companion endpoint.");
       }
       if (request.method === "OPTIONS") return allowPreflight(request, response, method);
       if (request.method !== method) throw new RequestError(405, "Companion request method is not allowed.");
-      if (route === "/health") return send(response, 200, { service: COMPANION_SERVICE, apiVersion: COMPANION_API_VERSION });
+      if (route === "/health") return send(response, 200, {
+        service: COMPANION_SERVICE, apiVersion: COMPANION_API_VERSION, pinInventory: "explicit", localRead: "offline-v1",
+        nodeActivity: NODE_ACTIVITY_CAPABILITY,
+        ...(accounting ? { bandwidthAccounting: BANDWIDTH_ACCOUNTING_CAPABILITY } : {})
+      });
       if (route === "/pair") return send(response, 200, await pair(request));
       const authorization = authorize(request);
+      if (route === "/bandwidth-settings" || route === "/bandwidth-accounting") {
+        if (!accounting) throw new RequestError(404, "Bandwidth accounting is unavailable.");
+        if (route === "/bandwidth-settings") return await saveBandwidthSettings(request, response, authorization);
+        const params = [...url.searchParams];
+        const range = url.searchParams.get("range") ?? "1h";
+        if ((params.length && (params.length !== 1 || params[0][0] !== "range")) || !Object.hasOwn(ranges, range)) {
+          throw new RequestError(400, "Choose a supported bandwidth history range.");
+        }
+        return send(response, 200, accounting.view(range));
+      }
       if (route === "/feed-publication-intent") return send(response, 200, await preparePublication(request, authorization));
       if (route === "/feed-publication") return send(response, 200, await publishFeed(request, authorization));
       if (route === "/node") return send(response, 200, await nodeStatus());
+      if (route === "/node-activity") return await readNodeActivity(url, request, response, authorization);
       if (route === "/metrics") return send(response, 200, await runDiagnostics(route));
       if (route === "/recursive-pins") {
         const params = [...url.searchParams];
-        if (params.length !== 1 || params[0][0] !== "offset" || !/^(0|[1-9]\d{0,5})$/.test(params[0][1])) {
-          throw new RequestError(400, "Supply one nonnegative pin inventory offset.");
+        const offset = url.searchParams.get("offset");
+        const explicit = url.searchParams.get("types") === "explicit";
+        if (!/^(0|[1-9]\d{0,5})$/.test(offset ?? "") || params.length !== (explicit ? 2 : 1)) {
+          throw new RequestError(400, "Supply one nonnegative pin inventory offset and an optional explicit pin scope.");
         }
-        return send(response, 200, await runDiagnostics(route, Number(params[0][1])));
+        return send(response, 200, await runDiagnostics(route, { offset: Number(offset), explicit }));
       }
       if (acceptsCid) {
         const params = [...url.searchParams];
         if (params.length !== 1 || params[0][0] !== "cid") throw new RequestError(400, "Supply one CID.");
         const cid = checkedCid(params[0][1]);
+        if (readsContent) return await readContent(route, cid, request, response, authorization);
         return send(response, 200, route === "/pin-status" ? await checkPin(cid) : await runDiagnostics(route, cid));
       }
       const body = await readBody(request, route === "/pin" ? ["cid", "confirmation"] : ["cid"]);
@@ -391,7 +566,7 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       request.resume();
       if (response.destroyed || response.writableEnded) return;
       response.setHeader("connection", "close");
-      if (error instanceof RequestError) return send(response, error.status, { error: error.message });
+      if (error instanceof RequestError) return send(response, error.status, { error: error.message, diagnostic: error.diagnostic });
       return send(response, 500, { error: "The companion could not process this request." });
     }
   });
@@ -404,6 +579,10 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       resolve();
     });
   });
+  if (accounting) {
+    server.once("close", () => void accounting.stop());
+    accounting.start();
+  }
   return server;
 }
 /* END: Companion service and one-at-a-time pinning */

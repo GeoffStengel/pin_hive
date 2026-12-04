@@ -1,4 +1,15 @@
-import { copyText, downloadJson, showMessage } from "./dashboard.js";
+import { copyText, downloadJson, resetContentPreview, showMessage } from "./ui.js";
+import { closeContentCardGrids } from "./content-cards.js";
+
+export function resetDisclosures(view) {
+  resetContentPreview(view);
+  closeContentCardGrids(view);
+  const disclosures = [...view.querySelectorAll("details:not([data-workflow-view])")];
+  for (const details of disclosures) details.open = false;
+  for (const details of disclosures) {
+    if (details.hasAttribute("data-default-open")) details.open = true;
+  }
+}
 
 /* START: Hash routing and accessible workspace tabs */
 export function initializeWorkspaces(onLegacyPin) {
@@ -30,6 +41,11 @@ export function initializeWorkspaces(onLegacyPin) {
     const primaryChanged = workspace !== currentWorkspace;
     const hiveChanged = workspace === "my-hive" && nextHive !== currentHive;
     const focused = document.activeElement;
+    if (currentWorkspace && (primaryChanged || hiveChanged)) {
+      const tabs = currentWorkspace === "my-hive" ? hiveTabs : mainTabs;
+      const outgoing = tabs.find((button) => button.getAttribute("aria-selected") === "true");
+      resetDisclosures(document.getElementById(outgoing.getAttribute("aria-controls")));
+    }
     currentWorkspace = workspace;
     currentHive = nextHive;
     selectTab(mainTabs, workspace, "workspace");
@@ -45,7 +61,7 @@ export function initializeWorkspaces(onLegacyPin) {
     }
   }
 
-  function show(workspace, hive = currentHive) {
+  function show(workspace, hive = workspace === "my-hive" && currentWorkspace !== workspace ? "pins" : currentHive) {
     const hash = workspace === "my-hive" && hive !== "pins" ? `#my-hive/${hive}` : `#${workspace}`;
     if (location.hash !== hash) history.pushState(null, "", hash);
     render(workspace, hive);
@@ -109,7 +125,9 @@ export function dismissibleDialog(dialog) {
     backdropPress = false;
   });
   dialog.addEventListener("close", () => {
-    if (returnFocus?.isConnected && !returnFocus.closest("[hidden]")) returnFocus.focus({ preventScroll: true });
+    const focused = document.activeElement;
+    if ((focused === document.body || dialog.contains(focused) || focused === returnFocus) &&
+        returnFocus?.isConnected && !returnFocus.closest("[hidden]")) returnFocus.focus({ preventScroll: true });
   });
   return (trigger = document.activeElement) => {
     if (dialog.open) return;
@@ -130,6 +148,7 @@ export function initializeSettings({ openPreferences }) {
   const walletDropdown = get("wallet-dropdown");
   const sections = [...dialog.querySelectorAll("[data-settings-section]")];
   const advanced = get("settings-advanced");
+  const guides = get("help-guides");
   const exportTools = get("json-export-tools");
   const exportStatus = get("advanced-export-message");
   const copyJson = get("advanced-copy-json");
@@ -158,13 +177,16 @@ export function initializeSettings({ openPreferences }) {
   }
 
   function open(section, tool) {
+    const alreadyOpen = dialog.open;
     if (walletDropdown.matches(":popover-open")) walletDropdown.hidePopover();
     get("settings-connection-mount").append(connection);
     for (const details of sections) details.open = details.dataset.settingsSection === section;
-    show();
-    if (section === "advanced" && advanced.contains(tool)) {
+    if (!alreadyOpen) show();
+    if ((section === "advanced" && advanced.contains(tool)) || (section === "help" && guides.contains(tool))) {
       tool.open = true;
       tool.querySelector("summary").focus();
+    } else if (alreadyOpen) {
+      sections.find((details) => details.open)?.querySelector("summary").focus();
     }
   }
 
@@ -186,13 +208,17 @@ export function initializeSettings({ openPreferences }) {
     }
     callback(selection);
   }
-  copyJson.addEventListener("click", () => exportCurrent(({ text, clipboardLabel }) => void copyText(text, clipboardLabel, exportStatus)));
+  copyJson.addEventListener("click", () => exportCurrent(({ text, clipboardLabel }) => void copyText(text, clipboardLabel, copyJson)));
   download.addEventListener("click", () => exportCurrent(({ text, filename }) => downloadJson(text, filename)));
 
   for (const button of document.querySelectorAll("[data-open-settings]")) {
-    button.addEventListener("click", () => open(button.dataset.openSettings, get(button.dataset.advancedSection)));
+    button.addEventListener("click", () => open(button.dataset.openSettings,
+      get(button.dataset.advancedSection ?? button.dataset.helpSection)));
   }
   dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    resetDisclosures(dialog);
+    dialog.scrollTop = 0;
     restoreConnection();
     const navigate = pendingNavigation;
     pendingNavigation = undefined;
@@ -207,6 +233,10 @@ export function initializeSettings({ openPreferences }) {
     dialog.close();
   }
   get("open-storage-preferences").addEventListener("click", () => navigate(openPreferences));
-  return { open, openExport, navigate };
+  function dismiss() {
+    if (walletDropdown.matches(":popover-open")) walletDropdown.hidePopover();
+    if (dialog.open) dialog.close();
+  }
+  return { open, openExport, navigate, dismiss };
 }
 /* END: Independent wallet controls and application settings */

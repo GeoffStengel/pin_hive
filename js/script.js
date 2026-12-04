@@ -5,13 +5,17 @@ import { createPinContributionStore, LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUT
 import { initializeVolunteerPinning } from "./volunteer.js";
 import { initializeLocalPinning } from "./local-pinning.js";
 import { initializeCidHealth } from "./health.js";
-import { pinRecord, setPinRecordStatus } from "./pin-history.js";
+import { initializePinLibrary } from "./pin-library.js";
+import { initializeNodeActivity } from "./node-activity.js";
+import { initializeBandwidthDashboard } from "./bandwidth-dashboard.js";
 import { formatStorageSize } from "./storage-size.js";
 import { calculateStoragePlan, parsePlanMegabytes, planMegabytes, readStoragePreference } from "./storage-plan.js";
 import { initializeHive } from "./hive.js";
+import { initializeDiagnostics } from "./diagnostics.js";
+import { initializeContentViewer } from "./content-viewer.js";
 import { notify } from "./notifications.js";
 import { createWalletSession, discoverWalletProviders, formatMoopBalance } from "./wallet.js";
-import { initializeSettings, initializeWorkspaces } from "./workspaces.js";
+import { initializeSettings, initializeWorkspaces, resetDisclosures } from "./workspaces.js";
 import { createRequestStore } from "./request-store.js";
 import { createRequest, currentUnixTime, parseRequestTitle, requireValidSignature, signRequest } from "./requests.js";
 import {
@@ -19,11 +23,17 @@ import {
   requestJsonFile, setRequestMetadata, showMessage
 } from "./dashboard.js";
 
+initializeDiagnostics();
+
 /* START: Shared CID and Pin operations */
 const cidInput = document.querySelector("#cid-input");
 const pinEntry = document.querySelector("#pin-cid-form");
 const pinEntryHeading = document.querySelector("#pin-entry-heading");
 const pinEntryActions = document.querySelector("#pin-entry-actions");
+const previewSection = document.getElementById("pin-viewer-section");
+const previewEmpty = document.getElementById("pin-preview-empty");
+const previewButton = document.getElementById("preview-entered-cid");
+const clearCid = document.getElementById("clear-preview-cid");
 const backToPin = document.querySelector("#back-to-pin");
 const requestPanel = document.querySelector("#request-panel");
 const helpPanel = document.querySelector("#help-panel");
@@ -35,8 +45,14 @@ const healthOperation = document.querySelector("#open-cid-health");
 const useRoot = document.querySelector("#use-root-cid");
 let candidateRoot = null;
 let pinMode = "entry";
+let settings;
 
 function showPinMode(mode) {
+  if (mode !== pinMode) {
+    resetDisclosures(document.getElementById("pin-workspace"));
+    settings?.dismiss();
+    document.getElementById("main-content").scrollTop = 0;
+  }
   pinMode = mode;
   const contextual = mode === "request" || mode === "health";
   requestPanel.hidden = mode !== "request";
@@ -46,6 +62,7 @@ function showPinMode(mode) {
   pinEntry.hidden = mode === "local";
   pinEntryHeading.hidden = mode === "local" || contextual;
   pinEntryActions.hidden = contextual;
+  previewSection.hidden = mode !== "entry";
   backToPin.hidden = !contextual;
   requestOperation.setAttribute("aria-expanded", String(mode === "request"));
   healthOperation.setAttribute("aria-expanded", String(mode === "health"));
@@ -130,9 +147,6 @@ const remainingStorageValue = document.querySelector("#remaining-storage-value")
 const remainingStorageLabel = document.querySelector("#storage-remaining-label");
 const storageMeasured = document.querySelector("#storage-measured");
 const storageMeasuredBytes = document.querySelector("#storage-measured-bytes");
-const allocationBar = document.querySelector("#storage-allocation-bar");
-const allocationMeasured = document.querySelector("#allocation-measured");
-const allocationRemaining = document.querySelector("#allocation-remaining");
 const planRing = document.querySelector("#storage-plan-ring");
 const planDescription = document.querySelector("#storage-plan-description");
 const storageVerification = document.querySelector("#storage-verified-content");
@@ -142,26 +156,18 @@ const frameContributions = document.querySelector("#frame-contributions");
 const contributionSummary = document.querySelector("#pin-contribution-summary");
 const contributionCount = document.querySelector("#pin-history-count");
 const contributionMeasured = document.querySelector("#pin-history-size");
+const contributionCountLabel = document.querySelector("#pin-history-count-label");
+const contributionSizeLabel = document.querySelector("#pin-history-size-label");
 const olderContributionSummary = document.querySelector("#older-contribution-summary");
-const contributionList = document.querySelector("#pin-contribution-list");
-const showMorePins = document.querySelector("#show-more-pins");
 const contributions = createPinContributionStore();
 const scopeControls = [...document.querySelectorAll("[data-contribution-scope]")];
 const historySource = document.querySelector("#pin-history-source");
-const historyNode = document.querySelector("#pin-history-node");
 const storageSource = document.querySelector("#storage-history-source");
 const unassignedScope = "unassigned";
-const pinPageSize = 10;
-const pinStatusLabels = {
-  pinned: "Pinned on this device",
-  "not-pinned": "Not pinned locally",
-  direct: "Only starting block pinned",
-  indirect: "Kept as part of another pin"
-};
-let visiblePinCount = pinPageSize;
 let connectedNode = null;
 let selectedScope = null;
 let requestTitles = new Map();
+let discoveredTitles = new Map();
 let verificationEntries = [];
 
 function selectedPlanBytes() {
@@ -189,22 +195,14 @@ function scopedContributions(entries) {
   storageSource.textContent = source;
   historySource.textContent = selectedScope === unassignedScope ? "Older records · node unknown" : "Viewing historical node records";
   historySource.hidden = !selectedScope || selectedScope === connectedNode;
-  historyNode.hidden = !connectedNode;
-  historyNode.querySelector("code").textContent = connectedNode ?? "";
   return entries.filter(({ nodeId }) => (nodeId ?? unassignedScope) === selectedScope);
 }
 
-function renderAllocation(plan, allUnknown) {
-  allocationBar.hidden = !plan || plan.capacity === 0n;
+function renderPlanRing(plan, allUnknown) {
   storageOverage.hidden = !plan || plan.overage === 0n;
   planRing.dataset.unknown = String(!plan || allUnknown);
   planRing.dataset.emptyPlan = String(plan?.capacity === 0n);
   if (plan) {
-    allocationMeasured.style.flexGrow = String(Number(plan.withinPlan));
-    allocationRemaining.style.flexGrow = String(Number(plan.remaining));
-    allocationBar.dataset.unknown = String(allUnknown);
-    allocationBar.setAttribute("aria-label", allUnknown ? "Measured contributions and remaining capacity are unknown." :
-      `${formatStorageSize(plan.withinPlan)} measured within plan, ${formatStorageSize(plan.remaining)} remaining before any unmeasured pins.`);
     storageOverage.textContent = `${formatStorageSize(plan.overage)} above planned capacity.`;
   }
   const fraction = plan?.capacity && !allUnknown ? Number(plan.withinPlan) / Number(plan.capacity) : 0;
@@ -230,7 +228,7 @@ function summarizeContributions(entries) {
 }
 
 function contributionSize(count, { measuredBytes, unknown }) {
-  return count && count === unknown ? "size unknown" : `${formatStorageSize(measuredBytes)} measured`;
+  return count && count === unknown ? "— measured" : `${formatStorageSize(measuredBytes)} measured`;
 }
 
 function describeStorageFit(bytes) {
@@ -247,36 +245,6 @@ function describeStorageFit(bytes) {
   } catch {
     return "Remaining planned capacity is unavailable.";
   }
-}
-
-function updateHistoryPinStatus(row) {
-  const { historyCid, historyNode: owner } = row.dataset;
-  const state = owner && owner === connectedNode ? localPinning.observedPin(historyCid)?.state : undefined;
-  const label = Object.hasOwn(pinStatusLabels, state) ? pinStatusLabels[state] :
-    state ? "Local status unavailable" : "Current pin status unchecked.";
-  setPinRecordStatus(row, label,
-    localPinning.nodePinEvidence(historyCid, owner), state === "pinned");
-}
-
-function renderPinHistory(entries) {
-  const openRows = new Set([...contributionList.querySelectorAll("details[open]")].map(({ parentElement }) => parentElement.dataset.pinKey));
-  contributionList.replaceChildren(...entries.slice(0, visiblePinCount).map((entry) => {
-    const { cid, nodeId } = entry;
-    const row = pinRecord({ ...entry,
-      title: entry.title || requestTitles.get(cid),
-      async saveLabel(value) {
-        await contributions.setLabel(cid, nodeId, value);
-        return value.trim();
-      }
-    }, inspectHealth);
-    row.dataset.pinKey = `${nodeId ?? ""}/${cid}`;
-    row.dataset.historyCid = cid;
-    row.dataset.historyNode = nodeId ?? "";
-    updateHistoryPinStatus(row);
-    row.querySelector("details").open = openRows.has(row.dataset.pinKey);
-    return row;
-  }));
-  showMorePins.hidden = entries.length <= visiblePinCount;
 }
 
 function updateStoragePreview() {
@@ -298,13 +266,13 @@ function updateStoragePreview() {
     const { measuredBytes, unknown } = totals;
     const allUnknown = unknown > 0 && unknown === entries.length;
     const plan = calculateStoragePlan(capacity, measuredBytes);
-    renderAllocation(plan, allUnknown);
+    renderPlanRing(plan, allUnknown);
     remainingStorageValue.textContent = plan && (capacity === 0n || !allUnknown) ? formatStorageSize(plan.remaining) : "—";
     planDescription.textContent = !plan ? "Plan unavailable" : capacity === 0n ? "No planned pin capacity" :
       allUnknown ? "Contribution size unknown" : "";
     remainingStorageLabel.textContent = plan && unknown && !allUnknown && capacity > 0n ? "Remaining before unmeasured pins" : "Remaining in your plan";
-    storageMeasured.textContent = `${allUnknown ? "Size unknown" : formatStorageSize(measuredBytes)}${unknown ? ` · ${unknown} unmeasured` : ""}`;
-    storageMeasuredBytes.textContent = allUnknown ? "Unavailable" : formatStorageSize(measuredBytes, { exact: true });
+    storageMeasured.textContent = `${allUnknown ? "—" : formatStorageSize(measuredBytes)}${unknown ? ` · ${unknown} unmeasured` : ""}`;
+    storageMeasuredBytes.textContent = allUnknown ? "—" : formatStorageSize(measuredBytes, { exact: true });
     const headerEntries = connectedNode ? allEntries.filter(({ nodeId }) => nodeId === connectedNode) : entries;
     const headerCount = headerEntries.length;
     if (connectedNode) exploreContributions.textContent = `${headerCount} confirmed ${headerCount === 1 ? "contribution" : "contributions"} recorded for this node`;
@@ -314,9 +282,11 @@ function updateStoragePreview() {
     olderContributionSummary.hidden = !older.length || selectedScope === unassignedScope;
     olderContributionSummary.textContent = `Older records (node unknown) · ${older.length} recorded · ${contributionSize(older.length, summarizeContributions(older))}`;
     contributionCount.textContent = String(entries.length);
-    contributionMeasured.textContent = allUnknown ? "Unknown" : formatStorageSize(measuredBytes);
+    contributionCountLabel.textContent = entries.length === 1 ? "recorded contribution" : "recorded contributions";
+    contributionMeasured.textContent = allUnknown ? "—" : formatStorageSize(measuredBytes);
+    contributionSizeLabel.hidden = allUnknown;
     showMessage(contributionSummary, unknown ? `${unknown} ${unknown === 1 ? "record has" : "records have"} no measured size.` : "");
-    renderPinHistory(entries);
+    pinLibrary.setContributions(selectedScope, entries, allEntries);
   } catch (error) {
     remainingStorageValue.textContent = "Unavailable";
     remainingStorageLabel.textContent = "Remaining in your plan";
@@ -324,13 +294,14 @@ function updateStoragePreview() {
     storageMeasured.textContent = "Unavailable";
     storageMeasuredBytes.textContent = "Unavailable";
     planDescription.textContent = "Contribution history unavailable";
-    renderAllocation(null, true);
+    renderPlanRing(null, true);
     verificationEntries = [];
     storageVerification.textContent = "Unavailable";
     olderContributionSummary.hidden = true;
     contributionCount.textContent = contributionMeasured.textContent = "—";
-    contributionList.replaceChildren();
-    showMorePins.hidden = true;
+    contributionCountLabel.textContent = "recorded contributions";
+    contributionSizeLabel.hidden = false;
+    pinLibrary.setContributions(connectedNode, [], null);
     showMessage(contributionSummary, error.message, true);
   }
 }
@@ -365,6 +336,7 @@ function saveStoragePreferences() {
       version: 2, planBytes: String(bytes), custom: storageAmountSelect.value === "custom"
     }));
     showMessage(preferencesMessage, "Storage preferences saved in this browser.");
+    notify("Storage preferences saved.", { type: "success", duration: 3000, key: "preferences-saved", announce: false });
   } catch {
     showMessage(preferencesMessage, "Unable to save preferences in this browser.", true);
   }
@@ -376,7 +348,6 @@ savePreferencesButton.addEventListener("click", saveStoragePreferences);
 for (const scope of scopeControls) {
   scope.addEventListener("change", () => {
     selectedScope = scope.value;
-    visiblePinCount = pinPageSize;
     updateStoragePreview();
   });
 }
@@ -385,12 +356,6 @@ document.querySelector("#view-pinned-history").addEventListener("click", () => {
     selectedScope = connectedNode;
     updateStoragePreview();
   }
-});
-showMorePins.addEventListener("click", () => {
-  const firstNewPin = visiblePinCount;
-  visiblePinCount += pinPageSize;
-  updateStoragePreview();
-  contributionList.children[firstNewPin]?.querySelector("button").focus();
 });
 window.addEventListener("storage", ({ key }) => {
   if ([PIN_CONTRIBUTIONS_KEY, LEGACY_PIN_CONTRIBUTIONS_KEY, null].includes(key)) updateStoragePreview();
@@ -431,7 +396,10 @@ function openExport(file) {
 const store = createRequestStore();
 const localPinning = initializeLocalPinning({
   openConnection: () => settings.open("connection"), contributions, onContributionsChanged: updateStoragePreview,
-  onNodeChanged, inspectHealth, returnToPinEntry, describeStorageFit,
+  onNodeChanged, onPinCompleted: (node) => pinLibrary.inventoryChanged(node),
+  onInventoryCapabilityChanged: () => pinLibrary.capabilityChanged(),
+  onActivityCapabilityChanged: () => nodeActivity.capabilityChanged(),
+  inspectHealth, returnToPinEntry, describeStorageFit,
   returnToExplore(fingerprint) {
     workspaces.show("explore");
     community.focusRequest(fingerprint);
@@ -440,6 +408,12 @@ const localPinning = initializeLocalPinning({
     volunteer.openManual(cidInput.value);
   }
 });
+const pinLibrary = initializePinLibrary(localPinning, inspectHealth);
+const nodeActivity = initializeNodeActivity(localPinning);
+nodeActivity.setActive(!document.getElementById("volunteer").hidden);
+const bandwidthDashboard = initializeBandwidthDashboard(localPinning);
+bandwidthDashboard.setActive(!document.getElementById("volunteer").hidden);
+const contentViewer = initializeContentViewer(localPinning);
 const health = initializeCidHealth(localPinning, (cid) => {
   settings.navigate(() => {
     selectSharedCid(cid);
@@ -450,13 +424,17 @@ const health = initializeCidHealth(localPinning, (cid) => {
 const volunteer = initializeVolunteerPinning(openPin, localPinning, inspectHealth, selectSharedCid, () => openAdvanced("manual-pinning"));
 const hive = initializeHive();
 const community = initializeCommunityFeeds(store, () => dashboard.reload(), volunteer, {
-  companion: localPinning, hive,
+  companion: localPinning, hive, inspectPublication: contentViewer.openPublication,
   openPublications: () => workspaces.show("my-hive", "publications"),
   openRequests() {
     workspaces.show("my-hive", "requests");
     document.querySelector("#share-community-feed").focus();
   },
   onFeedMembership: (membership) => dashboard.setFeedMembership(membership),
+  onDiscoveredTitles(titles) {
+    discoveredTitles = titles;
+    pinLibrary.setTitles(new Map([...discoveredTitles, ...requestTitles]));
+  },
   openExport,
   openPublisherTools: () => openAdvanced("feed-advanced"),
   preparePublisherSignature() {
@@ -484,10 +462,17 @@ const dashboard = initializeDashboard(store, openDraft, (views, readable) => {
   community.setLocalRecords(views, readable);
   requestTitles = new Map(views.filter(({ verification, validCid }) => verification?.signer && validCid)
     .map(({ cid, title }) => [cidIdentity(cid), title]));
+  pinLibrary.setTitles(new Map([...discoveredTitles, ...requestTitles]));
   updateStoragePreview();
 }, volunteer, community.openComposer, hive, openExport);
 workspaces.onChange((workspace, subsection) => {
-  if (workspace !== "my-hive" || subsection !== "publications") community.leavePublications();
+  settings?.dismiss();
+  pinLibrary.setActive(workspace === "my-hive" && subsection === "pins");
+  nodeActivity.setActive(workspace === "storage");
+  bandwidthDashboard.setActive(workspace === "storage");
+  if (workspace === "my-hive" && subsection === "publications") community.resumePublicationReview();
+  if (workspace === "explore") community.enterExplore();
+  if (workspace !== "explore") community.leaveExplore();
   if (workspace !== "pin" && !signing && !pendingSignature && !review && savedRequest.hidden) {
     showMessage(formStatus, "");
     showMessage(pinMessage, "");
@@ -496,10 +481,11 @@ workspaces.onChange((workspace, subsection) => {
     titleInput.removeAttribute("aria-invalid");
   }
 });
+if (!document.getElementById("community-feeds").hidden) community.enterExplore();
 localPinning.onEvidence(() => {
   community.refreshSizeOrder();
   updateStorageVerification();
-  for (const row of contributionList.children) updateHistoryPinStatus(row);
+  pinLibrary.updateEvidence();
 });
 let walletStatus = "disconnected";
 let editingDraftId = null;
@@ -549,6 +535,21 @@ requestOperation.addEventListener("click", () => {
   focusRequestStep();
 });
 healthOperation.addEventListener("click", () => inspectHealth(cidInput.value));
+previewButton.addEventListener("click", () => {
+  const target = resolveCidInput();
+  if (target) void contentViewer.openCID(target.cid, previewButton, { inInput: true });
+});
+cidInput.addEventListener("input", () => {
+  const empty = !cidInput.value.trim();
+  previewButton.disabled = empty;
+  previewEmpty.hidden = !empty;
+  clearCid.hidden = !cidInput.value;
+  contentViewer.inputChanged(cidInput.value);
+});
+clearCid.addEventListener("click", () => {
+  selectSharedCid("");
+  cidInput.focus();
+});
 
 function updateRequestActions() {
   reviewButton.disabled = walletStatus !== "eligible" || savingDraft;
@@ -707,7 +708,7 @@ signButton.addEventListener("click", async () => {
       wallet.assertCurrent(walletSnapshot);
       requireValidSignature(envelope);
       pendingSignature = { envelope, preparation };
-      notify("Wallet signature verified.", { type: "success", key: "signature-verified" });
+      notify("Wallet signature verified.", { type: "success", duration: 4000, key: "signature-verified" });
     }
     const { envelope, preparation } = pendingSignature;
     await store.saveSigned(envelope, { preparation, originalCid, draftId });
@@ -890,7 +891,7 @@ function showWalletFailure() {
 }
 copyWalletAddress.addEventListener("click", () => {
   const { address } = wallet.snapshot();
-  if (address) void copyText(address, "Wallet address", walletActionMessage);
+  if (address) void copyText(address, "Wallet address", copyWalletAddress);
 });
 settingsWalletButton.addEventListener("click", async () => {
   if (settingsWalletButton.disabled) return;
@@ -923,78 +924,24 @@ walletProviderSelect.addEventListener("change", () => {
 });
 /* END: Wallet verification display */
 
-/* START: Authorized local pin inventory and settings */
-const existingPinsButton = document.querySelector("#refresh-existing-pins");
-const moreExistingPins = document.querySelector("#more-existing-pins");
-const previousExistingPins = document.querySelector("#previous-existing-pins");
-const existingPinsMessage = document.querySelector("#existing-pins-message");
-const existingPinsList = document.querySelector("#existing-pins-list");
-let inventory = null;
-
-function clearInventory() {
-  inventory = null;
-  existingPinsList.replaceChildren();
-  moreExistingPins.hidden = previousExistingPins.hidden = true;
-}
-
+/* START: Node-scoped library and settings */
 function onNodeChanged(node) {
+  contentViewer.nodeChanged();
   connectedNode = node;
   if (node) selectedScope = node;
-  visiblePinCount = pinPageSize;
-  if (inventory) {
-    clearInventory();
-    showMessage(existingPinsMessage, "Connection changed. Refresh the pin listing to check this node.");
-  }
   health.clearLocalMetrics();
+  pinLibrary.setNode(node);
+  nodeActivity.setNode(node);
   updateStoragePreview();
 }
 
-async function loadExistingPins(direction) {
-  if (existingPinsButton.disabled) return;
-  const previous = direction === "refresh" ? null : inventory;
-  if (!previous) clearInventory();
-  const offsets = previous ? [...previous.offsets] : [0];
-  if (direction === "next" && previous?.nextOffset != null) offsets.push(previous.nextOffset);
-  if (direction === "previous" && offsets.length > 1) offsets.pop();
-  const offset = offsets.at(-1);
-  existingPinsButton.disabled = moreExistingPins.disabled = previousExistingPins.disabled = true;
-  showMessage(existingPinsMessage, "Checking pins on this device…");
-  try {
-    const page = await localPinning.recursivePins(offset);
-    if (!Array.isArray(page.roots) || page.nodeId !== connectedNode) throw new Error("The list of local pins is unavailable. Check the IPFS Desktop connection.");
-    if (previous && (previous.nodeId !== page.nodeId || previous.revision !== page.revision)) {
-      clearInventory();
-      throw new Error("The list of local pins changed. Refresh to start again.");
-    }
-    inventory = { nodeId: page.nodeId, revision: page.revision, nextOffset: page.nextOffset, offsets };
-    const recorded = new Set(contributions.list().filter(({ nodeId }) => nodeId === page.nodeId).map(({ cid }) => cid));
-    const otherRoots = page.roots.filter((cid) => !recorded.has(cidIdentity(cid)));
-    const checkedAt = formatRequestDate(currentUnixTime());
-    existingPinsList.replaceChildren(...otherRoots.map((cid) => pinRecord({
-      cid, title: requestTitles.get(cidIdentity(cid)), status: "Local pin verified", verified: true,
-      statusNote: `Checked ${checkedAt}. Its origin is unknown.`
-    }, inspectHealth)));
-    previousExistingPins.hidden = offsets.length === 1;
-    moreExistingPins.hidden = page.nextOffset === null;
-    const range = page.roots.length ? `${offset + 1}–${offset + page.roots.length} of ${page.total}` : "0";
-    showMessage(existingPinsMessage, `${otherRoots.length} unrecorded on this page · ${range} local pins checked.`);
-  } catch (error) {
-    showMessage(existingPinsMessage, error.message, true);
-  } finally {
-    existingPinsButton.disabled = moreExistingPins.disabled = previousExistingPins.disabled = false;
-  }
-}
-existingPinsButton.addEventListener("click", () => void loadExistingPins("refresh"));
-moreExistingPins.addEventListener("click", () => void loadExistingPins("next"));
-previousExistingPins.addEventListener("click", () => void loadExistingPins("previous"));
-
-const settings = initializeSettings({
+settings = initializeSettings({
   openPreferences() {
     workspaces.show("storage");
     document.querySelector("#storage-preferences-heading").focus();
   }
 });
-/* END: Authorized local pin inventory and settings */
+/* END: Node-scoped library and settings */
 
 /* START: Application initialization */
 loadStoragePreferences();
@@ -1037,6 +984,7 @@ function checkWalletOnReturn() {
 document.addEventListener("visibilitychange", checkWalletOnReturn);
 window.addEventListener("focus", checkWalletOnReturn);
 window.addEventListener("pageshow", checkWalletOnReturn);
+pinLibrary.setActive(!document.getElementById("my-hive-workspace").hidden && !document.getElementById("my-pins").hidden);
 localPinning.startConnectionWatch();
 void hive.refresh();
 window.addEventListener("beforeunload", (event) => {

@@ -1,18 +1,27 @@
 import { normalizePublisherAddress, parseFeedJson, SIGNED_FEED_VERSION } from "./feeds.js";
-import { discoverFeed, feedBlockCid, parseIpnsName, parseRawFeedCid } from "./gateway.js";
+import { discoverFeed, feedBlockCid, parseIpnsName, parseRawFeedCid, PUBLICATION_DEADLINE_MS } from "./gateway.js";
+import { reportDiagnostic } from "./logger.js";
 
 const encoder = new TextEncoder();
-const lookupLimit = 6_000;
 const maximumAdvance = 4;
 
 /* START: Publisher identity and snapshot continuity */
+export function configuredPublisher({ name, wallet, checkpoint }) {
+  return { name: parseIpnsName(name), wallet: normalizePublisherAddress(wallet), checkpoint: parseRawFeedCid(checkpoint) };
+}
+
+function publisherFailure(message, code = "publisher-continuity-failed") {
+  reportDiagnostic({ component: "discovery", operation: "retrieve-publication", stage: "response", code });
+  return new Error(message);
+}
+
 export async function verifyPublisherSnapshot(text, expectedPublisher) {
   const report = await parseFeedJson(text);
   if (report.feed.formatVersion !== SIGNED_FEED_VERSION || report.publisherAddress !== expectedPublisher) {
-    throw new Error("This snapshot was not signed by the selected publisher.");
+    throw publisherFailure("This snapshot was not signed by the selected publisher.", "signature-verification-failed");
   }
   if (report.entries.some(({ status }) => status !== "verified" && status !== "expired")) {
-    throw new Error("This publisher snapshot contains invalid or conflicting requests.");
+    throw publisherFailure("This publisher snapshot contains invalid or conflicting requests.", "signature-verification-failed");
   }
   return { ...report, cid: await feedBlockCid(encoder.encode(text)) };
 }
@@ -21,37 +30,42 @@ export async function publisherCheckpoint(name, wallet, checkpoint, lookup = dis
   const address = parseIpnsName(name);
   const expectedPublisher = normalizePublisherAddress(wallet);
   const cid = parseRawFeedCid(checkpoint);
-  const { text } = await lookup("ipfs", cid, { timeoutMs: lookupLimit });
+  const { text } = await lookup("ipfs", cid, { timeoutMs: PUBLICATION_DEADLINE_MS });
   const report = await verifyPublisherSnapshot(text, expectedPublisher);
-  if (report.cid !== cid) throw new Error("The snapshot bytes do not match your trusted checkpoint.");
+  if (report.cid !== cid) throw publisherFailure("The snapshot bytes do not match your trusted checkpoint.", "publication-cid-mismatch");
   return { report, source: { kind: "publisher", address, expectedPublisher, cid, lastRefreshAt: Date.now() } };
 }
 
 export async function discoverPublisherUpdate(previous, lookup = discoverFeed) {
   const { address, cid, expectedPublisher } = previous.source;
   const baseline = previous.feed.sequence;
-  const result = await lookup("ipns", address, { timeoutMs: lookupLimit });
+  const result = await lookup("ipns", address, { timeoutMs: PUBLICATION_DEADLINE_MS });
   const latest = await verifyPublisherSnapshot(result.text, expectedPublisher);
   const advance = latest.feed.sequence - baseline;
   if (advance < 0 || (advance === 0 && latest.cid !== cid)) {
-    throw new Error("The update would replace this subscription with an older or conflicting snapshot.");
+    throw publisherFailure("The update would replace this subscription with an older or conflicting snapshot.");
   }
   if (advance > maximumAdvance) {
-    throw new Error("This update is more than four snapshots ahead. Ask the publisher for the next verified checkpoint.");
+    throw publisherFailure("This update is more than four snapshots ahead. Ask the publisher for the next verified checkpoint.");
   }
   let link = latest;
   for (let sequence = latest.feed.sequence; sequence > baseline; sequence--) {
-    const parent = link.feed.previousSnapshotCid;
+    const parentCid = link.feed.previousSnapshotCid;
+    let parent = previous;
     if (sequence === baseline + 1) {
-      if (parent !== cid) throw new Error("This update does not link to the last verified snapshot.");
+      if (parentCid !== cid) throw publisherFailure("This update does not link to the last verified snapshot.");
     } else {
-      if (!parent) throw new Error("This update is missing a link to an earlier snapshot.");
-      const fetched = await lookup("ipfs", parent, { timeoutMs: lookupLimit });
-      link = await verifyPublisherSnapshot(fetched.text, expectedPublisher);
-      if (link.cid !== parent || link.feed.sequence !== sequence - 1) {
-        throw new Error("The publisher's snapshot history could not be verified.");
+      if (!parentCid) throw publisherFailure("This update is missing a link to an earlier snapshot.");
+      const fetched = await lookup("ipfs", parentCid, { timeoutMs: PUBLICATION_DEADLINE_MS });
+      parent = await verifyPublisherSnapshot(fetched.text, expectedPublisher);
+      if (parent.cid !== parentCid || parent.feed.sequence !== sequence - 1) {
+        throw publisherFailure("The publisher's snapshot history could not be verified.");
       }
     }
+    if (link.feed.previousFeedId && link.feed.previousFeedId !== parent.feed.feedId) {
+      throw publisherFailure("The update's previous feed ID does not match the verified predecessor.");
+    }
+    link = parent;
   }
   return { report: latest, source: { ...previous.source, cid: latest.cid, lastRefreshAt: Date.now() } };
 }

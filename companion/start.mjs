@@ -32,7 +32,8 @@ export async function runLocalEnvironment({ dev, readPhrase = askPairingPhrase, 
     if (devSite && siteOrigin !== devSite.origin) {
       throw new Error("PINHIVE_SITE_ORIGIN must match the development site's address when using --dev.");
     }
-    const companion = await startCompanion({ siteOrigin, kuboOrigin, phrase, port: companionPort });
+    const bandwidthFile = fileURLToPath(new URL("../.pinhive/bandwidth-v1.json", import.meta.url));
+    const companion = await startCompanion({ siteOrigin, kuboOrigin, phrase, port: companionPort, bandwidthFile });
     return { companion, siteOrigin };
   } catch (error) {
     devSite?.server.close();

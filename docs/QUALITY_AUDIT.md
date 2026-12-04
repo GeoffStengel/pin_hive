@@ -1,5 +1,156 @@
 # PinHive v0.9.5 quality and security audit
 
+## v0.9.21 metered connections and user guides
+
+- Eight Help topics are served locally with the app. Storage and the IPFS Desktop settings can open the matching topic. The dialog restores focus to its opener and retains the direct manual pinning shortcut. The four workspaces and wallet-free local workflows retain their existing entry points.
+- The budget remains advisory. Show projected daily and billing usage and measured budget pace only with seven elapsed days, 95% elapsed coverage, and a fresh reading for the connected node. An unreachable daemon makes earlier readings stale, and the background sampler backs off while unavailable. Restarts and gaps keep unobserved usage unknown.
+- Upstream Kubo 0.36.0 documents connection trimming, libp2p resource bounds, routing and provider controls, plus the soft repository target. There is no documented whole-node rate or recurring byte cap. Windows policy-based shaping is outbound and awaits a separately approved pilot. [Control matrix, operator observations, and rollback](ROADMAP.md#metered-connections-and-resource-protection)
+- Verification uses isolated browser, loopback, gateway and temporary ledger fixtures. Live Kubo verification is deferred until the operator chooses to run IPFS Desktop. The original Founding Hive request expired, and the two-revision IPNS test and key backup remain separate. [Manual metered recovery check](LOCAL_COMPANION.md#manual-metered-recovery-check)
+- All 96 automated and 52 isolated Edge tests passed. Regression coverage includes paired offline startup, daemon loss and recovery, counter resets, retained accounting and verified publications, gateway recovery, estimate gates, small rates, and keyboard navigation. Overflow checks covered 320 to 1440 px. Rendered Help and budget cards were inspected at mobile, tablet, and desktop widths, including the close control on a scrolled 320 px guide. All 52 project JavaScript files passed syntax checks, Git diff checks passed, and the vendor bundle and legal notices reproduced byte for byte.
+
+### Files changed in v0.9.21
+
+- App and metadata · `README.md`, `index.html`, `css/style.css`, `js/config.js`, `package.json`, and `package-lock.json`.
+- Help and resource awareness · `js/workspaces.js`, `js/bandwidth-budget.js`, `js/bandwidth-dashboard.js`, `js/bandwidth-format.js`, `js/node-activity.js`, and `companion/bandwidth-accounting.mjs`.
+- Regression tests · `tests/bandwidth-accounting.test.mjs` and `tests/browser.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/DESIGN_GUIDELINES.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, `docs/ROADMAP.md`, and the existing Git-ignored `docs/DIRECTORY_TREE.md` and `docs/SECURITY.md`.
+
+## v0.9.20.1 Resource Protection and budget accuracy
+
+- Reproduced the old field behavior in isolated Edge. Pressing the up arrow once on `0.000000004` GB in the number control produced `5e-9` with its one-byte step. That value represents five bytes. The existing parser rejected exponent notation and correctly converted a plain `5` to `5000000000` bytes. The original operator budget was not inspected.
+- The decimal field removes the native spinner, supports keyboard editing and shows all persisted amounts without exponent notation. The companion and dashboard share exact byte validation and threshold calculations. Changing a budget updates the measured remaining allowance and the applicable advisory while preserving the period's threshold history. The API route, authentication and persisted byte format remain the same. [Budget correction and UTC reset rules](LOCAL_COMPANION.md#bandwidth-accounting-and-advisory-budgets)
+- The authenticated restart fixture saved five bytes, restarted, verified the same amount, explicitly corrected the budget to five GB, restarted again and verified the exact saved amount and decimal representation. No live data or settings were needed.
+- Both disclosures open on Storage entry and stay as you set them during refreshes. Historical chart reads continue when the chart is visible and Resource Protection is collapsed. Browser polling pauses when Node Activity is collapsed or the page is hidden. Opt-in companion sampling is independent.
+- The application displays v0.9.20.1. The private npm manifest uses the valid SemVer `0.9.20+patch.1`. Dependency versions are unchanged.
+- All 93 automated tests and 50 isolated Edge tests passed. The regression checks cover the six requested budget conversions, persistence, field validation and reload, threshold and allowance math, and the disclosure polling lifecycle. Browser overflow checks ran from 320 to 1440 px. Rendered Resource Protection cards and settings were inspected at 320, 390, 768, and 1440 px. All 51 project JavaScript files passed syntax checks. Git diff checks passed, and the vendor bundle and license reproduced byte for byte.
+
+### Files changed in v0.9.20.1
+
+- App and metadata · `README.md`, `index.html`, `css/style.css`, `js/config.js`, `package.json`, and `package-lock.json`.
+- Budget, accounting, and formatting · `js/bandwidth-budget.js`, `js/bandwidth-dashboard.js`, `js/node-activity.js`, `js/storage-size.js`, and `companion/bandwidth-history.mjs`.
+- Tests · `tests/bandwidth-accounting.test.mjs`, `tests/browser.test.mjs`, and `tests/companion.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/DESIGN_GUIDELINES.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, and the existing Git-ignored `docs/DIRECTORY_TREE.md`.
+
+## v0.9.20 bandwidth accounting and contextual feedback
+
+- Opt-in companion sampling uses exact incoming and outgoing byte deltas. It brackets counters with Kubo’s process-start metric, binds the ledger to one verified node, and records gaps after service or daemon restarts, counter resets, invalid readings, clock changes, and UTC day boundaries. The history and advisory preferences use a bounded, Git-ignored file with atomic replacement, a validated backup, and an exclusive writer guard. [Accounting setup and limits](LOCAL_COMPANION.md#bandwidth-accounting-and-advisory-budgets)
+- Live read-only checks against Kubo 0.36.0 returned process-start and bandwidth samples with matching node and daemon identity and nondecreasing counters. The sampler also committed a measured interval with its RPC observation window to an isolated temporary ledger. The operator's earlier 300-second test measured 6.037 MB received and 2.025 MB sent, with 69.650 GB projected over 30 days at that average. That projection remains separate from both measured coverage and Starlink billing.
+- Node Activity now offers five historical scopes and keeps live counters separate. The advisory monthly ring uses measured bytes for its UTC billing period. Threshold state survives browser refreshes and disabling monitoring leaves the ledger intact. Clipboard successes stay on their buttons and in a screen-reader live region. Routine pairing expiry keeps an amber dot, explicit status and a Diagnostics warning. Text styling stays the same.
+- Kubo configuration, live pins, and the Founding Hive checkpoint remain unchanged. Active resource enforcement, the two-revision public IPNS pilot, and secure IPNS key backup and migration rehearsal remain outstanding. [Resource roadmap](ROADMAP.md#metered-connections-and-resource-protection)
+- All 90 automated tests and 50 isolated Edge tests passed. Inspection covered the dashboard at mobile and desktop widths, keyboard and screen-reader feedback, authenticated routes, persistence and recovery, UTC boundary gaps, and quiet expiry. All 50 project JavaScript files passed syntax checks. Git diff checks passed, and the vendor bundle and license reproduced byte for byte.
+
+### Files changed in v0.9.20
+
+- App and version metadata · `README.md`, `index.html`, `css/style.css`, `package.json`, `package-lock.json`, and `js/config.js`.
+- Accounting and transport · `companion/bandwidth-accounting.mjs`, `companion/bandwidth-history.mjs`, `companion/kubo.mjs`, `companion/server.mjs`, `companion/start.mjs`, `js/bandwidth-dashboard.js`, `js/companion-config.js`, `js/local-pinning.js`, and `js/logger.js`.
+- Contextual feedback · `js/ui.js`, `js/community.js`, `js/diagnostics.js`, `js/script.js`, `js/volunteer.js`, and `js/workspaces.js`.
+- Tests · `tests/bandwidth-accounting.test.mjs`, `tests/browser.test.mjs`, and `tests/companion.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/DESIGN_GUIDELINES.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, and `docs/ROADMAP.md`. The existing Git-ignored `docs/DIRECTORY_TREE.md` and `docs/SECURITY.md` were updated locally.
+
+## v0.9.19 Node Activity and resource awareness
+
+- An authenticated temporary loopback companion read live Kubo 0.36.0 peers, bandwidth counters and rates, and the repository size and target. The size-only RPC returned a placeholder object count of zero and the full read returned 4,117. The companion omitted the placeholder from its API. Separate samples returned 749 distinct peers across 752 connections and later 177 peers. These were time-specific IPFS observations. No measurements were seeded into the app.
+- The Node Activity route kept the existing API v5 pairing checks and verified the node before and after measurement. It rejects client-selected RPCs, excessive requests, concurrent reads, and over-limit responses. It discards late results after cancellation or node changes. The peer list and repository path never reach the browser. [Measurement scope and limits](LOCAL_COMPANION.md#node-activity)
+- Isolated Edge exercised keyboard expand/collapse, connected and disconnected states, zero and unknown values, stale results, counter resets, the explicit stored-object count, and paused polling on collapse or page visibility. The figures stayed in place during updates at 320 px. Responsive checks included 320, 375, 390, 430, 768 and 1440 px. Uptime and physical free space remain unverified. Persistent bandwidth accounting, budgets and enforcement are planned. The live two-revision IPNS pilot remains outstanding. [Resource roadmap](ROADMAP.md#metered-connections-and-resource-protection)
+- All 81 automated tests and 49 isolated Edge tests passed. JavaScript syntax and Git diff checks passed. The vendor bundle and license reproduced byte for byte. Mobile and desktop dashboard renders were inspected in isolated Edge.
+
+### Files changed in v0.9.19
+
+- App and version metadata · `README.md`, `index.html`, `css/style.css`, `package.json`, `package-lock.json`, `js/config.js`.
+- Measurement and presentation · `companion/kubo.mjs`, `companion/server.mjs`, `js/companion-config.js`, `js/health.js`, `js/local-pinning.js`, `js/logger.js`, `js/node-activity.js`, `js/script.js`.
+- Tests · `tests/browser.test.mjs`, `tests/companion.test.mjs`, `tests/node-activity.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/DESIGN_GUIDELINES.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, and `docs/ROADMAP.md`. The existing Git-ignored `docs/DIRECTORY_TREE.md` and `docs/SECURITY.md` were also updated locally.
+
+## v0.9.18 IPNS resolution reliability
+
+- The operator's wallet-free InPrivate check recovered the version-1 checkpoint through immutable fallback. Earlier public name lookups returned HTTP 429 from `ipfs.io` and `dweb.link`, HTTP 403 from the Pinata public gateway, and a TLS failure from `delegated-ipfs.dev`. The earlier native raw routing response was 391 bytes. These observations establish distinct failure modes. They do not establish DHT propagation to the public services or a cause for the failed TLS negotiation.
+- Fresh read-only checks received API v5 from the companion with the expected Origin and resolved the same version-1 path through Kubo 0.36.0. The isolated Edge probes obtained no usable public name response, and a separate Windows HTTPS check reproduced the delegated endpoint's TLS handshake failure before HTTP. A bounded native raw routing RPC reached its deadline. PinHive's public resolver list and companion permissions remain the same. [Resolver compatibility](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility)
+- Fixtures exercised gateway rate limits, immutable fallback, network failure, invalid candidate bytes, cancellation, signed succession, rollback, retention and recovery. A subscription update now keeps any separately retained prior publication and rejects a stale concurrent write. Raw IPNS signature and expiry validation remain a future feature, pending a verified endpoint and validator review. [Operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
+- All 75 automated and 48 isolated Edge tests passed. JavaScript syntax and Git diff checks passed. The vendor bundle and license were byte-identical after rebuilding. Git Bash parsed the eight pilot command blocks and the read-only verifier matched the public export to the configured publisher and version-1 checkpoint.
+
+### Files changed in v0.9.18
+
+- Discovery and storage · `js/gateway.js`, `js/logger.js`, `js/community.js`, `js/community-store.js`.
+- Release metadata · `README.md`, `css/style.css`, `index.html`, `js/config.js`, `package.json`, `package-lock.json`.
+- Tests · `tests/community.test.mjs`, `tests/browser.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/COMMUNITY_FEED_PROTOCOL.md`, `docs/FOUNDING_HIVE.md`, `docs/QUALITY_AUDIT.md`, `docs/ROADMAP.md`, `docs/SECURITY.md`.
+
+## v0.9.17 automatic discovery and pilot preparation
+
+- The configured source already bootstraps on first opening Explore. It verifies an immutable raw checkpoint, the configured Ethereum publisher and each request signature. Manual refresh follows the saved history within the existing bounds. Signed previous feed IDs now agree with the verified predecessors whenever present. Failed lookups or rejected revisions keep the last verified snapshot. Manage Sources remains available for other publishers and recovery.
+- Read-only checks on November 28, 2026 verified the historical 1,409-byte sequence-1 file against its documented CID and SHA-256, confirmed its publisher and request signatures, and matched the exact offline bytes of its recursive pin on Kubo 0.36.0. The local companion reported API v5 with offline reads, and Founding Hive reported available. The public Kubo key list contained one key and no dedicated Founding Hive alias. The public gateway retrieval belongs to the earlier v0.9.15 test below. The two-revision live test still requires operator review and approval. [Operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
+- IPNS resolution still uses `ipfs.io` as a routing hint. Immutable fallback stays available. Adding another browser resolver needs a distinct approved endpoint with demonstrated CORS and a bounded authenticated IPNS record path. Existing rollback checks protect a saved revision, and a gateway can still withhold fresh records. [Network discovery and trust](COMMUNITY_FEED_PROTOCOL.md#network-discovery-and-trust)
+- The Pin workspace keeps its shared CID input. Content Viewer remains visible before entry, opens on request beneath the pin controls and has the same authenticated offline 16 KiB limit. Existing MOOP eligibility, local authorization, admission limits, and storage policies apply. [MOOP reference](ROADMAP.md#moop-reference)
+- All 73 automated tests and 48 isolated Edge tests passed. Coverage included verified identity and checkpoint rejection, wallet-free two-revision discovery, stale and expired records, cancellation and failed-lookup retention, and the viewer's placement and keyboard controls. Responsive checks covered 320, 375, 390, 430, 768 and 1440 px. All 44 project JavaScript files passed syntax checks. Rebuilding the vendor bundle and license produced identical hashes. Git Bash parsed all eight pilot command blocks and the read-only snapshot verifier passed against the historical export.
+
+### Files changed in v0.9.17
+
+- App and version metadata · `README.md`, `index.html`, `css/style.css`, `package.json`, `package-lock.json`, `js/config.js`.
+- Viewer and verification · `js/script.js`, `js/content-viewer.js`, `js/followed-feed.js`.
+- Tests · `tests/browser.test.mjs`, `tests/community.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/COMMUNITY_FEED_PROTOCOL.md`, `docs/DESIGN_GUIDELINES.md`, `docs/FOUNDING_HIVE.md`, `docs/QUALITY_AUDIT.md`, `docs/ROADMAP.md`, `docs/SECURITY.md`.
+
+## v0.9.16 integrated viewer and MOOP review
+
+- In the developer's v0.9.15 live check, restarting the companion through the established encrypted-environment startup made the offline-preview capability available. The viewer showed `hello world` for `bafybeicg2rebjoofv4kbyovkw7af3rpiitvnl6i7ckcywaq6xjcxnc2mby`. The 12-byte payload differs from the measured 20-byte DAG. Recorded contribution and storage-plan figures stayed at one confirmed contribution, 20 bytes measured and 250 MB planned.
+- A new isolated authenticated companion read the same 12 bytes from the existing Kubo node and received a separate recursive-pin status. The verification used only the bounded offline preview and pin-status routes.
+- The idle spacing came from the fixed 56 px notification row in the app grid, in addition to the normal workspace padding. A floating overlay now uses free space inside the scroller's bounds, leaving its layout unchanged. The skip link has a clipped resting state and a visible keyboard focus state.
+- In-app signing checks the selected wallet, network and balance again. Valid signatures can be created externally by an ineligible wallet and can be included in a third-party publication. Import, publication preparation and trusted publisher verification do not run the admission workflow. The UI now explicitly labels current balance and admission as unverified by a publication. The service recovers the signer and independently checks the configured mainnet RPC before admitting or rechecking a pending request. A historical accepted request remains accepted through expiry or cancellation under the existing policy. Exact replay returns the existing receipt.
+- Receipt lookup previously matched wallet and ID alone, and the browser cache was keyed by ID. That could misattribute an acceptance to a different valid signed payload. The app now supplies the exact EIP-712 message fingerprint with the wallet and ID. The browser cache is scoped to that fingerprint. A matching receipt is a historical admission result. Local stored balance metadata is also presented as a browser record.
+- Isolated HTTP fixtures rejected a publisher-signed snapshot submitted as a request, client-supplied balance data, a changed signer, a valid request below the threshold, and reserving unaccepted content even with the operator credential. A changed payload with the same wallet and ID received no matching receipt. No Founding Hive write bypass was found in the reviewed paths. A portable admission attestation would require separate protocol review.
+
+### Files changed in v0.9.16
+
+- Application and version data · `README.md`, `index.html`, `css/style.css`, `package.json`, `package-lock.json`.
+- Inline viewer and interface · `js/config.js`, `js/content-cards.js`, `js/content-viewer.js`, `js/local-pinning.js`, `js/logger.js`, `js/notifications.js`, `js/script.js`, `js/ui.js`, `js/workspaces.js`.
+- Eligibility and receipts · `founding/policy.mjs`, `founding/service.mjs`, `js/community.js`, `js/dashboard.js`, `js/hive.js`.
+- Regression checks · `tests/browser.test.mjs`, `tests/founding.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/COMMUNITY_FEED_PROTOCOL.md`, `docs/DESIGN_GUIDELINES.md`, `docs/FOUNDING_HIVE.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, `docs/ROADMAP.md`, `docs/SECURITY.md`.
+
+## v0.9.15 live publication and discovery
+
+- The reported first live publication was signed by `test-pin-request_01`, format 2, sequence 1, with one signed request. Kubo 0.36.0 verified the recursive publication pin and offline bytes. The browser count moved from zero to one. The publication is `bafkreidkdeygq4velv6gdd6h2tktuhdwflrwitbwgkp3obtxt5kb633wia`. The requested content is `bafybeicg2rebjoofv4kbyovkw7af3rpiitvnl6i7ckcywaq6xjcxnc2mby`, a 20-byte measured DAG. The request expires December 2, 2026 at 6:14:22 PM Pacific Time.
+- Reported terminal checks returned HTTP 429 from `ipfs.io` (188 bytes in 0.45 s) and `dweb.link` (188 bytes in 0.30 s), and HTTP 200 from `gateway.pinata.cloud` (1,409 bytes in 16.11 s). The former 12-second immutable lookup and 6-second publisher lookup could miss that successful response. The public IPFS gateways share infrastructure. [IPFS public utilities](https://docs.ipfs.tech/concepts/public-utilities/)
+- The downloaded file and a new CORS fetch in an isolated Edge profile both matched its 1,409 bytes and SHA-256 `6a19306872a45d7c618fc7d4d53a1c762ae3644c36329fb706779f541f6f7640`. The file passed publisher and request signature verification. The gateway returned HTTP 200 with CORS for the tested raw CID. This verifies retrieval of the publication at the time of the check.
+- The downloaded file also passed exact-CID import and byte-for-byte export in an isolated Edge profile with no connected wallet or paired node.
+- An isolated, authenticated companion pointed at the existing local Kubo node returned the same publication bytes and a 12-byte text preview containing the expected words and trailing newline. Both reads used the new offline routes.
+- The first successful live case is distinct from the earlier failed attempt. Fixture coverage continues to exercise the explicit approval, exact bytes, same-node checks, recursive pin verification and offline readback. The update made no live writes.
+
+### Files changed in v0.9.15
+
+- Application and version metadata · `README.md`, `index.html`, `css/style.css`, `package.json`, `package-lock.json`.
+- Discovery, storage and services · `js/community.js`, `js/community-store.js`, `js/config.js`, `js/followed-feed.js`, `js/gateway.js`, `js/hive.js`.
+- Local preview and verification · `companion/kubo.mjs`, `companion/server.mjs`, `js/companion-config.js`, `js/content-viewer.js`, `js/local-pinning.js`, `js/pin-library.js`, `js/preview-text.js`.
+- Shared interface, workflow and feedback · `js/content-cards.js`, `js/diagnostics.js`, `js/feed-publication.js`, `js/logger.js`, `js/notifications.js`, `js/script.js`, `js/ui.js`.
+- Regression suites · `tests/browser.test.mjs`, `tests/community.test.mjs`, `tests/companion.test.mjs`, `tests/diagnostics.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/COMMUNITY_FEED_PROTOCOL.md`, `docs/DESIGN_GUIDELINES.md`, `docs/DIRECTORY_TREE.md`, `docs/FOUNDING_HIVE.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, `docs/ROADMAP.md`, `docs/SECURITY.md`.
+
+## v0.9.14 shared cards and inventory review
+
+- My Pins and My Requests use the same expandable card layout. Regression coverage checks row placement, keyboard focus, narrow widths, local naming and unmodified signed JSON. Gateway links continue to open the configured external gateway with opener and referrer protection.
+- The running API v5 companion did not advertise `pinInventory`, so the browser correctly used recursive-only compatibility. An isolated current-checkout companion performed both read-only inventory queries against Kubo 0.36.0. The live node returned six explicit roots, all recursive. Fixtures cover a distinct direct root and a capability change on the same node. [Inventory capability checks](LOCAL_COMPANION.md#check-inventory-capability)
+- Publication confirmation still shows the exact Publication CID. The original live failure remains unresolved. Isolated tests continue to exercise confirmation, exact bytes, node identity, recursive pin verification and offline readback. [Publication troubleshooting](LOCAL_COMPANION.md#publication-troubleshooting)
+
+## v0.9.13 My Hive and clipboard review
+
+- Dashboard counts distinguish the connected node's explicit pin roots, saved requests and drafts, and locally verified publications. Contribution counts and measured bytes retain their node-specific scope.
+- Authenticated inventory uses existing offline limits and 20-entry pages. Tests cover alias deduplication, stale-page retention, automatic loading, and old responses after a node change. Search states which pages it covers.
+- Local names validate canonical CID keys and reject oversized or unsafe values. They leave legacy history intact and are rendered as text. Clipboard failures have allowlisted diagnostic reasons and omit the copied value.
+- Publication review exposes the exact prepared Publication CID. The original live verification failure remains unconfirmed. The scope and confirmation checks remain the same. [Publication troubleshooting](LOCAL_COMPANION.md#publication-troubleshooting)
+
+## v0.9.12 diagnostics and publication review
+
+- Confirmed the exact-byte preparation and verification order in fixtures. Kubo's expected HTTP 500 raw-CID absence proceeds; a genuine pin lookup rejection, malformed response, timeout, or failed identity check blocks the pre-write workflow. The original live failure cause remains unconfirmed.
+- Diagnostic reports capture sanitized stages, codes, evidence and available version or status fields. The browser keeps up to 100 deduplicated entries in memory. Copying and clearing are explicit. Existing authenticated endpoints include bounded failure details without adding a log endpoint.
+- Automated and browser coverage checks report privacy, retention, disclosure state, raw CID handling, node rechecks, unverified write outcomes, and disabled versus failed Founding Hive responses. [Publication troubleshooting](LOCAL_COMPANION.md#publication-troubleshooting)
+
+## v0.9.11 interface state and storage safety review
+
+- Optional disclosures and overlays reset on navigation. Native accordion defaults, keyboard focus, drafts, filters, authenticated sessions, and pending confirmations have isolated browser coverage. The approved pin and publication tests switch workspaces while operations run.
+- The site and connection service retain their exact loopback host and origin checks, pairing sessions, and one-use approvals. The development server sends an explicit disabled status for the Founding Hive overview only after the existing host check. Gateway absence describes the individual gateway response at check time.
+- DAG size validation requires a matching root, a valid size, and a positive block count. When wrapped, the response must contain exactly one summary. Malformed, missing, or timed-out results stay unknown. Isolated tests exercise equivalent CIDs and the existing offline and response limits.
+- Repository statistics provide no reliable free space for the backing blockstore. Remote traversal also lacks enforced byte or block limits on the active node. The interface reports disk availability as unverified and remote Founding Hive measurement remains disabled. [Local storage evidence](LOCAL_COMPANION.md#read-only-diagnostics) · [Bounded retrieval design](FOUNDING_HIVE.md#remote-measurement-boundary)
+
 ## v0.9.10 migration and startup review
 
 - Legacy plans convert the previous effective allowance to exact bytes. Explicit saves use a separate key and leave the legacy record and contribution history intact.
