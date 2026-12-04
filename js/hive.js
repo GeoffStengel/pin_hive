@@ -3,6 +3,7 @@ import { MAX_FEED_BYTES, decodeFeedBytes } from "./feeds.js";
 import { formatStorageSize } from "./storage-size.js";
 import { reportDiagnostic, reportServiceState } from "./logger.js";
 import { signedRequestFingerprint } from "./requests.js";
+import { compactAction } from "./content-cards.js";
 
 const get = (id) => document.getElementById(id);
 const byteCount = (value) => typeof value === "string" && /^\d{1,24}$/.test(value);
@@ -17,7 +18,7 @@ function reportOverviewFailure(fields) {
 /* START: Local publisher access and request receipts */
 export async function localHive(path = "", { method = "GET", envelope, query, feed = false } = {}) {
   if (location.hostname !== "127.0.0.1" || location.protocol !== "http:") {
-    throw new Error("Open PinHive at its configured http://127.0.0.1 address to use the Founding Hive.");
+    throw new Error("Publisher statistics and submission are available on the publisher’s local site.");
   }
   const url = new URL(`./api/hive${path}`, location.href);
   if (query) url.search = new URLSearchParams(query).toString();
@@ -37,7 +38,7 @@ export async function localHive(path = "", { method = "GET", envelope, query, fe
         observed: "malformed", httpStatus: response.status });
     }
     if (!jsonResponse && (response.status === 404 || response.ok)) {
-      throw new Error("This site does not serve the Founding Hive API. Open the local PinHive development server with Founding Hive enabled.");
+      throw new Error("Publisher statistics and submission are unavailable here.");
     }
     if (!jsonResponse) {
       if (isOverview) reportOverviewFailure({ stage: "response", code: "http-error", httpStatus: response.status });
@@ -188,6 +189,7 @@ export function initializeHive() {
     section.querySelector(".request-actions").setAttribute("aria-busy", String(Boolean(state?.pending)));
     const receipt = section.querySelector("[data-hive-receipt]");
     receipt.textContent = state?.checkedAt ? describeReceipt(receiptValue) : "";
+    section.querySelector("[data-hive-admission]").hidden = receiptValue?.status !== "accepted";
     const checkedAt = section.querySelector("time");
     checkedAt.hidden = !state?.checkedAt;
     checkedAt.dateTime = state?.checkedAt ? new Date(state.checkedAt).toISOString() : "";
@@ -221,7 +223,7 @@ export function initializeHive() {
       }
       return `Founding Hive allowance · ${formatStorageSize(result.remaining)} of ${formatStorageSize(result.maximum)} remaining. Maximum per request ${formatStorageSize(result.individual)}.`;
     },
-    requestActions(envelope, expired) {
+    requestActions(envelope, expired, { primarySubmit = false } = {}) {
       const { requester, requestId, expiresAt } = envelope.request;
       const fingerprint = signedRequestFingerprint(envelope);
       const section = element("section", null, "hive-request");
@@ -230,7 +232,7 @@ export function initializeHive() {
       section.dataset.hiveFingerprint = fingerprint;
       section.dataset.hiveExpiresAt = String(expiresAt);
       section.hidden = !accessible;
-      const controls = element("div", null, "request-actions");
+      const controls = element("div", null, "request-actions compact-toolbar");
       const status = element("p", null, "form-message");
       const receipt = element("p", null, "form-message hive-receipt");
       receipt.dataset.hiveReceipt = "";
@@ -264,10 +266,13 @@ export function initializeHive() {
       }
       const submitButton = action("Submit to Founding Hive", () => void run(true));
       submitButton.dataset.hiveSubmit = "";
-      const checkButton = action("Refresh Request Status", () => void run(false));
+      if (primarySubmit) submitButton.classList.replace("button-outline", "button-primary");
+      const checkButton = compactAction(action("Refresh Request Status", () => void run(false)), "refresh", "Refresh status");
       if (!expired) controls.append(submitButton);
       controls.append(checkButton);
-      section.append(receipt, checkedAt, controls, status);
+      const admission = element("p", "Eligibility checked independently at admission. Current balance unverified.", "record-note muted-note");
+      admission.dataset.hiveAdmission = "";
+      section.append(receipt, admission, checkedAt, controls, status);
       updateRequestActions(section, requestStates.get(fingerprint));
       return section;
     }

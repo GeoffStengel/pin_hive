@@ -35,17 +35,21 @@ Storage opens with the contribution ring and labeled metric cards for measured c
 
 ### Guide the user through the task
 
-Keep publication progress visible from request selection through the verified result. Each step has one primary action. Put the transition to confirmation before the included request list so it remains reachable on a small screen. Explain that publisher signing completes the identity step and publishing requires its own confirmation. Keep prepared bytes available across navigation and offer explicit saving for recovery after a reload. Show local verification, the Publication CID, and sharing in the result.
+Keep New Publication visible above the saved history. Use the same collapsed card layout as My Requests. Give each revision its own label, put dates and request counts in the summary, and use normal text with a small state dot. Expanded cards span the workspace and hold the exact CID, technical evidence, JSON and recovery actions. Keep Verify publication and Republish separate. In the wizard, keep progress visible and one primary action per step. Put the transition to confirmation before the included request list. Preserve step scroll and exact prepared bytes through a cancelled or failed publish.
+
+In Explore, keep discovery and its result inline. Show the displayed verified revision and check time separately from live Founding Hive measurements. Distinguish an unavailable source from a verification failure and retain the last verified requests. Default to **Active requests** and keep **Expired** and **All requests** available. Keep repair and subscription controls under **Manage Sources**.
 
 Place temporary notifications in a compact overlay inside the workspace. Preserve the same workspace boundaries before, during and after a notice. Prefer a free spot near the top, avoid primary controls and keep essential outcomes inline. Reveal the skip link only when it has visible keyboard focus.
 
-In Pin, keep the Content Viewer below both pin actions, their descriptions, and **Check CID health**. The heading and compact empty state are visible before entry. Use the shared CID input and mount the preview only on request so the primary controls stay in place. Elsewhere expand the viewer within the currently open card. Separate the returned payload size from measured DAG size and show local availability separately from node-scoped preservation evidence. Restore focus to the opener when Escape or the collapse button closes the preview. Keep verification failures and lookup cancellation visible as text.
+In Pin, put **Preview content** beside the shared CID field and the viewer right below it. Open the viewer disclosure by default and retrieve preview bytes only on explicit request. Put personal pinning, community requests and CID health below the viewer. Keep the CID, preview and scroll context during routine checks. Put confirmed results in a compact dismissible area, with detailed measurements optional. Clear obsolete results when the CID or node changes. Keep payload size, measured content size and local pin evidence distinct. Escape restores focus to the preview control.
+
+In My Requests, group secondary actions in a wrapping toolbar with icons and short accessible labels. Put the exact historical browser balance in Technical details. Put the explicit Founding Hive submission first after signing and show the service's independently checked admission alongside the status receipt. A receipt describes admission at the time it occurred.
 
 ## Diagnostics and operation feedback
 
 Keep routine behavior quiet. Record optional-service disablement and recovery as information, and report real availability problems as warnings or errors. A cancelled confirmation and a completed check that finds no pin are ordinary outcomes.
 
-Put meaningful technical failures in the collapsed Diagnostics section at the bottom of Settings. Keep primary messages actionable, report sanitized facts at the failing stage, and keep reports in memory during workspace navigation. Close technical disclosures on exit. Copying or clearing is a deliberate user action. Successful copies show a short overlay toast. Failures report an actionable message and a sanitized diagnostic without including the clipboard value. Extend coverage incrementally as real application problems are discovered.
+Put meaningful technical failures in the collapsed Diagnostics section at the bottom of Settings. Keep primary messages actionable, report sanitized facts at the failing stage, and keep reports in memory during workspace navigation. Close technical disclosures on exit. Copying or clearing is a deliberate user action. A successful copy highlights the control and announces the result. Failures report an actionable message and a sanitized diagnostic without including the clipboard value.
 
 ## Evidence and visual design
 
@@ -80,7 +84,7 @@ Use **Content CID** for the preserved object and **Publication CID** for a colle
 - Put the panel after its card in the DOM. Use a native button with an accessible label, `aria-expanded`, and `aria-controls`. Label the panel with its heading. Preserve focus on the trigger during expansion and restore it when Escape closes the panel. Keep icon controls at least 44 px wide and tall.
 - Lead with current evidence, then the full CID and compact metadata. Use two metadata columns when labels and values fit. Group related actions and let them wrap. Preserve the external gateway warning. The pencil and Edit name action open the same local editor. Signed requests have no name editor.
 - Pair a labeled search field and filter in one toolbar. Keep counts and search coverage visible, and explain whether an empty result came from a filter or unavailable data. Keep technical shortcuts within a disclosure when ordinary actions can stand on their own.
-- Reuse `js/content-cards.js` and `js/ui.js` for structure, focus, copy, metadata and toolbar behavior. Keep verification, accounting and publication rules in their workspaces. Explore reuses the toolbar event wiring. Explore and Publications can adopt the full gallery later when their workflows are reviewed, retaining their own provenance and publication states.
+- Reuse `js/content-cards.js` and `js/ui.js` for structure, focus, copy, metadata and toolbar behavior. Publications uses the shared collapsed cards and full-width panels. Explore reuses the toolbar event wiring and keeps the source and verification information on its own cards.
 
 ## Volunteer storage preferences
 

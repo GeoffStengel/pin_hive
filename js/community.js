@@ -7,11 +7,12 @@ import { reportDiagnostic } from "./logger.js";
 import { notify } from "./notifications.js";
 import { cidIdentity, parseCidInput } from "./cid.js";
 import { currentUnixTime, signedRequestFingerprint } from "./requests.js";
-import { initializeFeedPublication } from "./feed-publication.js";
+import { initializeFeedPublication, verifySavedPublication } from "./feed-publication.js";
 import { nextPublication } from "./publication-history.js";
 import { formatStorageSize } from "./storage-size.js";
 import { resetDisclosures } from "./workspaces.js";
 import { bindSearchToolbar, contentPreviewButton } from "./ui.js";
+import { cardIconButton, compactAction, createContentCard, createContentCardGrid } from "./content-cards.js";
 import {
   action, appendContentView, copyText, element, formatRequestDate, requestJsonFile,
   setRequestMetadata, showMessage
@@ -31,63 +32,108 @@ function publicationStatus(report) {
 }
 
 /* START: Feed preview and verification reports */
-function reportSummary(entries) {
-  const valid = entries.filter(({ status }) => status === "verified").length;
-  const expired = entries.filter(({ status }) => status === "expired").length;
-  return `${valid} valid · ${expired} expired · ${entries.length - valid - expired} with issues`;
+function reportSummary(entries, { compact = false } = {}) {
+  const now = currentUnixTime();
+  const active = entries.filter(({ status, envelope }) => status === "verified" && envelope.request.expiresAt > now).length;
+  const expired = entries.filter(({ status, envelope }) => status === "expired" ||
+    (status === "verified" && envelope.request.expiresAt <= now)).length;
+  const issues = entries.length - active - expired;
+  return `${active} ${compact ? "active" : "valid"} · ${expired} expired${issues || !compact ? ` · ${issues} with issues` : ""}`;
 }
 
 function badge(label, variation = "") {
   return element("span", label, `cid-status${variation ? ` ${variation}` : ""}`);
 }
 
+function publicationCid(report) {
+  return report.publication?.cid ?? feedBlockCid(encoder.encode(report.text));
+}
+
+async function sharePublication(title, cid, trigger) {
+  const link = `ipfs://${cid}`;
+  if (!navigator.share) return copyText(link, "Publication link", trigger);
+  try {
+    await navigator.share({ title, text: link });
+  } catch (error) {
+    if (error.name !== "AbortError") await copyText(link, "Publication link", trigger);
+  }
+}
+
 function reportCard(report, {
   preview = false, expanded = false, onSave, onRemove, onRefresh, onPublish, openRequests, status, reportConflict,
-  sizeBadge, openExport, inspectPublication, returnToPublications
+  sizeBadge, admissionSize, openExport, inspectPublication, returnToPublications, continuity, publishedInSession = false,
+  inPublicationPanel = false
 }) {
   const { feed, source, entries, text, publisherAddress, publication } = report;
-  const card = element("article", null, "cid-card feed-card");
+  const card = element(inPublicationPanel ? "div" : "article", null,
+    inPublicationPanel ? "publication-card-content" : "cid-card feed-card");
   card.dataset.feedId = feed.feedId;
-  const heading = preview ? "Pin Request Preview" : feed.publisher?.name || "Pin Request collection";
+  const heading = feed.publisher?.name || "Pin Request collection";
   const badges = element("div", null, "request-statuses");
-  badges.append(badge(preview && onSave ? "Publication prepared" : source.kind === "local" ? "Saved locally" : "Imported Pin Requests"));
-  badges.append(publication ? badge("Published to IPFS", "status-verified") : badge("Publication not confirmed"));
-  if (source.kind === "ipfs") badges.append(badge("CID bytes verified"), badge("Publication subscription"));
-  if (source.kind === "ipns") badges.append(badge("Network source unverified"));
-  if (source.kind === "publisher") badges.append(badge("Followed publisher"), badge("Name lookup unverified"));
-  if (publisherAddress) badges.append(badge("Pin Request Publisher signature verified", "status-verified"));
-  if (source.expectedPublisher) badges.append(badge("Matches your selected publisher"));
+  const localState = publication ? "Published to IPFS" : preview && onSave ? "Publication prepared" :
+    source.kind === "local" ? "Saved locally" : source.kind === "publisher" ? "Followed publisher" : "Imported Pin Requests";
+  const state = element("span", localState, "publication-state");
+  state.dataset.verified = String(Boolean(publication));
+  badges.append(state);
+  if (!publication) badges.append(element("span", "Publication not confirmed", "record-note muted-note"));
   if (preview && publication) card.append(element("p", `Publication successful · ${entries.length} ${entries.length === 1 ? "request" : "requests"} included.`,
     "publication-success"));
-  card.append(element("h4", heading), badges, element("p", reportSummary(entries), "record-note muted-note"),
-    element("p", formatRequestDate(feed.createdAt), "record-note muted-note"));
+  const facts = [
+    feed.sequence ? `Revision ${feed.sequence}` : "Unversioned",
+    reportSummary(entries, { compact: true }), formatRequestDate(feed.createdAt)
+  ];
+  if (!inPublicationPanel) card.append(element("h4", heading), badges,
+    element("p", facts.join(" · "), "record-note muted-note"));
+  if (source.kind === "ipfs") card.append(element("p", "CID bytes verified", "record-note muted-note"));
+  if (source.kind === "ipns") card.append(element("p", "Network source unverified", "record-note muted-note"));
+  if (source.expectedPublisher) card.append(element("p", "Matches your selected publisher", "record-note muted-note"));
+  if (preview) {
+    const overview = element("dl", null, "request-metadata publication-overview");
+    setRequestMetadata(overview, [
+      ["Requests included", String(entries.length)],
+      ["Publication size", formatStorageSize(encoder.encode(text).byteLength, { exact: true })],
+      ["Publisher signature", publisherAddress ? "Pin Request Publisher signature verified" : "Unsigned"],
+      ["Revision continuity", continuity],
+      ...(publication ? [["Local verification", publishedInSession ? "Verified on the publishing node during this session" :
+        "Saved verification receipt"], ["Public reachability", "Unverified"]] : [])
+    ]);
+    card.append(overview);
+    if (!publication) card.append(element("p", "Reviewing this snapshot leaves it unpublished. Publishing requires confirmation.",
+      "record-note muted-note"));
+  }
 
   const details = element("details", null, "request-card-details");
   details.open = expanded;
   const metadata = element("dl", null, "request-metadata");
   const fields = [["Pin Request Feed ID", feed.feedId], ["Format version", String(feed.formatVersion)],
     ["Requester eligibility", "MOOP balance and Founding Hive acceptance are unverified by this publication."]];
+  if (!preview) fields.push(["Publisher signature", publisherAddress ? "Verified" : "Unsigned"],
+    ["Publication size", formatStorageSize(encoder.encode(text).byteLength, { exact: true })]);
   if (feed.publisher?.name) fields.push(["Publisher display name (self-reported)", feed.publisher.name]);
   if (publisherAddress) fields.push(["Publisher wallet", publisherAddress], ["Publication Version", String(feed.sequence)]);
   if (feed.previousFeedId) fields.push(["Previous Pin Request Feed ID", feed.previousFeedId]);
   if (feed.previousSnapshotCid) fields.push(["Previous Publication CID", feed.previousSnapshotCid]);
   if (source.address) fields.push([source.kind === "ipfs" ? "Publication CID" : "Source IPNS name", source.address]);
   if (source.kind === "publisher") fields.push(["Verified Publication CID", source.cid]);
+  if (source.kind === "publisher" || source.kind === "ipns") fields.push(["IPNS record authenticity", "Unverified"]);
   if (source.kind === "ipfs" || source.kind === "publisher") fields.push(["Last verified publication check", source.lastRefreshAt
     ? new Date(source.lastRefreshAt).toLocaleString() : "Unavailable"]);
   if (publication) fields.push(["Local publication verified", new Date(publication.observedAt).toLocaleString()],
-    ["Publishing node ID", publication.nodeId]);
+    ["Publishing node ID", publication.nodeId], ["Public reachability", "Unverified"]);
   const records = element("ol", null, "feed-report-list");
   for (const entry of entries) {
     const title = entry.envelope?.request.title ?? entry.id;
     const row = element("li");
     const message = entry.message || reportConflict(entry);
-    row.append(element("strong", `${entry.position}. ${recordLabels[entry.status]}`));
+    row.append(element("strong", `${entry.position}. ${recordLabels[entry.status === "verified" &&
+      entry.envelope.request.expiresAt <= currentUnixTime() ? "expired" : entry.status]}`));
     if (title) row.append(element("div", title));
     if (message) row.append(element("div", message, "muted-note"));
     if (entry.envelope) {
       const { request } = entry.envelope;
-      row.append(sizeBadge(request.cid));
+      const admitted = admissionSize?.(entry.envelope);
+      row.append(admitted == null ? sizeBadge(request.cid) :
+        element("p", `${formatStorageSize(admitted)} measured at admission`, "record-note muted-note"));
       if (preview) {
         fields.push([`Request ${entry.position} Content CID`, request.cid], [`Request ${entry.position} wallet`, request.requester]);
       } else if (entry.status !== "duplicate") {
@@ -104,9 +150,9 @@ function reportCard(report, {
   else details.append(records);
   card.append(details);
 
-  const controls = element("div", null, "cid-actions");
+  const controls = element("div", null, "cid-actions compact-toolbar");
   if (onPublish) {
-    const publish = action(publication ? "Verify or republish" : "Publish Pin Requests to IPFS", onPublish);
+    const publish = action(publication ? "Republish" : "Publish Pin Requests to IPFS", onPublish);
     if (!publication) publish.classList.replace("button-outline", "button-primary");
     if (preview && !publication) {
       const next = element("div", null, "request-actions");
@@ -120,7 +166,7 @@ function reportCard(report, {
       const button = event.currentTarget;
       button.disabled = true;
       try {
-        const cid = publication?.cid ?? await feedBlockCid(encoder.encode(text));
+        const cid = await publicationCid(report);
         await copyText(asLink ? `ipfs://${cid}` : cid, asLink ? "Publication link" : "Publication CID", button);
       } catch (error) {
         showMessage(status, error.message, true);
@@ -129,27 +175,23 @@ function reportCard(report, {
       }
     });
   }
-  controls.append(copyReference("Copy Publication CID", false), copyReference("Copy publication link", true));
+  if (!inPublicationPanel) controls.append(compactAction(copyReference("Copy Publication CID", false), "copy", "Copy CID"));
+  controls.append(compactAction(copyReference("Copy publication link", true), "copy", "Copy link"));
   if (publication) {
-    card.append(element("p", "Publication CID", "record-note muted-note"),
-      element("code", publication.cid, "cid-value raw-feed-cid"),
-      element("p", "Verified on the publishing node. Public reachability and independent preservation require separate checks.", "record-note muted-note"));
-    controls.append(action("View publication details", () => {
-      details.open = true;
-      details.querySelector("summary").focus();
-    }));
+    if (!inPublicationPanel) {
+      card.append(element("p", "Publication CID", "record-note muted-note"), element("code", publication.cid, "cid-value raw-feed-cid"));
+      if (!preview) card.append(element("p", "Saved local verification receipt. Public reachability unverified.", "record-note muted-note"));
+      controls.append(compactAction(action("View publication details", () => {
+        details.open = true;
+        details.querySelector("summary").focus();
+      }), "request", "Details"));
+    }
     if (returnToPublications) {
-      const share = action("Share publication", async (event) => {
-        const link = `ipfs://${publication.cid}`;
-        const trigger = event.currentTarget;
-        if (!navigator.share) return copyText(link, "Publication link", trigger);
-        try { await navigator.share({ title: heading, text: link }); }
-        catch (error) {
-          if (error.name !== "AbortError") await copyText(link, "Publication link", trigger);
-        }
-      });
-      controls.prepend(action("Return to Publications", returnToPublications), share);
-      controls.firstChild.classList.replace("button-outline", "button-primary");
+      const share = action("Share publication", (event) => void sharePublication(heading, publication.cid, event.currentTarget));
+      const done = action("Return to Publications", returnToPublications);
+      done.classList.replace("button-outline", "button-primary");
+      card.append(done);
+      controls.prepend(compactAction(share, "share", "Share"));
     }
   }
   if (inspectPublication) {
@@ -161,10 +203,10 @@ function reportCard(report, {
   }
   if (openRequests) controls.append(action("Return to My Requests", openRequests));
   if (onRefresh) controls.append(action("Check for New Pin Requests", onRefresh));
-  controls.append(action("Publication JSON and recovery", () => openExport({
+  controls.append(compactAction(action("Publication JSON and recovery", () => openExport({
     title: heading, text, feed: true, clipboardLabel: "Feed JSON", copyLabel: "Copy exact JSON",
     downloadLabel: "Export Pin Request Feed", filename: `community-feed-${feed.feedId.slice(7)}.json`
-  })));
+  })), "request", "JSON"));
   if (onRemove) controls.append(action("Remove saved copy", onRemove));
   card.append(controls);
   return card;
@@ -290,6 +332,7 @@ export function initializeCommunityFeeds(
   const store = createFeedStore();
   const createForm = get("feed-create-form");
   const composer = get("publication-composer");
+  const newPublication = get("new-publication");
   const publicationHistory = get("publication-history");
   const choices = get("feed-create-choices");
   const preview = get("feed-preview");
@@ -300,6 +343,7 @@ export function initializeCommunityFeeds(
   const requestStatus = get("feed-request-message");
   const savedFeedList = get("saved-feed-list");
   const publicationList = get("my-publication-list");
+  const publicationCards = createContentCardGrid(publicationList, newPublication);
   const publicationStatusMessage = get("publication-history-message");
   const sourceTools = get("feed-management");
   const exploreEmpty = get("explore-empty");
@@ -345,12 +389,14 @@ export function initializeCommunityFeeds(
   let sourceLoading = false;
   let composerRevision = 0;
   let currentStage = "selection";
+  const stageScroll = new Map();
   let activeContent = new Map();
   let localReadable = true;
   let identity = {};
   let revision = 0;
   let expirationTimer;
   let gatewayOperation;
+  let automaticFoundingCheck;
   let automaticLookupAttempted = false;
   let foundingSource;
   let foundingRefreshFailed = false;
@@ -553,36 +599,97 @@ export function initializeCommunityFeeds(
 
   function updateExploreEmpty() {
     if (!exploreEmpty.hidden) {
-      const filtering = Boolean(search.value.trim() || filter.value !== "all");
-      get("explore-empty-heading").textContent = filtering ? "No matching Pin Requests" : "No published Pin Requests discovered";
-      get("explore-empty-message").textContent = filtering ? "Try another search or clear your filters." :
+      const activeOnly = filter.value === "verified" && !search.value.trim() && candidates.length > 0;
+      const filtering = Boolean(search.value.trim() || !["all", "verified"].includes(filter.value));
+      get("explore-empty-heading").textContent = activeOnly ? "No active community requests" :
+        filtering ? "No matching Pin Requests" : "No published Pin Requests discovered";
+      get("explore-empty-message").textContent = activeOnly ? "Open All requests to see publication history." :
+        filtering ? "Try another search or clear your filters." :
         acceptedCount > 0 ? "Founding Hive has accepted requests. This list shows requests included in a discovered publication." :
           foundingSource ? "Use the Founding Hive check above to look for a verified publication." :
             "Use Manage Sources to find a publication, import a file, or follow a publisher.";
-      exploreEmptyAction.textContent = filtering ? "Clear filters" : "Find Published Pin Requests";
+      exploreEmptyAction.textContent = activeOnly ? "Show all requests" : filtering ? "Clear filters" : "Find Published Pin Requests";
     }
   }
 
   function renderFeeds() {
     renderFeedList(savedFeedList, reports.filter((report) => report.source?.kind !== "local"),
-      storageStatus, get("saved-feeds-panel").querySelector("summary"), "No sources saved in this browser.", false);
+      storageStatus, get("saved-feeds-panel").querySelector("summary"), "No sources saved in this browser.");
     const saved = reports.filter((report) => report.source?.kind === "local" || report.publication);
     const count = saved.filter((report) => currentPublication(report).publication).length;
     const readable = historyReadable && !reports.some(({ error }) => error);
     get("hive-publications-count").textContent = readable ? String(count) : "—";
     get("hive-publications-count-description").textContent = readable ?
       count + " publications verified on a local node" : "Confirmed publication count unavailable";
-    renderFeedList(publicationList, saved,
-      publicationStatusMessage, composer.querySelector("summary"), "No publications saved in this browser.", true);
+    publicationCards.render(saved.map((report) => savedPublicationCard(currentPublication(report))));
+    if (!saved.length) publicationList.replaceChildren(element("p", "No publications saved in this browser.", "record-note muted-note"));
   }
 
-  function renderFeedList(list, visibleReports, message, fallback, emptyText, author) {
+  function savedPublicationCard(report) {
+    const { feed, publication, publisherAddress, entries } = report;
+    const title = feed.publisher?.name || "Pin Request collection";
+    const revision = feed.sequence ? `Revision ${feed.sequence}` : "Unversioned";
+    const message = element("p", "", "form-message publication-verification-message");
+    message.setAttribute("role", "status");
+    const copy = cardIconButton("copy", "Copy Publication CID",
+      (event) => void runAction(event, publicationStatusMessage, async () => {
+        await copyText(await publicationCid(report), "Publication CID", copy);
+      }));
+    const share = cardIconButton("share", "Share publication",
+      (event) => void runAction(event, publicationStatusMessage, async () => {
+        await sharePublication(title, await publicationCid(report), share);
+      }));
+    const card = createContentCard({ key: feed.feedId, title, detailsLabel: "Publication details", referenceActions: [copy, share] });
+    card.header.classList.add("publication-card");
+    card.panel.classList.add("publication-card-panel");
+    card.titleLine.append(element("span", revision, "publication-revision"));
+    const state = element("span", publication ? "Published to IPFS" :
+      publisherAddress ? "Saved signed draft" : "Saved unsigned draft", "publication-state");
+    state.dataset.verified = String(Boolean(publication));
+    card.summary.before(state);
+    card.summary.textContent = `${reportSummary(entries, { compact: true })} · ${formatRequestDate(feed.createdAt)}`;
+
+    card.onExpand = () => {
+      const reference = element("code", "", "cid-value raw-feed-cid");
+      void Promise.resolve(publicationCid(report)).then((cid) => {
+        reference.textContent = cid;
+      }).catch(() => { reference.textContent = "Publication CID unavailable"; });
+      const verify = action("Verify publication", (event) => void runAction(event, message, async () => {
+        showMessage(message, "Verifying the exact saved snapshot…");
+        const result = await verifySavedPublication(report, companion.canReadOffline ? companion.readPublication : undefined);
+        const localNotes = {
+          unchecked: "IPFS Desktop block unchecked", unavailable: "Offline block check unavailable",
+          missing: "Offline block unavailable on IPFS Desktop", mismatch: "Offline block did not match the publication CID",
+          verified: "Matching bytes read from IPFS Desktop’s offline block store"
+        };
+        showMessage(message, `Browser copy verified · ${result.signed ? "publisher and request signatures verified" :
+          "request signatures verified, publisher unsigned"}. ${localNotes[result.local]}. Public availability unverified.`,
+        result.local === "mismatch");
+      }));
+      const details = reportCard(report, {
+        onRemove: (event) => void runAction(event, publicationStatusMessage, async () => {
+          await store.remove(feed.feedId, "publication");
+          await reload();
+          showMessage(publicationStatusMessage, "Saved copy removed from this browser.");
+        }),
+        status: publicationStatusMessage, reportConflict, sizeBadge: volunteer.sizeBadge, openExport,
+        onPublish: publishAction(report, publicationStatusMessage), inspectPublication, inPublicationPanel: true
+      });
+      card.panel.append(element("p", "Publication CID", "record-note muted-note"), reference);
+      if (publication) card.panel.append(element("p", "Saved local verification receipt · Public reachability unverified", "record-note muted-note"));
+      card.panel.append(verify, message, details);
+      card.onExpand = undefined;
+    };
+    return card;
+  }
+
+  function renderFeedList(list, visibleReports, message, fallback, emptyText) {
     const expanded = new Set([...list.querySelectorAll(".request-card-details[open]")].map((details) => details.parentElement.dataset.feedId));
     const focused = document.activeElement;
     const focusedFeed = list.contains(focused) ? focused.closest(".feed-card") : null;
     const cards = visibleReports.map((report) => {
       async function remove() {
-        await store.remove(report.feed?.feedId ?? report.id, author ? "publication" : "source");
+        await store.remove(report.feed?.feedId ?? report.id, "source");
         await reload();
         showMessage(message, "Saved copy removed from this browser.");
       }
@@ -593,7 +700,7 @@ export function initializeCommunityFeeds(
         if (report.id) card.append(action("Remove saved copy", onRemove));
         return card;
       }
-      const onRefresh = !author && ["ipfs", "publisher"].includes(report.source.kind) ? (event) => void runAction(event, message, async () => {
+      const onRefresh = ["ipfs", "publisher"].includes(report.source.kind) ? (event) => void runAction(event, message, async () => {
         await gatewayLookup(async (lookup, signal) => {
           showMessage(message, "Checking for published Pin Requests…");
           if (report.source.kind === "publisher") {
@@ -612,7 +719,7 @@ export function initializeCommunityFeeds(
       return reportCard(displayed, {
         expanded: expanded.has(report.feed.feedId),
         onRemove, onRefresh, status: message, reportConflict, sizeBadge: volunteer.sizeBadge, openExport,
-        onPublish: author ? publishAction(report, message) : undefined, inspectPublication,
+        inspectPublication,
         openRequests: displayed.publication ? openRequests : undefined
       });
     });
@@ -691,18 +798,29 @@ export function initializeCommunityFeeds(
     });
   }
 
-  async function gatewayLookup(perform) {
+  async function gatewayLookup(perform, { automatic = false } = {}) {
     if (gatewayOperation) throw new Error("A publication lookup is already running.");
     const controller = new AbortController();
     const deadline = AbortSignal.timeout(55_000);
     const signal = AbortSignal.any([controller.signal, deadline]);
     gatewayOperation = controller;
+    if (automatic) automaticFoundingCheck = controller;
     const opener = document.activeElement;
     refreshFounding.disabled = true;
     showMessage(retrievalProgress, "Checking publication sources…");
     retrieval.hidden = false;
-    const lookup = (kind, input) => discoverFeed(kind, input, { signal,
-      readLocal: companion.canReadOffline ? companion.readPublication : undefined,
+    const lookup = (kind, input, { reuseSaved = false, knownCid, timeoutMs } = {}) => discoverFeed(kind, input, { signal, knownCid, timeoutMs,
+      readLocal: reuseSaved ? async (cid, cancellation) => {
+        const saved = reports.find(({ source, publication }) =>
+          source?.cid === cid || (source?.kind === "ipfs" && source.address === cid) || publication?.cid === cid);
+        if (saved) return encoder.encode(saved.text);
+        if (cid === foundingSource?.checkpoint) {
+          const asset = await import("./founding-checkpoint.js").catch(() => null);
+          cancellation.throwIfAborted();
+          if (asset?.checkpointCid === cid) return asset.checkpointBytes;
+        }
+        return companion.canReadOffline ? companion.readPublication(cid, cancellation) : null;
+      } : companion.canReadOffline ? companion.readPublication : undefined,
       onProgress: (message) => showMessage(retrievalProgress, message) });
     try {
       return await perform(lookup, signal);
@@ -718,6 +836,7 @@ export function initializeCommunityFeeds(
       retrieval.hidden = true;
       refreshFounding.disabled = false;
       gatewayOperation = null;
+      if (automaticFoundingCheck === controller) automaticFoundingCheck = null;
       if (restoreFocus) requestAnimationFrame(() => {
         if (document.activeElement !== document.body && document.activeElement !== cancelLookup) return;
         const available = (control) => control?.isConnected && control.getClientRects().length && !control.disabled;
@@ -728,36 +847,56 @@ export function initializeCommunityFeeds(
   cancelLookup.addEventListener("click", () => gatewayOperation?.abort());
 
   async function discoverFoundingPublication(force = false) {
-    if (!foundingSource || gatewayOperation || (!force && automaticLookupAttempted)) return;
+    if (!foundingSource || gatewayOperation || (!force && (automaticLookupAttempted || document.hidden))) return;
     automaticLookupAttempted = true;
     const { name, wallet, checkpoint } = foundingSource;
     let trusted;
-    showMessage(foundingStatus, "Checking the trusted Founding Hive source…");
+    showMessage(foundingStatus, "Discovering community publications…");
     try {
       await gatewayLookup(async (lookup, signal) => {
         trusted = (await store.list()).find(({ source }) => source?.kind === "publisher" &&
           source.address === name && source.expectedPublisher === wallet && source.checkpoint === checkpoint);
+        showFoundingEvidence(trusted);
         if (!trusted) {
           trusted = await store.follow(name, wallet, checkpoint, lookup, { configured: true, signal });
+          showFoundingEvidence(trusted);
           await reload();
-        } else if (!force && Date.now() - trusted.source.lastRefreshAt < 15 * 60_000) return;
+        } else if (!force) {
+          const sinceNameCheck = Date.now() - trusted.source.lastNameCheckAt;
+          if (sinceNameCheck >= 0 && sinceNameCheck < 15 * 60_000) return;
+        }
+        showMessage(foundingStatus, `Loading the latest publication. Showing verified version ${trusted.feed.sequence} meanwhile.`);
         trusted = await store.refreshPublisher(trusted, lookup, { signal });
+        showFoundingEvidence(trusted);
         await reload();
         if (foundingRefreshFailed) {
           foundingRefreshFailed = false;
           reportDiagnostic({ severity: "information", component: "discovery", operation: "refresh-publisher",
             stage: "verified-result", code: "publisher-refresh-recovered" });
         }
-      });
-      showMessage(foundingStatus, `Founding Hive publication verified · version ${trusted.feed.sequence}.`);
+      }, { automatic: !force });
+      const active = trusted.entries.some(({ envelope }) => envelope.request.expiresAt > currentUnixTime());
+      showMessage(foundingStatus, `Founding Hive publication verified · version ${trusted.feed.sequence}.${active ? "" : " No active Founding Hive requests."}`);
     } catch (error) {
       if (trusted && error.name !== "AbortError") {
         foundingRefreshFailed = true;
         reportDiagnostic({ severity: "warning", component: "discovery", operation: "refresh-publisher",
           stage: "response", code: "verified-publication-retained" });
       }
-      showMessage(foundingStatus, trusted ? `Showing the last verified Founding Hive publication. ${error.message}` : error.message, true);
+      const invalid = ["invalid-publication", "publication-cid-mismatch", "signature-verification-failed",
+        "publisher-continuity-failed", "response-too-large"].includes(error.code);
+      const unavailable = error.code === "gateway-rate-limited" ? "Latest publication unavailable. Try again after the gateway cooldown." :
+        error.code ? "Latest publication unavailable." : `Latest publication unavailable. ${error.message}`;
+      const outcome = error.name === "AbortError" ? error.message : invalid ? `Publication verification failed. ${error.message}` : unavailable;
+      showMessage(foundingStatus, trusted ? `Showing the last verified Founding Hive publication. ${outcome}` : outcome,
+        error.name !== "AbortError");
     }
+  }
+  function showFoundingEvidence(report) {
+    const evidence = get("founding-publication-evidence");
+    evidence.hidden = !report;
+    evidence.textContent = report ? `Displayed revision ${report.feed.sequence} · verified ${formatRequestDate(
+      Math.floor(report.source.lastRefreshAt / 1000))}` : "";
   }
   refreshFounding.addEventListener("click", () => void discoverFoundingPublication(true));
 
@@ -838,20 +977,27 @@ export function initializeCommunityFeeds(
     (checkbox ?? composer.querySelector("summary")).focus();
   }
   get("share-community-feed").addEventListener("click", () => openComposer());
+  newPublication.addEventListener("click", () => openComposer());
   composer.addEventListener("toggle", () => {
+    newPublication.setAttribute("aria-expanded", String(composer.open));
     resetDisclosures(composer.open ? publicationHistory : composer);
-    if (!composer.closest("[hidden]")) get("main-content").scrollTop = 0;
+    if (!composer.open && composer.contains(document.activeElement)) newPublication.focus({ preventScroll: true });
   });
 
 
   function showComposerStage(stage, focus = true) {
-    if (currentStage !== stage) resetDisclosures(stages[currentStage]);
+    const main = get("main-content");
+    const changed = currentStage !== stage;
+    if (changed) {
+      stageScroll.set(currentStage, main.scrollTop);
+      resetDisclosures(stages[currentStage]);
+    }
     currentStage = stage;
     setPublicationStep(stage === "review" && currentPublication(previewReport)?.publication ? "result" : stage);
     for (const [name, region] of Object.entries(stages)) region.hidden = stage !== name;
     resumePreview.hidden = !previewReport;
     if (focus && composer.open && !composer.closest("[hidden]")) {
-      get("main-content").scrollTop = 0;
+      if (changed) main.scrollTop = stageScroll.get(stage) ?? 0;
       stages[stage].querySelector("h3").focus({ preventScroll: true });
     }
   }
@@ -1006,11 +1152,13 @@ export function initializeCommunityFeeds(
     });
     preview.replaceChildren(reportCard(report, {
       preview: true, expanded: samePreview && previousCard.querySelector(".request-card-details").open,
-      onSave, openExport, inspectPublication,
+      onSave, openExport, inspectPublication, continuity: previewContext.continuity,
+      publishedInSession: latestPublication?.text === report.text,
+      admissionSize: hive.measuredRequestSize,
       onPublish: stale || report.publication ? undefined : publishAction(report, createStatus, previewContext),
       returnToPublications: report.publication ? () => {
         composer.open = false;
-        composer.querySelector("summary").focus();
+        newPublication.focus();
       } : undefined,
       openRequests, status: createStatus, reportConflict, sizeBadge: volunteer.sizeBadge
     }));
@@ -1048,6 +1196,7 @@ export function initializeCommunityFeeds(
     const name = publisherName.value;
     let options = { previousFeedId: previousId.value };
     let plan;
+    let continuity = "Unsigned snapshot";
     if (publisher.publisherAddress) {
       if (manualVersion.checked) {
         const sequence = sequenceInput.valueAsNumber;
@@ -1065,15 +1214,17 @@ export function initializeCommunityFeeds(
           throw new Error("The preceding publication does not match this wallet, version, or Pin Request Feed ID.");
         }
         options = { sequence, previousSnapshotCid: prior, previousFeedId: priorId || known?.feed.feedId || "" };
+        continuity = sequence === 1 ? "First revision" : known ? "Verified against saved predecessor" : "Predecessor specified · continuity unverified";
       } else {
         plan = await readPublicationPlan(publisher.publisherAddress);
         if (expected !== composerRevision) return;
         if (plan.manual) throw new Error(`${plan.message} Open Advanced Publishing Details to select a history.`);
         options = plan;
+        continuity = plan.sequence === 1 ? "First revision" : "Verified against saved publication history";
       }
       showMessage(createStatus, "Approve the Pin Request Publisher signature in your wallet…");
     }
-    const context = { revision: expected, publisher: publisher.publisherAddress, plan, acceptedExpiry };
+    const context = { revision: expected, publisher: publisher.publisherAddress, plan, acceptedExpiry, continuity };
     const report = await createFeed(envelopes, {
       publisherName: name, ...options,
       ...publisher
@@ -1189,9 +1340,10 @@ export function initializeCommunityFeeds(
   get("explore-tab").addEventListener("click", () => { sourceTools.open = false; });
 
   exploreEmptyAction.addEventListener("click", () => {
-    if (search.value.trim() || filter.value !== "all") {
+    if (search.value.trim() || !["all", "verified"].includes(filter.value) || (filter.value === "verified" && candidates.length)) {
+      const showHistory = filter.value === "verified" && !search.value.trim();
       search.value = "";
-      filter.value = "all";
+      filter.value = showHistory ? "all" : "verified";
       renderRequests();
       search.focus();
     } else {
@@ -1215,7 +1367,10 @@ export function initializeCommunityFeeds(
     if (key === FEED_STORAGE_KEY || key === null) void reload();
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") void reload();
+    if (document.visibilityState === "visible") {
+      void reload();
+      if (!get("community-feeds").hidden) void discoverFoundingPublication();
+    } else automaticFoundingCheck?.abort();
   });
   void reload();
 
@@ -1224,6 +1379,7 @@ export function initializeCommunityFeeds(
     enterExplore: () => void discoverFoundingPublication(),
     resumePublicationReview: publication.resumeReview,
     leaveExplore() {
+      automaticFoundingCheck?.abort();
       if (inspectedRequest) applyFilters();
     },
     needsRecovery: () => publication.pending() || Boolean(previewReport && !previewSaved),

@@ -139,8 +139,8 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
 
   function openInstructions(cid, title, mode, requestContext) {
     if (mode) {
-      openPin("local");
       selectSharedCid(cid);
+      openPin("local");
       localPinning.select(cid, title, requestContext);
       localPinning.open(mode);
     } else {

@@ -32,9 +32,22 @@ Keep one active writer and retain private backups of the ledger. Files use tempo
 
 ## Configure automatic publication discovery
 
-The local pilot checkout already contains the operator-verified public IPNS name, signing wallet and raw version-1 Publication CID in `FOUNDING_PUBLICATION_SOURCE` in `js/config.js`. Serve the site and open **Explore** in a fresh profile. Visitors can browse the verified publication without a wallet or IPFS Desktop. The admission ledger and acceptance totals stay separate from the publication. [Checkpoint rules and discovery](COMMUNITY_FEED_PROTOCOL.md#network-discovery-and-trust)
+The pilot checkout contains the operator-verified public IPNS name, signing wallet and raw version-1 Publication CID in `FOUNDING_PUBLICATION_SOURCE` in `js/config.js`. Explore can recover the exact original bytes from a bundled public copy before checking the name. A fresh profile can browse without a wallet or IPFS Desktop. Recovery establishes the checkpoint. Independent discovery of a subsequent live revision is still outstanding. The admission ledger and acceptance totals stay separate from the publication. [Checkpoint rules and discovery](COMMUNITY_FEED_PROTOCOL.md#network-discovery-and-trust)
 
 ### Operator checklist for the two-revision milestone
+
+#### Recorded live progress
+
+The operator reports nine of twelve checks complete. A wallet-free reader recovered the original checkpoint. The operator signed a fresh MOOP-eligible request, the Founding Hive admitted its verified 20-byte content, and the exact signed version-two snapshot passed CID, SHA-256, signature, sequence and predecessor checks. The operator recursively pinned its 1,611 bytes, updated the existing name and resolved version two through local Kubo.
+
+| Evidence | Value |
+| --- | --- |
+| Original checkpoint | `bafkreidkdeygq4velv6gdd6h2tktuhdwflrwitbwgkp3obtxt5kb633wia` |
+| Revision two | `bafkreifnr3f4fvbqmbot5gpaycxx5rjtvjw75bbf67is2vpmgaa2dxngd4` |
+| Revision two SHA-256 | `ad8ecbc2d430605d3e99e0c0af7ec533aa6dfe8425f7d12d55ec3001a1dda61f` |
+| Request title | PinHive Community Discovery Test 02 |
+
+A prior missing-block read happened before confirmed publication. The later local verification passed. The independent public name lookup, automatic advancement and live retention of version two during a reader outage remain pending. The existing public name, publisher wallet and bundled version-one checkpoint are still used. Resume at step 9 for the remaining reader checks. Earlier write steps are retained as the pilot record and for separately authorized use.
 
 #### Read-only preparation
 
@@ -44,8 +57,8 @@ The local pilot checkout already contains the operator-verified public IPNS name
    SITE='http://127.0.0.1:8000'
    IPFS="$(cygpath -u "$LOCALAPPDATA")/Programs/IPFS Desktop/resources/app.asar.unpacked/node_modules/kubo/kubo/ipfs.exe"
    ipfs_local() { MSYS2_ARG_CONV_EXCL='*' "$IPFS" --api=/ip4/127.0.0.1/tcp/5001 "$@"; }
-   curl --fail --silent --show-error --max-time 5 -H "Origin: $SITE" http://127.0.0.1:8787/health
-   curl --fail --silent --show-error --max-time 5 "$SITE/api/hive"
+   curl --noproxy '*' --fail --silent --show-error --max-time 5 -H "Origin: $SITE" http://127.0.0.1:8787/health
+   curl --noproxy '*' --fail --silent --show-error --max-time 5 "$SITE/api/hive"
    ipfs_local version
    ipfs_local key list -l
    git --no-pager diff -- js/config.js
@@ -101,18 +114,19 @@ The local pilot checkout already contains the operator-verified public IPNS name
    ipfs_local --offline block get "$CHECKPOINT_CID" | cmp -- "$CHECKPOINT_FILE" -
    ```
 
-4. Resolve the existing name through local Kubo. Expect `/ipfs/` followed by the version-1 checkpoint. This checks the operator's view of the name. [Kubo name commands](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-name)
+4. Resolve the existing name through local Kubo. The initial pilot expected version 1. At the recorded current state, expect `/ipfs/` followed by the revision-two CID. This checks the operator's view of the name. [Kubo name commands](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-name)
 
    ```bash
    IPNS_NAME='k51qzi5uqu5dhpaqiy0izc2qf8auukucmq16x1r5a1yjfth2g9amq3yv3utyey'
-   ipfs_local name resolve --nocache --dht-timeout=10s "$IPNS_NAME"
+   ipfs_local --timeout=15s name resolve --nocache --dht-timeout=10s "$IPNS_NAME"
    ```
 
-5. Open the pilot site's printed address in a fresh browser profile with no wallet extension and no IPFS Desktop pairing. Open **Explore** without entering a CID or importing anything. Check the **Publisher wallet**, **Publication Version** and **Publication CID** under **Manage Sources → Saved publications and subscriptions**. Checkpoint recovery by immutable CID is sufficient to verify version 1. Record the public name-lookup outcome separately, including any cooldown, from **Settings → Diagnostics**. Save the reader profile for steps 8 and 9.
+5. Open the pilot site's printed address in a fresh browser profile with no wallet extension and no IPFS Desktop pairing. Open **Explore** without entering a CID or importing anything. Check the **Publisher wallet**, **Publication Version** and **Publication CID** under **Manage Sources → Saved publications and subscriptions**. The bundled checkpoint or an exact immutable retrieval can verify version 1. Record the public name-lookup outcome separately, including any cooldown, from **Settings → Diagnostics**. Keep this reader profile for the post-update check.
 
 #### Separately approved publication and IPNS operations
 
-6. In the operator browser, use **My Hive → My Publications → Publish Pin Requests** and **Sign as Pin Request Publisher**. Sign version 2 with the same wallet and a visibly different active request. Use **Previous Publication CID** and **Previous Pin Request Feed ID** from version 1. Run the verifier and check the hash before separately approving **Publish Pin Requests to IPFS**. After publication, compare the returned CID and run the offline pin and byte checks. Keep the exact bytes and both publication pins available.
+6. With explicit approval to create a live signed request, use **Pin → Request Pin to Hive** with a benign CID whose complete blocks are already on the operator node. Use an eligible wallet with at least 1 MOOP. Review the new request ID and expiry before **Sign and save**. With separate approval to write to the live ledger, choose **Submit to Founding Hive** and verify its **Accepted** receipt. A pending size check is insufficient.
+7. In the operator browser, open **My Hive → Publications → New Publication** and choose **Founding Hive accepted Pin Requests** as the source. Select the new accepted request. Use **Sign as Pin Request Publisher** with the trusted wallet, version 2, **Previous Publication CID** and **Previous Pin Request Feed ID** from version 1. With operator authorization, sign and export the exact snapshot for independent review. Run the verifier and match the hash and CID before the separate snapshot publication approval. Only after that approval choose **Publish Pin Requests to IPFS** and confirm the reviewed CID. Compare the returned CID and run the offline checks. Keep the exact bytes and both publication pins available.
 
    ```bash
    CHECKPOINT_FEED_ID='REPLACE_WITH_THE_VERIFIED_VERSION_1_FEED_ID'
@@ -127,25 +141,37 @@ The local pilot checkout already contains the operator-verified public IPNS name
    ipfs_local --offline block get "$SECOND_CID" | cmp -- "$SECOND_FILE" -
    ```
 
-7. After the separate name-update approval, update the existing name and verify that local Kubo resolves it to version 2. Treat the one-minute TTL as a cache hint. Keep the configured checkpoint at version 1 to test continuity.
+8. After the separate name-update approval, update the existing name and verify that local Kubo resolves it to version 2. Treat the one-minute TTL as a cache hint. Keep the configured checkpoint at version 1 to test continuity.
 
    ```bash
    ipfs_local name publish --key=pinhive-founding-hive-pin-requests --ttl=1m "/ipfs/$SECOND_CID"
-   ipfs_local name resolve --nocache --dht-timeout=10s "$IPNS_NAME"
+   ipfs_local --timeout=15s name resolve --nocache --dht-timeout=10s "$IPNS_NAME"
    ```
 
 #### Read-only verification after the update
 
-8. In the same wallet-free reader profile, select **Check Founding Hive publications**. If the gateway still serves version 1 or rate limits requests, wait for propagation or the reported cooldown before trying again. Verify the new request, version 2, exact CID, and unchanged publisher wallet. Repeat in a second fresh profile, preferably from another network, to observe bootstrap from the original checkpoint to version 2. An expired signed request can remain visible under **All requests** or **Expired**, outside the active count. If the reader stays on version 1, record the public IPNS pilot as incomplete. Importing the exact version-2 bytes separately by CID is a recovery option and supplies evidence for immutable retrieval only.
-9. After public discovery reaches version 2, use the reader's DevTools **Network request blocking** to block `https://ipfs.io/ipns/*` in that profile. Select **Check Founding Hive publications** and verify the error and retained version-2 requests and CID. Remove the block and check again. Inspect **Settings → Diagnostics** for resolution, retention and recovery. Simulate rollback in fixtures to keep the live name at version 2.
+9. In the original wallet-free reader profile, select **Check Founding Hive publications**. Verify the new request, version 2, exact CID, and trusted publisher. On a genuinely independent network, open the same build in a fresh unpaired profile and navigate to **Explore**. To test without deploying, use `npm run dev` on that reader's copy and open its printed loopback URL with the Founding Hive service disabled. Let the automatic check run without entering a CID or importing a file. Record whether the reader advances from version 1 to the exact version 2, the name lookup result, and the time. An expired signed request can remain visible under **All requests** or **Expired**, outside the active count. If version 2 cannot be discovered publicly, record the pilot as incomplete. Immutable recovery of version 2 is separate evidence.
+10. After discovery reaches version 2, use that reader's DevTools **Network request blocking** to block `https://ipfs.io/ipns/*`. Select **Check Founding Hive publications** and verify the retained version and exact CID. Remove the block after any applicable cooldown and check again. Inspect **Settings → Diagnostics** for resolution, retention and recovery. Use isolated fixtures to replay version 1 and confirm that the verified version 2 stays selected. Leave the live name at version 2.
+
+   On the independent network, a single bounded Git Bash header check can record HTTP status and visible cache or rate-limit headers. Inspect browser Diagnostics separately for browser access and verification. Honor any Retry-After value before retrying. If testing the documented delegated endpoint, request the raw-record media type, cap the body at 10 KiB and require a reviewed record validator before trusting the response. Successful transport alone leaves name resolution unverified. [Resolver requirements](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility)
+
+   ```bash
+   IPNS_NAME='k51qzi5uqu5dhpaqiy0izc2qf8auukucmq16x1r5a1yjfth2g9amq3yv3utyey'
+   curl --silent --show-error --max-time 12 --head "https://ipfs.io/ipns/$IPNS_NAME"
+   ```
 
 #### Publisher key recovery
 
-Secure backup and a rehearsed migration remain outstanding operational milestones. Back up the IPNS key and publishing repository state using restricted, encrypted offline storage. Keep Ethereum wallet recovery separately. Record the latest feed CID, snapshot sequence and IPNS record sequence, and retain the full history used by readers. Restore into a controlled standby and check the public identifier before activating it. Keep one writer for the name. Key loss requires a new name and a new trust setup. [Publisher migration procedure](COMMUNITY_FEED_PROTOCOL.md#moving-a-publisher-to-a-new-computer)
+Secure backup and a rehearsed migration remain outstanding. This plan requires separate explicit approval for any key export or restore. Read the installed Kubo 0.36.0 `key export --help` and `key import --help` before choosing the same supported export and import format. Use `key list -l` to record the existing alias and public identifier.
+
+1. Use operator-controlled encrypted offline media with restricted permissions. Export only the dedicated alias. Treat default Kubo key exports as plaintext and write the temporary export directly inside an encrypted volume, outside the repo, logs, synced folders and Git. Use locally approved encryption for the archive and keep its passphrase or recovery key separately. Keep the Ethereum wallet backup separately.
+2. Preserve the raw feed CID, exact snapshots, feed sequence, latest signed IPNS record sequence and publishing state. Store a SHA-256 checksum of the encrypted artifact separately with the runbook and check it before restoring. Verify archive integrity by opening it privately during rehearsal. A matching ciphertext checksum does not prove the correct IPNS key was backed up.
+3. On a controlled offline system, initialize a disposable repository under a distinct `IPFS_PATH` on encrypted storage. Keep its daemon stopped. Verify the repository path before importing the recovered key under a new test alias. Run `key list -l` there and require the recovered public identifier to match the existing dedicated name exactly. The alias can differ while the identifier stays the same. Retire the temporary plaintext and disposable repository per the encrypted volume's disposal plan.
+4. For an approved migration, preserve the existing IPNS publishing state or prove that the replacement can advance the last signed record sequence before publishing. Keep one writer for the name. An offline rehearsal confirms identity without announcing a record or replacing the live key. [Kubo export and import](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-key-export) · [Publisher migration procedure](COMMUNITY_FEED_PROTOCOL.md#moving-a-publisher-to-a-new-computer)
 
 ## Request and reservation policies
 
-1. In **Pin → Request Pin to Hive**, review the CID, title and wallet and choose **Sign and save**. The saved result offers **Submit to Founding Hive** and **Refresh Request Status**. Submitting uses the existing signature. **My Hive → My Pin Requests** offers the same actions on each signed request card and a fresh receipt lookup after reload. An unchanged response gets a check timestamp. A failed refresh keeps the prior verified receipt within the current tab.
+1. In **Pin → Request Pin to Hive**, review the CID, title and wallet and choose **Sign and save**. The saved result offers **Submit to Founding Hive** and **Refresh status**. Submitting uses the existing signature. **My Hive → My Requests** offers the same actions on each signed request card and a fresh receipt lookup after reload. An unchanged response gets a check timestamp. A failed refresh keeps the prior verified receipt within the current tab.
 2. The publisher verifies the signature, request domain, expiry, and current balance through its own configured Ethereum mainnet RPC. It independently measures the complete DAG using an offline read from its local IPFS node. Missing blocks, unsupported content, or timeouts leave size unverified. Those requests stay pending, use no allowance, and are excluded from the accepted feed. A requester can retry the same signed request when measurement is possible. The service does not fetch remote content for admission.
 3. Only accepted requests count toward a wallet's allowance. For example, 40 MB and 35 MB leave 25 MB. A further 30 MB is rejected. The same signed request is idempotent. A new request for the same root by that wallet is rejected while another is active or pending, even under an equivalent CID spelling. Other wallets can have their own accepted records for the same root. The overview counts that root once. The allowance is scoped to this publisher and wallet address.
 4. Expiry or operator cancellation frees wallet allowance. An expired signature cannot be reused. A cancelled signed ID remains cancelled through its original expiry. A renewal needs a fresh signed ID. The policy removes expired records on a subsequent successful submission. Published immutable snapshots cannot be edited. Omit cancelled requests from the next snapshot. The existing snapshot format requires at least one request, so an empty accepted set cannot produce a replacement snapshot. Older snapshots remain valid historical artifacts and display individual expiry.
@@ -197,7 +223,7 @@ node.exe -e '
 ' reserve 'REPLACE_WITH_AN_ACCEPTED_CID'
 ```
 
-In **My Hive → My Publications → Publish Pin Requests**, choose **Founding Hive accepted Pin Requests**. Select the requests and continue to the publisher step. Enter a publisher name and optionally sign and preview. A preview has no effect on the ledger or content. Use **Publish Pin Requests to IPFS** and **Confirm publication** to verify retention of the feed. [Stable names, publication, and publisher migration](COMMUNITY_FEED_PROTOCOL.md#stable-publisher-names)
+In **My Hive → Publications → New Publication**, choose **Founding Hive accepted Pin Requests**. Select the requests and continue to the publisher step. Enter a publisher name and optionally sign and preview. A preview has no effect on the ledger or content. Use **Publish Pin Requests to IPFS** and **Confirm publication** to verify retention of the feed. [Stable names, publication, and publisher migration](COMMUNITY_FEED_PROTOCOL.md#stable-publisher-names)
 
 ## Local pilot and next infrastructure
 

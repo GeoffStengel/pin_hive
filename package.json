@@ -1,6 +1,6 @@
 {
   "name": "pinhive",
-  "version": "0.9.21",
+  "version": "0.9.24",
   "private": true,
   "type": "module",
   "scripts": {

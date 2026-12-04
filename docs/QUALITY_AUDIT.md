@@ -1,5 +1,67 @@
 # PinHive v0.9.5 quality and security audit
 
+## v0.9.24 unified content workspace and compact publications
+
+- The CID, explicit Preview content action and offline viewer share one workflow. The viewer retains the 16 KiB payload limit and the original authenticated route. Personal pinning works without previewing, and already-pinned feedback can be dismissed without clearing the CID or the preview. CID changes and node changes invalidate stale results. Preview bytes and measured content size have separate labels.
+- Saved publication titles and revision numbers stay visible in collapsed cards. Full-width expanded details carry the exact CID, history, signature and recovery controls. Verify publication checks the saved snapshot's exact bytes and applicable signatures, with one optional authenticated offline block read. Public reachability stays unverified. Republish sends the original bytes through the existing one-use, node-bound, explicit confirmation.
+- Founding Hive admission still independently checks MOOP for the recovered signer. No data formats, authentication, API permissions, routing budgets, storage budgets or network retries changed. The original checkpoint and signed predecessor chain remain in use.
+- A single bounded delegated GET failed during TLS negotiation from the development workstation. A candidate still requires independent browser transport verification and authenticated IPNS record, name binding, validity, sequence and path checks. The three independent live pilot checks remain pending. [Resolver findings](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility) · [Reader procedure](FOUNDING_HIVE.md#read-only-verification-after-the-update)
+- All 99 automated and 55 isolated Edge tests passed with zero skips, including the original public checkpoint's byte-for-byte import and re-export. Regressions cover explicit preview, dismissible pin results, node changes, offline publication verification, and cancellation and approval of exact-byte republication. The Storage figure position assertion failed once and passed in a focused rerun and the final full run. Overflow checks covered 320 to 1440 px. Pin and Publications were rendered at 320, 768, and 1440 px.
+- All 53 project JavaScript files passed syntax checks. Git diff checks passed, the index remained unchanged, and the vendor bundle and licenses reproduced byte for byte. The lockfile changed only in its release version. Isolated verification left the live pins, publication records, ledger, configuration and credentials untouched.
+
+### Files changed in v0.9.24
+
+- App and metadata · `README.md`, `index.html`, `css/style.css`, `js/config.js`, `package.json`, and `package-lock.json`.
+- Workspaces · `js/community.js`, `js/content-cards.js`, `js/content-viewer.js`, `js/feed-publication.js`, `js/local-pinning.js`, and `js/script.js`.
+- Tests · `tests/browser.test.mjs` and `tests/community.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/COMMUNITY_FEED_PROTOCOL.md`, `docs/DESIGN_GUIDELINES.md`, `docs/FOUNDING_HIVE.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, and `docs/ROADMAP.md`.
+
+### Manual spot-check
+
+1. Paste an already-pinned small file CID into Pin. Open Preview content explicitly, then choose Pin to My Device. Verify the compact result and preserved preview. Dismiss the result, then change the CID and check that the obsolete preview and pin facts disappear. A new pin reaches confirmation even without a preview. Cancel before approving.
+2. In My Hive → Publications, expand a card and choose Verify publication. Compare its offline status with the saved receipt and the unverified public status. Open Republish and cancel at the exact-CID confirmation. Use JSON to export the existing recovery copy.
+3. For the independent reader pilot, use the bounded steps in the Founding Hive runbook and record the public name result, automatic revision advancement and retention during a deliberately blocked lookup.
+
+## v0.9.23 interface and discovery
+
+- Pin keeps the CID, viewer and preview in the workspace during local checks. The viewer starts open and still requires an explicit preview action. An existing recursive pin appears inline and updates the inventory for the connected node. A different CID or node invalidates stale status. Creating a pin still requires a separate confirmation.
+- My Requests uses a compact keyboard-accessible toolbar. Saving a signature highlights the explicit submission action. Exact browser balance observations are under Technical details. Only an admission result bound to the signed request can report an independent check at admission. The browser never treats past admission as evidence of present eligibility.
+- My Hive offers New Publication and a five-stage flow. Review shows request titles, measured sizes where known, exact snapshot size, publisher signature, and known continuity. Publishing still requires explicit approval. The result distinguishes recent offline verification of exact bytes and a recursive pin, a saved local receipt, and unverified public reachability. Exact JSON and recovery stay available.
+- Explore defaults to active requests. The Expired filter keeps historical requests available for voluntary pinning. The displayed publication revision and its browser verification time remain separate from live Founding Hive statistics and unknown independent-copy counts.
+- The operator reports nine of twelve pilot checks complete. A bounded workstation probe returned HTTP 429 from `ipfs.io` with a 900-second cooldown. The delegated endpoint failed during its TLS handshake. The cause of the earlier InPrivate transport failure and the public propagation of revision two remain unverified. The original checkpoint and reader trust settings stay in place. [Resolver findings](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility) · [Independent reader procedure](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
+- All 98 automated tests and 54 isolated Edge tests passed with zero skips. The browser suite included an exact import and re-export of the original public checkpoint, explicit publication confirmation, controlled automatic revision advancement and retention, and local pin and eligibility checks. Overflow checks covered 320 to 1440 px. Pin, My Requests, Explore, publication review, and publication result were rendered for mobile, tablet, and desktop inspection.
+- All 53 project JavaScript files passed syntax checks. Git whitespace and staging checks passed. The dependency lock only changed in the release version, and the vendor bundle and licenses reproduced byte for byte. The bundled checkpoint hashes to its configured CID. The operator-reported revision-two SHA-256 maps to its reported raw CID. Automated verification used isolated services and did not change the live publications, IPNS name, pins, ledger or credentials.
+
+### Files changed in v0.9.23
+
+- App and metadata · `README.md`, `index.html`, `css/style.css`, `js/config.js`, `package.json`, and `package-lock.json`.
+- Workspaces · `js/community.js`, `js/content-cards.js`, `js/content-viewer.js`, `js/dashboard.js`, `js/hive.js`, `js/local-pinning.js`, `js/script.js`, and `js/volunteer.js`.
+- Tests · `tests/browser.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/COMMUNITY_FEED_PROTOCOL.md`, `docs/DESIGN_GUIDELINES.md`, `docs/FOUNDING_HIVE.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, and `docs/ROADMAP.md`.
+
+### Manual spot-check
+
+1. Enter an already-pinned CID with IPFS Desktop connected. Open the preview explicitly, then choose Pin to My Device. Verify that the result stays inline with the same CID and preview. My Hive should show the local observation for that node.
+2. Open a saved signed request in My Hive. Check that the browser balance appears in Technical details and any reported admission remains tied to that request. Leave submission untouched for a read-only check.
+3. In Publications, select New Publication and use a saved preview or an unsigned collection to review the exact snapshot. Open JSON or copy its CID. Enter the public confirmation stage and cancel before approval to verify preview recovery. No pin write is needed.
+4. Open Explore in a separate wallet-free, unpaired profile. Compare Active requests and Expired, and check the displayed revision and verification time. Use steps 9–10 of the operator checklist for the separately approved independent-network test.
+
+## v0.9.22 community discovery and publication reliability
+
+- The reader depended on one mutable public gateway and initially had to retrieve even its known checkpoint through the node or a gateway. Saving the checkpoint also updated the same timestamp used by the 15-minute name-check cooldown. A failed name check could therefore suppress the next automatic attempt after reload.
+- Explore now uses a lazily loaded, verified copy of the original 1,409 public bytes. CID, publisher and request signatures are checked. A completed name check records its own timestamp. A readable single raw root can skip an unchanged response body, and a different raw root requires exact byte equality. Some gateways omit this header or CORS exposure, so the bounded body path remains available.
+- Automatic lookups cancel on leaving or hiding Explore. One lookup runs per tab, with 55 seconds per publisher operation, 256 KiB per publication and up to four revisions of advancement. Gateway cooldowns survive reloads of the tab when session storage is available. Verified local predecessors can be reused by CID. Transactional refresh rejects superseded writes and preserves local publication evidence even when the new exact bytes are already recorded as a local publication.
+- Browser expectations for visible HTTP errors now assert a visitor-facing availability message. The concrete HTTP status remains covered through Diagnostics. Explicit search filters and the primary layout retain their existing behavior.
+- The public gateway path authenticates feed continuity in PinHive. Live public name resolution of a second revision, raw IPNS record authentication, key recovery rehearsal and production transport independence remain open. No live pilot, pin write, key operation or ledger change was performed. [Resolver trade-offs](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility) · [Operator pilot](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
+- All 98 automated tests and 54 isolated Edge tests passed. Browser fixtures exercised fresh wallet-free recovery, verified advancement, HTTP and opaque transport failures, reload-safe cooldowns, and cancellation on navigation. Automated verification covered invalid publisher signatures, wrong publishers, exact bytes, missing predecessors, and replays. Explore passed viewport overflow checks at 320 to 1440 px and was rendered for inspection on mobile, tablet and desktop. Syntax, Git diff checks, dependency lock integrity and vendor reproducibility passed.
+
+### Files changed in v0.9.22
+
+- Release metadata · `README.md`, `index.html`, `css/style.css`, `js/config.js`, `package.json`, and `package-lock.json`.
+- Discovery · `js/community.js`, `js/community-store.js`, `js/followed-feed.js`, `js/founding-checkpoint.js`, `js/gateway.js`, and `js/hive.js`.
+- Tests · `tests/community.test.mjs` and `tests/browser.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/COMMUNITY_FEED_PROTOCOL.md`, `docs/DESIGN_GUIDELINES.md`, `docs/FOUNDING_HIVE.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, and `docs/ROADMAP.md`, plus the existing Git-ignored `docs/DIRECTORY_TREE.md` and `docs/SECURITY.md`.
+
 ## v0.9.21 metered connections and user guides
 
 - Eight Help topics are served locally with the app. Storage and the IPFS Desktop settings can open the matching topic. The dialog restores focus to its opener and retains the direct manual pinning shortcut. The four workspaces and wallet-free local workflows retain their existing entry points.

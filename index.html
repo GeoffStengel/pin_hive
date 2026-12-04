@@ -63,17 +63,40 @@
     <main id="main-content" class="site-scroll-area" tabindex="-1">
       <!-- START: Pin workspace -->
       <section id="pin-workspace" class="workspace" role="tabpanel" aria-labelledby="pin-tab">
-        <h1 id="pin-entry-heading">Pin IPFS content</h1>
+        <h1 id="pin-entry-heading">Explore &amp; preserve content</h1>
+        <p id="pin-entry-intro" class="muted-note">Inspect an IPFS file, save it to your device, or ask the Hive to preserve it.</p>
         <form id="pin-cid-form">
           <button id="back-to-pin" class="button button-outline button-small" type="button" hidden>Back to Pin</button>
           <div class="form-field">
             <label for="cid-input">IPFS CID</label>
-            <input id="cid-input" name="cid" type="text" placeholder="CID or IPFS link" maxlength="4096"
-                   autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pin-cid-message" required>
+            <div class="pin-cid-controls">
+              <input id="cid-input" name="cid" type="text" placeholder="CID or IPFS link" maxlength="4096"
+                     autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pin-cid-message" required>
+              <div id="pin-preview-controls" class="request-actions">
+                <button id="preview-entered-cid" class="button button-primary" type="button" aria-expanded="false" disabled>Preview content</button>
+                <button id="clear-preview-cid" class="button button-outline" type="button" hidden>Clear CID</button>
+              </div>
+            </div>
           </div>
-          <div id="pin-entry-actions">
+          <p id="pin-cid-message" class="form-message" role="status"></p>
+          <button id="use-root-cid" class="button button-outline" type="button" hidden>Use root CID</button>
+        </form>
+
+        <section id="pin-viewer-section" class="pin-viewer-section" aria-labelledby="pin-viewer-heading">
+          <details id="pin-viewer-disclosure" class="request-import" data-default-open open>
+            <summary id="pin-viewer-heading">Content Viewer</summary>
+            <div id="pin-preview-mount">
+              <div id="pin-preview-empty" class="preview-empty">
+                <span class="preview-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg></span>
+                <p><strong>Preview text and JSON</strong><br><span class="muted-note">Enter a CID, then choose Preview content to read a small file already on your IPFS node.</span></p>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <div id="pin-entry-actions">
             <div class="pin-choice">
-              <button id="pin-to-device" class="button button-primary" type="submit" aria-describedby="pin-device-description"><svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 3l5 5-4 1-2 5v3l-4-4-6 6 6-6-4-4h3l5-2z"/></svg>Pin to My Device</button>
+              <button id="pin-to-device" class="button button-primary" type="submit" form="pin-cid-form" aria-describedby="pin-device-description"><svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 3l5 5-4 1-2 5v3l-4-4-6 6 6-6-4-4h3l5-2z"/></svg>Pin to My Device</button>
               <p id="pin-device-description" class="muted-note">Use your own IPFS Desktop. No wallet needed.</p>
             </div>
             <div class="pin-choice">
@@ -81,18 +104,7 @@
               <p id="request-hive-description" class="muted-note">Ask volunteers to preserve it. Requires 1 MOOP and a wallet.</p>
             </div>
             <button id="open-cid-health" class="button button-outline button-small" type="button" aria-controls="cid-health" aria-expanded="false">Check CID health</button>
-          </div>
-          <p id="pin-cid-message" class="form-message" role="status"></p>
-          <button id="use-root-cid" class="button button-outline" type="button" hidden>Use root CID</button>
-          <section id="pin-viewer-section" class="pin-viewer-section" aria-labelledby="pin-viewer-heading">
-            <h2 id="pin-viewer-heading">Content Viewer</h2>
-            <p id="pin-preview-empty" class="record-note muted-note">Enter a CID above to preview supported content from IPFS Desktop.</p>
-            <div class="request-actions preview-controls">
-              <button id="preview-entered-cid" class="button button-outline button-small" type="button" aria-expanded="false" disabled>Preview content</button>
-              <button id="clear-preview-cid" class="button button-outline button-small" type="button" hidden>Clear CID</button>
-            </div>
-          </section>
-        </form>
+        </div>
 
         <!-- START: Local pin and manual fallback -->
         <div id="help-panel">
@@ -162,17 +174,16 @@
               </details>
             </section>
             <section id="local-pin-result" data-pin-screen="result" aria-labelledby="local-pin-result-heading" hidden>
-              <h2 id="local-pin-result-heading" tabindex="-1">Pin status</h2>
-              <div id="local-pin-summary"></div>
+              <div class="pin-result-heading-row">
+                <span class="pin-result-check" aria-hidden="true">✓</span>
+                <h2 id="local-pin-result-heading" tabindex="-1">Pin status</h2>
+                <button id="dismiss-pin-result" class="button button-outline icon-button" type="button" aria-label="Dismiss pin result" title="Dismiss pin result">×</button>
+              </div>
+              <div id="local-pin-summary"><p id="local-pin-measured-size" class="pin-result-size" hidden></p></div>
               <div id="local-pin-result-actions" hidden>
-                <p id="local-pin-measured-size" class="pin-result-size"></p>
-                <div class="request-actions">
-                  <button id="pin-more-content" class="button button-primary" type="button">Pin more content</button>
-                  <a id="view-pinned-history" class="button button-outline" href="#my-hive">View My Pins</a>
-                  <button id="check-pinned-cid-health" class="button button-outline" type="button">Check CID health</button>
-                </div>
+                <a id="view-pinned-history" class="button button-outline" href="#my-hive">View My Pins</a>
                 <details id="local-pin-result-technical" class="request-import">
-                  <summary>Technical details</summary>
+                  <summary>Details</summary>
                   <dl id="local-pin-result-details" class="request-metadata"></dl>
                   <button id="recheck-pinned-cid" class="button button-outline button-small" type="button">Check local pin status</button>
                 </details>
@@ -412,13 +423,14 @@
         </div>
         <div id="founding-publication-discovery" class="retrieval-status" hidden>
           <p id="founding-publication-status" class="record-note" role="status"></p>
+          <p id="founding-publication-evidence" class="record-note muted-note" hidden></p>
           <button id="refresh-founding-publication" class="button button-outline button-small" type="button">Check Founding Hive publications</button>
         </div>
         <div class="catalog-toolbar explore-toolbar">
           <input id="feed-request-search" type="search" placeholder="Search by title, requester, or CID" aria-label="Search community requests">
           <select id="feed-request-filter" aria-label="Filter community requests">
             <option value="all">All requests</option>
-            <option value="verified">Active requests</option>
+            <option value="verified" selected>Active requests</option>
             <option value="needs-pin">Needs local pin</option>
             <option value="expired">Expired</option>
             <option value="conflict">Identifier conflicts</option>
@@ -545,9 +557,12 @@
           </div>
         </section>
         <section id="my-publications" role="tabpanel" aria-labelledby="hive-publications-label" hidden>
-          <h2>Publications</h2>
+          <div class="publication-workspace-heading">
+            <h2>Publications</h2>
+            <button id="new-publication" class="button button-primary button-small" type="button" aria-controls="publication-composer" aria-expanded="false">New Publication</button>
+          </div>
             <details id="publication-composer" class="request-import" data-workflow-view>
-              <summary><span class="publication-open-label">Publish Pin Requests</span><span class="publication-back-label">Back to Publications</span></summary>
+              <summary>Back to Publications</summary>
               <div class="publication-progress">
                 <p id="publication-step-label" class="record-note" role="status">Step 1 of 5 · Select Pin Requests</p>
                 <progress id="publication-step-progress" max="5" value="1" aria-label="Publication progress"></progress>
@@ -600,7 +615,7 @@
           <section id="publication-history" aria-labelledby="publication-history-heading">
             <h3 id="publication-history-heading">Saved publications</h3>
             <p id="publication-history-message" class="form-message" role="status"></p>
-            <div id="my-publication-list" class="saved-feed-list"></div>
+            <div id="my-publication-list" class="content-card-grid"></div>
           </section>
         </section>
       </section>
@@ -806,7 +821,7 @@
 
     <!-- START: Footer -->
     <footer class="app-footer">
-      <small>v0.9.21</small>
+      <small>v0.9.24</small>
       <button type="button" data-open-settings="about">About</button>
       <button type="button" data-open-settings="help">Help</button>
     </footer>
@@ -1106,7 +1121,7 @@
       <h2 id="feed-publication-heading">Publish these Pin Requests to IPFS?</h2>
       <form method="dialog"><button class="button button-outline icon-button" type="submit" aria-label="Close publication review">×</button></form>
     </div>
-    <p class="record-note">Step 4 of 5 · Confirm and publish to IPFS</p>
+    <p id="feed-publication-review-step" class="record-note">Step 4 of 5 · Confirm and publish to IPFS</p>
     <p id="feed-publication-warning">This publication is intended for public sharing. Anyone who retrieves it can read the request titles, CIDs, public wallet addresses, and signatures.</p>
     <p id="feed-publication-records" class="record-note"></p>
     <p class="record-note"><strong>Publication CID</strong> · identifies this collection of Pin Requests</p>

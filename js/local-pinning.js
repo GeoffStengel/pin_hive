@@ -200,7 +200,7 @@ export function describeLocalPin(state) {
 
 export function initializeLocalPinning({
   openConnection, contributions, onContributionsChanged, onNodeChanged, onPinCompleted, onInventoryCapabilityChanged,
-  onActivityCapabilityChanged, inspectHealth, returnToPinEntry, openManual,
+  onActivityCapabilityChanged, returnToPinEntry, openManual,
   returnToExplore, describeStorageFit
 }) {
   const get = (id) => document.getElementById(id);
@@ -367,13 +367,15 @@ export function initializeLocalPinning({
     panel.dataset.pinStage = screen;
     for (const pane of screens) pane.hidden = !pane.dataset.pinScreen.split(" ").includes(screen);
     const statusRegion = screen === "result" ? resultSummary : feedback;
-    if (status.parentElement !== statusRegion) statusRegion.append(status);
+    if (status.parentElement !== statusRegion) statusRegion.prepend(status);
     status.hidden = screen === "connection";
     status.classList.toggle("sr-only", screen === "confirm");
     resultHeading.textContent = resultHeadings[resultKind];
     pinControls.hidden = !supported || !selected || pinState === "pinned";
     reviewButton.hidden = !canReview();
     resultActions.hidden = !selected || pinState !== "pinned";
+    resultSize.hidden = resultActions.hidden;
+    panel.dataset.preserved = String(screen === "result" && !resultActions.hidden);
     exploreButton.hidden = screen !== "result" || !selected?.requestContext?.fromExplore;
     changeCid.hidden = screen !== "connection" && (screen !== "result" || !resultActions.hidden);
     if (!resultActions.hidden) {
@@ -414,11 +416,19 @@ export function initializeLocalPinning({
     if (next === "confirm" || next === "result") pendingPurpose = null;
     updateControls();
     if (panel.closest("[hidden]") || get("app-settings").open) return;
-    get("main-content").scrollTop = 0;
-    const target = next === "connection" ? (pairingForm.hidden ? heading : pairingPhrase) :
-      next === "confirm" ? confirmationHeading : next === "result" ? resultHeading : progressHeading;
-    if (target.disabled) heading.focus({ preventScroll: true });
-    else target.focus({ preventScroll: true });
+    if (screen === "checking" || screen === "progress" || screen === "result") return;
+    const target = screen === "connection" ? (pairingForm.hidden ? heading : pairingPhrase) : confirmationHeading;
+    (target.disabled ? heading : target).focus({ preventScroll: true });
+    // Keep the fixed header in place by scrolling only the workspace.
+    const workspace = get("main-content");
+    const viewport = workspace.getBoundingClientRect();
+    const bounds = target.getBoundingClientRect();
+    const padding = Number.parseFloat(getComputedStyle(workspace).scrollPaddingTop) || 0;
+    if (screen === "confirm" || bounds.top < viewport.top + padding) {
+      workspace.scrollTop += bounds.top - viewport.top - padding;
+    } else if (bounds.bottom > viewport.bottom - padding) {
+      workspace.scrollTop += bounds.bottom - viewport.bottom + padding;
+    }
   }
 
   function showResult(kind, message, error = false) {
@@ -623,14 +633,16 @@ export function initializeLocalPinning({
   async function perform(operation, loadingMessage) {
     if (!supported || busy) return;
     busy = true;
+    const originalSelection = selected;
     updateControls();
     const stop = loadingMessage ? notify(loadingMessage, { pending: true, key: "companion-progress" }) : null;
     try {
       if (operation !== checkConnectionOnce) await connectionCheck;
       await operation();
     } catch (error) {
-      resetObservation();
       invalidateConnection(error);
+      if (selected !== originalSelection) return;
+      resetObservation();
       if (screen === "checking") {
         if ([0, 401, 502].includes(error.status)) showScreen("connection");
         else showResult("failure", error.message, true);
@@ -650,12 +662,12 @@ export function initializeLocalPinning({
   }
 
   function showPinOutcome(result, selection) {
+    if (selection !== selected) return;
     observeNode(result);
     const recognized = Object.hasOwn(outcomes, result?.state);
     const hasNode = Boolean(nodeId && nodeId === result?.nodeId);
     const state = recognized && (result.state !== "pinned" || hasNode) ? result.state : "verification-unavailable";
     if (hasNode) rememberEvidence(selection.cid, { state });
-    if (selection !== selected) return;
     const uncertain = result?.uncertain === true;
     const known = state === "pinned" || PIN_ELIGIBLE_STATES.includes(state);
     pinState = uncertain ? "verification-unavailable" : state;
@@ -669,7 +681,7 @@ export function initializeLocalPinning({
   async function showAlreadyPinned(selection, observedNode) {
     if (selection === selected) {
       resultTechnical.open = false;
-      showResult("already", "Your connected IPFS node is already preserving this content.");
+      showResult("already", "Preserved on your device");
     }
     await measureContent(selection.cid).catch(() => {});
     if (selection === selected && nodeId !== observedNode) {
@@ -877,9 +889,9 @@ export function initializeLocalPinning({
     leaveLocal();
     returnToPinEntry();
   });
-  get("pin-more-content").addEventListener("click", () => {
+  get("dismiss-pin-result").addEventListener("click", () => {
     leaveLocal();
-    returnToPinEntry({ clear: true });
+    returnToPinEntry({ keepScroll: true });
   });
   exploreButton.addEventListener("click", () => {
     if (selected?.requestContext) returnToExplore(selected.requestContext.fingerprint);
@@ -887,9 +899,6 @@ export function initializeLocalPinning({
   get("local-pin-manual").addEventListener("click", () => {
     leaveLocal();
     openManual();
-  });
-  get("check-pinned-cid-health").addEventListener("click", () => {
-    if (selected) inspectHealth(selected.cid);
   });
 
   function watchPinProgress(selection, expectedNode, usedToken) {
@@ -953,10 +962,11 @@ export function initializeLocalPinning({
         }
         showPinOutcome(result, selection);
         if (result?.state === "pinned" && result.nodeId === expectedNode) {
+          if (selection !== selected && nodeId === expectedNode) rememberEvidence(cid, { state: "pinned" });
           if (result.performed === true) {
             if (selection === selected) {
               resultTechnical.open = false;
-              showResult("success", "Your connected IPFS node is preserving this content.");
+              showResult("success", "Preserved on your device");
             }
             await trackContribution(selection, expectedNode);
             const size = nodeId === expectedNode ? measuredSize(cid) : null;
@@ -1220,6 +1230,7 @@ export function initializeLocalPinning({
     },
     measure: (cid) => measureContent(cid, { record: true }),
     startPin,
+    matchesSelection(cid) { return Boolean(cid && selected?.cid === cidIdentity(cid)); },
     select(cid, title, requestContext = null) {
       const canonical = cid ? cidIdentity(cid) : null;
       const displayTitle = typeof title === "string" ? title.slice(0, 80) : "";

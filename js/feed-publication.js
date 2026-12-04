@@ -1,5 +1,6 @@
 import { copyText, showMessage } from "./dashboard.js";
 import { feedBlockCid } from "./gateway.js";
+import { parseFeedJson } from "./feeds.js";
 import { notify } from "./notifications.js";
 import { dismissibleDialog } from "./workspaces.js";
 import { reportDiagnostic } from "./logger.js";
@@ -14,6 +15,28 @@ const resultMessages = {
   "publication-unverified": "Publication could not be verified on the selected node. Retry the same snapshot to check it."
 };
 
+/* START: Read-only snapshot verification */
+export async function verifySavedPublication(report, readOffline) {
+  const parsed = await parseFeedJson(report.text);
+  if (parsed.entries.some(({ status }) => status !== "verified" && status !== "expired")) {
+    throw new Error("The saved copy contains invalid or conflicting signed requests.");
+  }
+  const cid = await feedBlockCid(encoder.encode(report.text));
+  if (parsed.feed.feedId !== report.feed.feedId || (report.publication && report.publication.cid !== cid)) {
+    throw new Error("The saved copy does not match its publication identity.");
+  }
+  if (!readOffline) return { local: "unchecked", signed: Boolean(parsed.publisherAddress) };
+  let bytes;
+  try {
+    bytes = await readOffline(cid);
+  } catch (error) {
+    return { local: error.status === 404 ? "missing" : "unavailable", signed: Boolean(parsed.publisherAddress) };
+  }
+  const local = !bytes ? "unavailable" : (await feedBlockCid(bytes)) === cid ? "verified" : "mismatch";
+  return { local, signed: Boolean(parsed.publisherAddress) };
+}
+/* END: Read-only snapshot verification */
+
 /* START: Explicit review and verified publication feedback */
 export function initializeFeedPublication(companion, onPublished, onPhase) {
   const dialog = document.getElementById("feed-publication-dialog");
@@ -21,6 +44,9 @@ export function initializeFeedPublication(companion, onPublished, onPhase) {
   const open = dismissibleDialog(dialog);
   const summary = document.getElementById("feed-publication-records");
   const cidDisplay = document.getElementById("feed-publication-cid");
+  const heading = document.getElementById("feed-publication-heading");
+  const step = document.getElementById("feed-publication-review-step");
+  const confirm = document.getElementById("confirm-feed-publication");
   let active;
   let visibleReview;
 
@@ -46,6 +72,10 @@ export function initializeFeedPublication(companion, onPublished, onPhase) {
   function presentReview() {
     if (!active?.prepared || active.approved || workspace.closest("[hidden]") || dialog.open) return;
     visibleReview = active;
+    const republish = Boolean(active.report.publication);
+    heading.textContent = republish ? "Republish this exact snapshot to IPFS?" : "Publish these Pin Requests to IPFS?";
+    step.textContent = republish ? "Review the saved publication" : "Step 4 of 5 · Confirm and publish to IPFS";
+    confirm.textContent = republish ? "Confirm republishing" : "Confirm publication";
     open(active.trigger.isConnected ? active.trigger : document.activeElement);
   }
   dialog.addEventListener("close", () => {
@@ -55,7 +85,7 @@ export function initializeFeedPublication(companion, onPublished, onPhase) {
     if (closed) cancelReview(closed);
   });
 
-  document.getElementById("confirm-feed-publication").addEventListener("click", async () => {
+  confirm.addEventListener("click", async () => {
     const operation = active;
     if (!dialog.open || !operation?.prepared || operation.approved) return;
     operation.approved = true;

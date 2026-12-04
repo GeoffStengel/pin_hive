@@ -85,8 +85,11 @@ async function validateSource(source, { text, publisherAddress }) {
     const checked = await verifyPublisherSnapshot(text, expectedPublisher);
     if (checked.cid !== source.cid) throw new Error("Saved publisher snapshot bytes do not match its CID.");
     const checkpoint = source.checkpoint === undefined ? undefined : parseRawFeedCid(source.checkpoint);
+    const lastNameCheckAt = source.lastNameCheckAt;
+    if (lastNameCheckAt !== undefined && (!Number.isSafeInteger(lastNameCheckAt) || lastNameCheckAt < 1 ||
+        lastNameCheckAt > source.lastRefreshAt)) throw new Error("Saved name check timestamp is invalid.");
     return { kind: "publisher", address: source.address, expectedPublisher, cid: checked.cid, lastRefreshAt: source.lastRefreshAt,
-      ...(checkpoint ? { checkpoint } : {}) };
+      ...(checkpoint ? { checkpoint } : {}), ...(lastNameCheckAt ? { lastNameCheckAt } : {}) };
   }
   throw new Error("Saved feed source information is invalid.");
 }
@@ -152,8 +155,15 @@ export function createFeedStore(
       const id = report.feed.feedId;
       await collection.change((records) => {
         signal?.throwIfAborted();
-        if (records.some((record) => record.source?.kind === "publisher" && record.source.address === source.address &&
-            record.source.expectedPublisher === source.expectedPublisher)) throw new Error("You already follow this publisher at that name.");
+        const subscription = records.find((record) => record.source?.kind === "publisher" &&
+          record.source.address === source.address && record.source.expectedPublisher === source.expectedPublisher);
+        if (subscription) {
+          if (configured && subscription.id === id && subscription.text === report.text && !subscription.source.checkpoint) {
+            Object.assign(source, subscription.source, { checkpoint: source.cid });
+            return records.map((record) => record === subscription ? { ...record, source } : record);
+          }
+          throw new Error("You already follow this publisher at that name.");
+        }
         const existing = records.find((record) => record.id === id);
         if (configured && existing?.text === report.text && existing.source?.kind !== "publisher") {
           return records.map((record) => record === existing ? { ...record, source } : record);
@@ -174,12 +184,14 @@ export function createFeedStore(
           record.source.expectedPublisher === previous.source.expectedPublisher &&
           record.source.lastRefreshAt === previous.source.lastRefreshAt);
         if (!prior) throw new Error("This subscription changed while it was being checked. Try again.");
-        if (records.some((record) => record !== prior && record.id === id)) {
+        const existing = records.find((record) => record !== prior && record.id === id);
+        if (existing && (existing.source?.kind !== "local" || !existing.publication || existing.text !== report.text)) {
           throw new Error("The new snapshot is already saved elsewhere in this browser. The subscription was kept.");
         }
         return records.flatMap((record) => {
+          if (record === existing) return [];
           if (record !== prior) return [record];
-          const updated = { id, text: report.text, source };
+          const updated = { ...existing, id, text: report.text, source };
           if (!record.publication) return [updated];
           if (id === record.id) return [{ ...updated, publication: record.publication }];
           return [updated, { ...record, source: { kind: "local" } }];

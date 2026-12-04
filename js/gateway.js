@@ -107,6 +107,7 @@ export async function feedBlockCid(bytes) {
 const primaryGateway = { name: "ipfs.io", origin: GATEWAY_ORIGIN, timeout: 10_000 };
 const fallbackGateway = { name: "gateway.pinata.cloud", origin: "https://gateway.pinata.cloud", timeout: 24_000 };
 const publicCooldowns = new Map();
+const cooldownKey = (gateway) => `pinhive-gateway-cooldown-v1:${gateway.name}`;
 export const PUBLICATION_DEADLINE_MS = 40_000;
 
 class RetrievalError extends Error {
@@ -163,7 +164,24 @@ function retryDelay(value, now) {
   return Number.isFinite(milliseconds) ? Math.max(0, milliseconds) : 60_000;
 }
 
-async function fetchPublication(gateway, kind, address, fetcher, cooldowns, signal) {
+function cooldownUntil(gateway, cooldowns) {
+  const memory = cooldowns.get(gateway.name) ?? 0;
+  if (cooldowns !== publicCooldowns) return memory;
+  try {
+    const saved = Number(globalThis.sessionStorage?.getItem(cooldownKey(gateway)));
+    return Number.isSafeInteger(saved) && saved > memory ? saved : memory;
+  } catch { return memory; }
+}
+
+function saveCooldown(gateway, cooldowns, until) {
+  cooldowns.set(gateway.name, until);
+  if (cooldowns === publicCooldowns) {
+    try { globalThis.sessionStorage?.setItem(cooldownKey(gateway), String(until)); }
+    catch { /* Keep the cooldown in memory when session storage is unavailable. */ }
+  }
+}
+
+async function fetchPublication(gateway, kind, address, fetcher, cooldowns, signal, knownCid) {
   const url = new URL(`/${kind}/${address}`, gateway.origin);
   if (kind === "ipfs") url.searchParams.set("format", "raw");
   const response = await untilAborted(signal, fetcher(url.href, {
@@ -178,19 +196,30 @@ async function fetchPublication(gateway, kind, address, fetcher, cooldowns, sign
     const status = response.status;
     if (status === 429 || (status === 503 && response.headers.get("retry-after"))) {
       const now = Date.now();
-      cooldowns.set(gateway.name, now + retryDelay(response.headers.get("retry-after"), now));
+      saveCooldown(gateway, cooldowns, now + retryDelay(response.headers.get("retry-after"), now));
     }
     throw new RetrievalError(`The gateway returned HTTP ${status}.`, status === 429 ? "gateway-rate-limited" : "gateway-failure",
       { retry: [403, 404, 410, 429].includes(status) || status >= 500, status });
   }
-  return collectResponse(response, signal);
+  let hintedCid;
+  if (knownCid) {
+    const roots = response.headers.get("x-ipfs-roots");
+    // A single canonical raw root can identify a candidate. The header itself proves no IPNS authenticity.
+    try { if (roots && parseRawFeedCid(roots) === roots) hintedCid = roots; } catch { /* Use the bounded body. */ }
+    if (hintedCid === knownCid) {
+      void response.body?.cancel().catch(() => {});
+      return { unchangedCid: hintedCid };
+    }
+  }
+  return { bytes: await collectResponse(response, signal), hintedCid };
 }
 
-async function verifyPublicationBytes(bytes, kind, address) {
+async function verifyPublicationBytes(bytes, kind, address, hintedCid) {
   if (!(bytes instanceof Uint8Array) || bytes.length > MAX_FEED_BYTES) {
     throw new RetrievalError("The response exceeds the 256 KiB feed limit or has an invalid byte representation.", "response-too-large");
   }
-  if (kind === "ipfs" && await feedBlockCid(bytes) !== address) {
+  const expectedCid = kind === "ipfs" ? address : hintedCid;
+  if (expectedCid && await feedBlockCid(bytes) !== expectedCid) {
     throw new RetrievalError("The gateway bytes do not match the requested CID.", "publication-cid-mismatch");
   }
   let text;
@@ -212,7 +241,7 @@ async function verifyPublicationBytes(bytes, kind, address) {
 
 export async function discoverFeed(kind, input, {
   fetcher = globalThis.fetch, readLocal, signal, onProgress = () => {}, cooldowns = publicCooldowns,
-  timeoutMs = PUBLICATION_DEADLINE_MS
+  timeoutMs = PUBLICATION_DEADLINE_MS, knownCid
 } = {}) {
   if (!["ipfs", "ipns"].includes(kind)) throw new Error("Choose IPFS CID or IPNS name.");
   const address = kind === "ipfs" ? parseRawFeedCid(input) : parseIpnsName(input);
@@ -220,13 +249,14 @@ export async function discoverFeed(kind, input, {
   const timer = setTimeout(() => deadline.abort(), timeoutMs);
   const overall = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
   try {
-    return await retrievePublication(kind, address, { fetcher, readLocal, signal, onProgress, cooldowns, overall });
+    return await retrievePublication(kind, address, { fetcher, readLocal, signal, onProgress, cooldowns, overall,
+      knownCid: kind === "ipns" && knownCid ? parseRawFeedCid(knownCid) : undefined });
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function retrievePublication(kind, address, { fetcher, readLocal, signal, onProgress, cooldowns, overall }) {
+async function retrievePublication(kind, address, { fetcher, readLocal, signal, onProgress, cooldowns, overall, knownCid }) {
   const resolvingName = kind === "ipns";
   // The existing IPNS gateway returns candidate feed bytes as a routing hint.
   // Only an immutable lookup can use the offline block reader or the CID fallback.
@@ -242,7 +272,7 @@ async function retrievePublication(kind, address, { fetcher, readLocal, signal, 
   };
   checkDeadline();
   if (kind === "ipfs" && readLocal) {
-    onProgress("Checking the connected IPFS node for the publication…");
+    onProgress("Checking local publication copies…");
     let local;
     try {
       const localSignal = AbortSignal.any([overall, AbortSignal.timeout(5_000)]);
@@ -263,7 +293,7 @@ async function retrievePublication(kind, address, { fetcher, readLocal, signal, 
   let failure;
   for (const gateway of attempts) {
     checkDeadline();
-    if ((cooldowns.get(gateway.name) ?? 0) > Date.now()) {
+    if (cooldownUntil(gateway, cooldowns) > Date.now()) {
       failure ??= new RetrievalError("The gateway is rate limited. Try again later.", "gateway-rate-limited");
       reportRetrieval(operation, "gateway-cooldown-active", { gateway: gateway.name });
       continue;
@@ -273,8 +303,9 @@ async function retrievePublication(kind, address, { fetcher, readLocal, signal, 
     const cleanup = new AbortController();
     const attempt = AbortSignal.any([overall, cleanup.signal, AbortSignal.timeout(gateway.timeout)]);
     try {
-      const bytes = await fetchPublication(gateway, kind, address, fetcher, cooldowns, attempt);
-      const result = await untilAborted(overall, verifyPublicationBytes(bytes, kind, address));
+      const { bytes, hintedCid, unchangedCid } = await fetchPublication(gateway, kind, address, fetcher, cooldowns, attempt, knownCid);
+      const result = unchangedCid ? { unchangedCid } :
+        await untilAborted(overall, verifyPublicationBytes(bytes, kind, address, hintedCid));
       checkDeadline();
       if (gateway === fallbackGateway) reportRetrieval(operation, "gateway-fallback-succeeded", {
         gateway: gateway.name, severity: "information"

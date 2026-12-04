@@ -3,6 +3,28 @@
 
 All notable project changes are documented here.
 
+## [0.9.24] - 2026-12-03
+
+- Joined the shared CID input and offline Content Viewer, with Preview beside the input and preservation actions below the viewer.
+- Reduced confirmed local pin feedback to a dismissible status with measured size and optional details. Dismissing it keeps the CID and viewer.
+- Gave saved publications compact revision cards with full-width details. Separated offline verification from explicitly confirmed republication of the exact snapshot.
+- Reviewed authenticated delegated IPNS requirements and kept the original verified checkpoint and existing discovery limits.
+
+## [0.9.23] - 2026-12-03
+
+- Kept the Content Viewer expanded by default and placed local pin results alongside the shared CID and its preview.
+- Added compact My Requests actions, moved historical browser balance to Technical details, and emphasized the explicit submission step for a freshly saved request.
+- Added New Publication and condensed review and result screens. Publication confirmation, exact exports and separate local and public evidence remain available.
+- Made active requests the Explore default and added the displayed verified revision and check time.
+- Recorded the partial live IPNS pilot, current gateway observations, and the next independent reader check.
+
+## [0.9.22] - 2026-12-03
+
+- Bundled the exact public Founding Hive checkpoint so an unpaired reader can open it when immutable gateways are unavailable.
+- Separated checkpoint recovery from the last successful name check. Trusted publisher checks can reuse saved immutable bytes and skip the body for a matching raw root hint.
+- Paused automatic discovery when Explore becomes inactive. Preserved exact-CID, publisher, request and predecessor verification, and kept verified publications visible after failed refreshes.
+- Updated public resolver findings, the two-revision verification procedure, and the IPNS key recovery plan.
+
 ## [0.9.21] - 2026-12-03
 
 - Added eight expandable Help & How-to Guides in Settings, with shortcuts from Storage and IPFS Desktop settings.

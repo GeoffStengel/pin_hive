@@ -1,7 +1,7 @@
 
 /* =========================================================
    PINHIVE — APPLICATION STYLES
-   Version: 0.9.21
+   Version: 0.9.24
    ========================================================= */
 
 /* START: Design system */
@@ -339,12 +339,36 @@ body {
 
 .pin-choice-icon { flex: none; width: 16px; height: 16px; }
 .pin-choice p { margin: 4px 0 2px; font-size: 0.77rem; }
-.pin-viewer-section {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-block-start: 1px solid var(--border);
+.pin-cid-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pin-cid-controls input { flex: 1 1 240px; width: auto; min-width: 0; }
+#pin-preview-controls { margin: 0; gap: 6px; }
+.pin-viewer-section { margin-block: 6px 10px; }
+.pin-viewer-section details { margin: 0; }
+.preview-empty {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  margin: 0 0 2px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: .85rem;
 }
-.pin-viewer-section h2 { margin: 0; font-size: 1rem; }
+.preview-empty p { margin: 0; }
+.preview-empty-icon { flex: none; color: var(--accent); }
+.preview-empty-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+#pin-preview-mount:has(.content-viewer) .preview-empty { display: none; }
+#pin-preview-mount .content-viewer { margin-block: 0 2px; }
+@media (max-width: 480px) {
+  #pin-preview-controls { width: 100%; }
+  #preview-entered-cid { flex: 1; }
+}
+#local-pin-panel {
+  margin-block: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
 .pin-operation { margin-top: 10px; }
 #local-pin-heading { margin: 0; font-size: 1.05rem; }
 .pin-progress { display: flex; gap: 8px; align-items: center; }
@@ -538,9 +562,23 @@ body {
 #inline-connection-mount #forget-local-pairing,
 #inline-connection-mount:has(#local-companion-pair-form:not([hidden])) #check-companion-connection { display: none; }
 #inline-connection-mount > .request-actions, #change-pin-cid { margin-top: 8px; }
-#local-pin-summary .form-message { margin: 0 0 8px; }
+.pin-result-heading-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.workspace .pin-result-heading-row h2 { margin: 0; }
+[data-preserved="true"] .pin-result-heading-row h2 { color: var(--accent); }
+.pin-result-check { display: none; }
+[data-preserved="true"] .pin-result-check { display: inline; color: var(--accent); }
+.pin-result-heading-row h2 { flex: 1; }
+#local-pin-summary { display: flex; flex-wrap: wrap; column-gap: 5px; align-items: baseline; }
+#local-pin-summary .form-message { margin: 0 0 4px; }
 #local-pin-summary .form-message:not(.error) { color: var(--muted); }
-.pin-result-size { margin: 0 0 9px; color: var(--accent); font-weight: 700; }
+.pin-result-size { margin: 0 0 4px; color: var(--muted); font-size: .85rem; }
+@media (min-width: 375px) {
+  .pin-result-size::before { content: "· "; }
+}
+#local-pin-result-actions { display: flex; flex-wrap: wrap; align-items: start; gap: 6px; }
+#local-pin-result-actions :is(a, summary) { min-height: 44px; }
+#local-pin-result-technical { margin: 0; }
+#local-pin-result-technical[open] { flex-basis: 100%; }
 #local-pin-confirmation-technical { margin-bottom: 0; }
 #storage-overage { margin-top: 6px; }
 .cid-grid:empty { display: none; }
@@ -840,12 +878,33 @@ textarea:focus {
 /* START: Living Hive and focused publication screens */
 #feed-management:not([open]) .sources-back-label,
 #feed-management[open] .sources-open-label,
-#publication-composer:not([open]) .publication-back-label,
-#publication-composer[open] .publication-open-label,
+#publication-composer:not([open]),
+#my-publications:has(#publication-composer[open]) #new-publication,
 #community-feeds:has(#feed-management[open]) #explore-discovery,
 #my-publications:has(#publication-composer[open]) #publication-history {
   display: none;
 }
+
+.publication-workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.publication-workspace-heading h2 { margin: 0; }
+.publication-state { display: inline-flex; align-items: center; gap: 6px; }
+.publication-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.publication-state[data-verified="true"]::before { background: var(--accent); }
+.publication-overview { margin-block: 6px; }
+.publication-card { grid-template-columns: minmax(0, 1fr) repeat(3, 44px); }
+.publication-card .content-card-body { display: contents; }
+.publication-card :is(.content-card-title-line, .content-card-icon-button) { grid-row: 1; }
+.publication-card .publication-state { grid-row: 2; grid-column: 1 / -1; }
+.publication-card .content-card-summary { grid-row: 3; grid-column: 1 / -1; margin-block: 0 1px; }
+.publication-card .content-card-title-line { align-items: start; flex-wrap: wrap; gap: 3px 8px; padding-top: 4px; }
+.publication-revision { color: var(--accent); font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.publication-card .publication-state { font-size: .78rem; }
+.publication-card-content > .cid-actions { margin-block-start: 8px; }
+.publication-card-panel .raw-feed-cid { display: block; }
+.publication-verification-message { margin-block: 6px; }
+.compact-toolbar { gap: 4px; }
+.compact-action { display: inline-flex; align-items: center; gap: 5px; padding-inline: 9px; }
+.compact-action svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 /* START: Explore workspace layout */
 #community-feeds {
@@ -1021,6 +1080,9 @@ textarea:focus {
 .explore-toolbar .result-count { grid-column: 1 / -1; }
 .explore-toolbar input,
 .explore-toolbar select { width: 100%; min-width: 0; }
+@media (max-width: 360px) {
+  .explore-toolbar select { grid-column: 1 / -1; }
+}
 @media (min-width: 620px) {
   .explore-toolbar { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
   .explore-toolbar input { grid-column: auto; }
@@ -1799,7 +1861,6 @@ details:is(.request-import, .request-card-details,
   background: var(--section-expanded);
 }
 .publication-success { color: var(--accent); font-weight: 650; margin-block: 0 4px; }
-.preview-controls { margin: 4px 0 8px; }
 .content-viewer { margin-block: 8px 12px; min-width: 0; }
 .preview-heading, .preview-feedback, .preview-format {
   display: flex;

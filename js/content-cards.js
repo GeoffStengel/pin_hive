@@ -5,6 +5,13 @@ const iconPaths = {
   request: "M6 3h9l3 3v15H6z M9 10h6m-6 4h6m-6 3h4",
   edit: "m4 16 11-11 4 4L8 20H4z M13 7l4 4",
   copy: "M8 8h12v12H8z M16 8V4H4v12h4",
+  preview: "M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z M15 12a3 3 0 1 1-6 0a3 3 0 0 1 6 0",
+  view: "M13 4h7v7m0-7-9 9 M9 5H4v15h15v-5",
+  pin: "m16 3 5 5-4 1-2 5v3l-4-4-6 6 6-6-4-4h3l5-2z",
+  health: "M3 12h5l3-7 3 14 2-7h5",
+  add: "M6 3h9l3 3v15H6z M12 9v6m-3-3h6",
+  share: "M12 15V3m-4 4 4-4 4 4 M5 12v8h14v-8",
+  hide: "m6 15 6-6 6 6",
   chevron: "m6 9 6 6 6-6",
   refresh: "M4 11a8 8 0 0 1 14-5l2 3m0-5v5h-5M20 13a8 8 0 0 1-14 5l-2-3m0 5v-5h5"
 };
@@ -31,50 +38,77 @@ export function cardIconButton(name, label, handler) {
   return button;
 }
 
+export function compactAction(control, icon, label = control.textContent) {
+  const name = control.getAttribute("aria-label") ?? control.textContent;
+  control.classList.add("compact-action");
+  if (label !== name) control.setAttribute("aria-label", name);
+  control.title = name;
+  const text = element("span", label);
+  text.dataset.actionLabel = "";
+  control.replaceChildren(cardIcon(icon), text);
+  return control;
+}
+
 export function contentCid(cid) {
   const field = element("div", null, "content-card-full-cid");
   field.append(element("span", "Content CID", "record-note muted-note"), element("code", cid || "CID unavailable", "cid-value"));
   return field;
 }
 
-export function contentActions(panel, cid, controls) {
+export function contentActions(panel, cid, controls, { compact = false } = {}) {
   const actions = element("div", null, "request-actions content-card-actions");
   if (!cid) {
     actions.append(...controls);
     return [actions];
   }
   const link = contentViewLink(cid);
+  const preview = contentPreviewButton(cid);
+  if (compact) {
+    actions.classList.add("compact-toolbar");
+    actions.setAttribute("role", "group");
+    actions.setAttribute("aria-label", "Content actions");
+    compactAction(preview, "preview", "Preview");
+    compactAction(link, "view", "View");
+  }
   const caution = element("p", "View Content opens an external IPFS gateway in a new tab. Unknown content may be unsafe.",
     "record-note muted-note content-card-caution");
   caution.id = panel.id + "-gateway";
   link.setAttribute("aria-describedby", caution.id);
   const [first, ...rest] = controls;
   if (first) actions.append(first);
-  actions.append(contentPreviewButton(cid), link, ...rest);
+  actions.append(preview, link, ...rest);
   return [actions, caution];
 }
 
-export function createContentCard({ key, title, cid, copyable = Boolean(cid), icon = "content", detailsLabel }) {
+export function createContentCard({ key, title, cid, copyable = Boolean(cid), icon = "content", detailsLabel, referenceActions }) {
   const id = "content-card-" + ++nextId;
   const header = element("article", null, "content-card");
-  const picture = element("span", null, "content-card-type-icon");
-  picture.append(cardIcon(icon));
   const body = element("div", null, "content-card-body");
   const titleLine = element("div", null, "content-card-title-line");
   const heading = element("h3", null, "content-card-title");
   heading.id = id + "-title";
   heading.dir = "auto";
   titleLine.append(heading);
-  const shortCid = element("code", cid ? (cid.length > 19 ? cid.slice(0, 12) + "…" + cid.slice(-6) : cid) : "CID unavailable",
-    "content-card-short-cid");
-  shortCid.title = cid;
   const summary = element("p", null, "record-note muted-note content-card-summary");
-  body.append(titleLine, shortCid, summary);
-  const copy = cardIconButton("copy", "Copy Content CID", () => void copyText(cid, "CID", copy));
-  copy.disabled = !copyable;
+  body.append(titleLine);
+  const controls = referenceActions ? [...referenceActions] : [];
+  if (!referenceActions) {
+    const picture = element("span", null, "content-card-type-icon");
+    picture.append(cardIcon(icon));
+    header.append(picture);
+    const shortCid = element("code", cid ? (cid.length > 19 ? cid.slice(0, 12) + "…" + cid.slice(-6) : cid) : "CID unavailable",
+      "content-card-short-cid");
+    shortCid.title = cid;
+    body.append(shortCid);
+    const copy = cardIconButton("copy", "Copy Content CID", () => void copyText(cid, "CID", copy));
+    copy.disabled = !copyable;
+    controls.push(copy);
+  }
+  body.append(summary);
   const toggle = cardIconButton("chevron", detailsLabel, () => galleries.get(header.parentElement)?.toggle(card));
   toggle.classList.add("content-card-toggle");
-  for (const button of [copy, toggle]) button.setAttribute("aria-describedby", heading.id);
+  controls.push(toggle);
+  for (const button of controls) button.setAttribute("aria-describedby", heading.id);
   const panel = element("section", null, "content-card-details");
   const panelHeading = element("h3", null, "content-card-details-title");
   panelHeading.dir = "auto";
@@ -84,7 +118,7 @@ export function createContentCard({ key, title, cid, copyable = Boolean(cid), ic
   panel.setAttribute("aria-labelledby", panelHeading.id);
   toggle.setAttribute("aria-controls", panel.id);
   toggle.setAttribute("aria-expanded", "false");
-  header.append(picture, body, copy, toggle);
+  header.append(body, ...controls);
   panel.append(panelHeading);
   function setTitle(value) {
     heading.textContent = panelHeading.textContent = value;
@@ -108,7 +142,8 @@ export function createContentCardGrid(container, fallback) {
     card.header.classList.toggle("content-card-selected", expanded);
     card.toggle.setAttribute("aria-expanded", String(expanded));
     card.panel.hidden = !expanded;
-    if (!expanded) {
+    if (expanded) card.onExpand?.();
+    else {
       resetContentPreview(card.panel);
       for (const details of card.panel.querySelectorAll("details[open]")) details.open = false;
       card.closeEditor?.();

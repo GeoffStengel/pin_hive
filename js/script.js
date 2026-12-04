@@ -29,9 +29,12 @@ initializeDiagnostics();
 const cidInput = document.querySelector("#cid-input");
 const pinEntry = document.querySelector("#pin-cid-form");
 const pinEntryHeading = document.querySelector("#pin-entry-heading");
+const pinEntryIntro = document.querySelector("#pin-entry-intro");
 const pinEntryActions = document.querySelector("#pin-entry-actions");
 const previewSection = document.getElementById("pin-viewer-section");
-const previewEmpty = document.getElementById("pin-preview-empty");
+const previewDisclosure = document.getElementById("pin-viewer-disclosure");
+const previewMount = document.getElementById("pin-preview-mount");
+const previewControls = document.getElementById("pin-preview-controls");
 const previewButton = document.getElementById("preview-entered-cid");
 const clearCid = document.getElementById("clear-preview-cid");
 const backToPin = document.querySelector("#back-to-pin");
@@ -48,7 +51,8 @@ let pinMode = "entry";
 let settings;
 
 function showPinMode(mode) {
-  if (mode !== pinMode) {
+  const staysInPinEntry = ["entry", "local"].includes(pinMode) && ["entry", "local"].includes(mode);
+  if (mode !== pinMode && !staysInPinEntry) {
     resetDisclosures(document.getElementById("pin-workspace"));
     settings?.dismiss();
     document.getElementById("main-content").scrollTop = 0;
@@ -59,10 +63,12 @@ function showPinMode(mode) {
   healthPanel.hidden = mode !== "health";
   helpPanel.hidden = contextual;
   localPanel.hidden = mode !== "local";
-  pinEntry.hidden = mode === "local";
-  pinEntryHeading.hidden = mode === "local" || contextual;
+  pinEntry.hidden = false;
+  pinEntryHeading.hidden = contextual;
+  pinEntryIntro.hidden = contextual;
   pinEntryActions.hidden = contextual;
-  previewSection.hidden = mode !== "entry";
+  previewSection.hidden = contextual;
+  previewControls.hidden = contextual;
   backToPin.hidden = !contextual;
   requestOperation.setAttribute("aria-expanded", String(mode === "request"));
   healthOperation.setAttribute("aria-expanded", String(mode === "health"));
@@ -80,12 +86,12 @@ function openPin(mode) {
   showPinMode(mode);
 }
 
-function returnToPinEntry({ clear = false, message = "" } = {}) {
+function returnToPinEntry({ clear = false, message = "", keepScroll = false } = {}) {
   openPin("entry");
   if (clear) selectSharedCid("");
   showMessage(pinMessage, message);
-  document.querySelector("#main-content").scrollTop = 0;
-  cidInput.focus({ preventScroll: true });
+  if (!keepScroll) document.querySelector("#main-content").scrollTop = 0;
+  (keepScroll ? document.getElementById("pin-to-device") : cidInput).focus({ preventScroll: true });
 }
 backToPin.addEventListener("click", () => returnToPinEntry());
 
@@ -399,7 +405,7 @@ const localPinning = initializeLocalPinning({
   onNodeChanged, onPinCompleted: (node) => pinLibrary.inventoryChanged(node),
   onInventoryCapabilityChanged: () => pinLibrary.capabilityChanged(),
   onActivityCapabilityChanged: () => nodeActivity.capabilityChanged(),
-  inspectHealth, returnToPinEntry, describeStorageFit,
+  returnToPinEntry, describeStorageFit,
   returnToExplore(fingerprint) {
     workspaces.show("explore");
     community.focusRequest(fingerprint);
@@ -537,14 +543,26 @@ requestOperation.addEventListener("click", () => {
 healthOperation.addEventListener("click", () => inspectHealth(cidInput.value));
 previewButton.addEventListener("click", () => {
   const target = resolveCidInput();
-  if (target) void contentViewer.openCID(target.cid, previewButton, { inInput: true });
+  if (!target) return;
+  previewDisclosure.open = true;
+  void contentViewer.openCID(target.cid, previewButton, { mount: previewMount });
 });
 cidInput.addEventListener("input", () => {
   const empty = !cidInput.value.trim();
   previewButton.disabled = empty;
-  previewEmpty.hidden = !empty;
   clearCid.hidden = !cidInput.value;
   contentViewer.inputChanged(cidInput.value);
+  if (pinMode === "local") {
+    let root;
+    try {
+      const target = parseCidInput(cidInput.value);
+      if (!target.nestedPath) root = target.cid;
+    } catch { /* A partial input does not identify the current pin target. */ }
+    if (!localPinning.matchesSelection(root)) {
+      localPinning.select(null);
+      showPinMode("entry");
+    }
+  }
 });
 clearCid.addEventListener("click", () => {
   selectSharedCid("");
@@ -584,7 +602,7 @@ function showSavedRequest(envelope) {
   const { title, cid } = envelope.request;
   closeReview({ clearForm: true });
   setRequestMetadata(savedDetails, [["Content title", title], ["CID", cid]]);
-  savedPublisher.replaceChildren(hive.requestActions(envelope, false));
+  savedPublisher.replaceChildren(hive.requestActions(envelope, false, { primarySubmit: true }));
   cidForm.hidden = true;
   cidInput.readOnly = true;
   savedRequest.hidden = false;

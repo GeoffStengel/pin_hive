@@ -1,5 +1,5 @@
 import { cidIdentity, parseCidInput } from "./cid.js";
-import { cardIcon } from "./content-cards.js";
+import { cardIcon, compactAction } from "./content-cards.js";
 import { feedBlockCid } from "./gateway.js";
 import { reportDiagnostic, reportServiceState } from "./logger.js";
 import { parseLocalPreview } from "./preview-text.js";
@@ -20,47 +20,64 @@ export function initializeContentViewer(companion) {
 
   function close({ restoreFocus = false } = {}) {
     if (!active) return;
-    const { trigger, panel, controller, label, gatewayLink, gatewayWasHidden } = active;
+    const { trigger, labelNode, panel, controller, label, triggerTitle, accessibleName, gatewayLink, gatewayWasHidden } = active;
     active = undefined;
     controller.abort();
     panel.remove();
     if (gatewayLink) gatewayLink.hidden = gatewayWasHidden;
-    trigger.textContent = label;
+    labelNode.textContent = label;
+    if (triggerTitle === null) trigger.removeAttribute("title");
+    else trigger.title = triggerTitle;
+    if (accessibleName) trigger.setAttribute("aria-label", accessibleName);
     trigger.setAttribute("aria-expanded", "false");
     trigger.removeAttribute("aria-controls");
     if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
   }
 
-  function begin(trigger, title, kind, cid) {
-    if (active?.trigger === trigger) {
-      close();
+  function begin(trigger, title, kind, cid, mount) {
+    if (active?.trigger === trigger && !(mount && active.retry)) {
+      if (mount) active.panel.querySelector("h3").focus();
+      else close();
       return;
     }
     close();
     const panel = template.content.firstElementChild.cloneNode(true);
     const get = (selector) => panel.querySelector(selector);
     const controller = new AbortController();
-    const label = trigger.textContent;
+    const labelNode = trigger.querySelector("[data-action-label]") ?? trigger;
+    const label = labelNode.textContent;
+    const accessibleName = trigger.getAttribute("aria-label");
     const gatewayLink = trigger.parentElement.querySelector('a[target="_blank"]');
     const gatewayWasHidden = gatewayLink?.hidden;
-    const session = { trigger, panel, controller, label, gatewayLink, gatewayWasHidden, kind,
+    const session = { trigger, labelNode, panel, controller, label, triggerTitle: trigger.getAttribute("title"),
+      accessibleName, gatewayLink, gatewayWasHidden, kind,
       identity: cid ? cidIdentity(cid) : null, status: get("#content-viewer-status"), actions: get("#content-viewer-actions"),
       format: get(".preview-format"), metadata: get("#content-viewer-metadata"), contents: get("pre"),
       spinner: get(".loading-indicator"), preservation: get(".preview-preservation") };
-    get("h3").textContent = title;
+    const heading = get("h3");
+    heading.textContent = title;
+    heading.tabIndex = -1;
     get(".content-card-type-icon").append(cardIcon(kind === "publication" ? "request" : "content"));
-    get("#close-content-viewer").addEventListener("click", () => close({ restoreFocus: true }));
+    const closeButton = get("#close-content-viewer");
+    closeButton.addEventListener("click", () => close({ restoreFocus: true }));
+    session.actions.classList.add("compact-toolbar");
+    session.actions.append(compactAction(closeButton, "hide", "Hide"));
     panel.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
       close({ restoreFocus: true });
     });
-    trigger.textContent = "Hide preview";
+    if (!mount) {
+      labelNode.textContent = "Hide preview";
+      trigger.title = "Hide preview";
+      if (accessibleName) trigger.setAttribute("aria-label", "Hide preview");
+    }
     trigger.setAttribute("aria-expanded", "true");
     trigger.setAttribute("aria-controls", panel.id);
     if (gatewayLink) gatewayLink.hidden = true;
-    trigger.parentElement.after(panel);
+    if (mount) mount.append(panel);
+    else trigger.parentElement.after(panel);
     active = session;
     return session;
   }
@@ -77,12 +94,13 @@ export function initializeContentViewer(companion) {
     session.format.hidden = false;
   }
 
-  async function openCID(input, trigger, { inInput = false } = {}) {
+  async function openCID(input, trigger, { mount } = {}) {
     const { cid } = parseCidInput(input);
-    const session = begin(trigger, inInput ? "Content preview" : "Content Viewer", inInput ? "input" : "card", cid);
+    const session = begin(trigger, mount ? "Content preview" : "Content Viewer", mount ? "input" : "card", cid, mount);
     if (!session) return;
     const { controller, contents, actions, status, spinner, preservation } = session;
-    actions.append(action("Copy Content CID", (event) => void copyText(cid, "CID", event.currentTarget)), contentViewLink(cid));
+    actions.prepend(compactAction(action("Copy Content CID", (event) => void copyText(cid, "CID", event.currentTarget)), "copy", "Copy CID"),
+      compactAction(contentViewLink(cid), "view", "View"));
     preservation.append(companion.evidenceBadge(cid, "Local pin status unverified."));
     spinner.hidden = false;
     showMessage(status, "Checking local availability…");
@@ -91,16 +109,17 @@ export function initializeContentViewer(companion) {
       if (!isCurrent(session)) return;
       const preview = parseLocalPreview(bytes);
       showMetadata(session, [
-        ...(inInput ? [] : [["Content CID", cid]]),
+        ...(mount ? [] : [["Content CID", cid]]),
         ["File type", preview.type], ["Preview payload", formatStorageSize(bytes.length, { exact: true })]
       ]);
       contents.textContent = preview.text;
       contents.hidden = false;
-      actions.prepend(action("Copy content", (event) => void copyText(preview.text, "Content", event.currentTarget)));
+      actions.prepend(compactAction(action("Copy text", (event) => void copyText(preview.text, "Content", event.currentTarget)), "copy"));
       showMessage(status, "Content available on this device.");
       reportServiceState("content-viewer", "preview-content", "available", "information");
     } catch (error) {
       if (!isCurrent(session)) return;
+      session.retry = true;
       const issue = statusMessages[error.status];
       showMessage(status, issue?.[1] ?? error.message, true);
       if (error.code === "preview-capability-unavailable" || error.code === "preview-connection-unavailable") {
@@ -131,7 +150,8 @@ export function initializeContentViewer(companion) {
         ["Active signed requests", String(entries.filter(({ status }) => status === "verified").length)],
         ["Expired signed requests", String(entries.filter(({ status }) => status === "expired").length)]
       ]);
-      session.actions.append(action("Copy Publication CID", (event) => void copyText(cid, "Publication CID", event.currentTarget)), contentViewLink(cid));
+      session.actions.prepend(compactAction(action("Copy Publication CID", (event) => void copyText(cid, "Publication CID", event.currentTarget)), "copy", "Copy CID"),
+        compactAction(contentViewLink(cid), "view", "View"));
       showMessage(session.status, "Metadata from the exact publication bytes.");
     } catch {
       if (!isCurrent(session)) return;

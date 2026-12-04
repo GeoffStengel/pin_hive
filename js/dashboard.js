@@ -5,7 +5,7 @@ import {
 } from "./requests.js";
 import { formatMoopBalance } from "./wallet.js";
 import { action, bindSearchToolbar, element, formatRequestDate, setRequestMetadata, showMessage } from "./ui.js";
-import { createContentCard, createContentCardGrid, contentActions, contentCid } from "./content-cards.js";
+import { compactAction, createContentCard, createContentCardGrid, contentActions, contentCid } from "./content-cards.js";
 
 export { action, appendContentView, copyText, downloadJson, element, formatRequestDate, setRequestMetadata, showMessage } from "./ui.js";
 
@@ -78,9 +78,6 @@ function createRequestCard(view, identity, editDraft, deleteRequest, volunteer, 
   if (signed) {
     fields.push(["Request signature", verification.signer ? "Signature verified" : "Signature invalid"]);
     fields.push(["Current MOOP eligibility", "Unverified for this request"]);
-    fields.push(["MOOP balance at preparation", preparation
-      ? "Browser record · " + formatMoopBalance(preparation.balance) + " MOOP · " + formatRequestDate(preparation.checkedAt)
-      : "No local check recorded"]);
   }
   if (publication) fields.push(["Publication status", publication]);
   if (validCid) fields.push(["Independent preservation", "Unverified"]);
@@ -91,15 +88,21 @@ function createRequestCard(view, identity, editDraft, deleteRequest, volunteer, 
   if (!validCid && !signed) card.panel.append(element("p", "Open this draft to correct its CID.", "record-note"));
 
   const primary = [];
-  if (validCid) primary.push(action("How to pin", () => volunteer.openInstructions(cid, title)));
-  if (verification?.signer) primary.push(action("Include in publication", () => share(record.id)));
+  if (validCid) primary.push(compactAction(action("How to pin", () => volunteer.openInstructions(cid, title)), "pin"));
+  if (verification?.signer) primary.push(compactAction(action("Add to publication", () => share(record.id)), "add"));
   if (!signed) primary.push(action("Open draft", () => editDraft(record)));
-  card.panel.append(...contentActions(card.panel, validCid ? cid : "", primary));
-  if (validCid) card.panel.append(volunteer.cardActions(cid, title));
+  if (validCid) for (const button of volunteer.cardActions(cid, title).children) {
+    const health = button.textContent === "Check CID health";
+    primary.push(compactAction(button, health ? "health" : "pin", health ? "CID health" : "Pin status"));
+  }
+  card.panel.append(...contentActions(card.panel, validCid ? cid : "", primary, { compact: true }));
 
   const technical = element("details", null, "request-import content-card-technical");
   const technicalList = element("dl", null, "content-card-metadata");
   const technicalFields = [["Requester wallet", requester || "Unspecified"], ["Request ID", record.id]];
+  if (signed) technicalFields.push(["MOOP balance at preparation", preparation
+    ? `Browser observation · ${formatMoopBalance(preparation.balance)} MOOP · ${formatRequestDate(preparation.checkedAt)}`
+    : "No local check recorded"]);
   if (ens) technicalFields.push([matchingWallet && identity.ens ? "Verified ENS" : "ENS at preparation", ens]);
   if (originalCid && originalCid !== cid) technicalFields.push(["Original CID", originalCid]);
   if (verification?.error) technicalFields.push(["Verification details", verification.error]);

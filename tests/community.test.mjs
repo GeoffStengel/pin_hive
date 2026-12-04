@@ -3,17 +3,19 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { Wallet } from "ethers";
 import { CID } from "multiformats/basics";
-import { APP_CONFIG } from "../js/config.js";
+import { APP_CONFIG, FOUNDING_PUBLICATION_SOURCE } from "../js/config.js";
 import {
   CONTENT_NAMES_KEY, createContentNameStore, createFeedStore, createPinContributionStore, createPinTrackingStore, createRemoteReportStore,
   FEED_STORAGE_KEY, LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUTIONS_KEY, PIN_TRACKING_KEY, pinCommands, readFeedFile
 } from "../js/community-store.js";
-import { createFeed, identifyFeed, MAX_FEED_BYTES, MAX_FEED_REQUESTS, parseFeedJson } from "../js/feeds.js";
+import { createFeed, decodeFeedBytes, identifyFeed, MAX_FEED_BYTES, MAX_FEED_REQUESTS, parseFeedJson } from "../js/feeds.js";
 import { checkGatewayHealth, discoverFeed, feedBlockCid, gatewayContentUrl, parseIpnsName } from "../js/gateway.js";
-import { configuredPublisher } from "../js/followed-feed.js";
+import { configuredPublisher, verifyPublisherSnapshot } from "../js/followed-feed.js";
+import { checkpointBytes, checkpointCid } from "../js/founding-checkpoint.js";
 import { clearDiagnosticReports, diagnosticReports } from "../js/logger.js";
 import { createRequestStore } from "../js/request-store.js";
 import { nextPublication } from "../js/publication-history.js";
+import { verifySavedPublication } from "../js/feed-publication.js";
 import { formatStorageSize } from "../js/storage-size.js";
 import { calculateStoragePlan, parsePlanMegabytes, planMegabytes, readStoragePreference } from "../js/storage-plan.js";
 import {
@@ -25,6 +27,33 @@ const cid = "bafkreig6g5k5tu5k6vgwvwstzn6lzppjtoxzdzczb4fthrcfngetoz4klm";
 const cidV0 = "QmRTV3h1jLcACW4FRfdisokkQAk4E4qDhUzGpgdrd4JAFy";
 const wallet = Wallet.createRandom();
 const encoder = new TextEncoder();
+
+test("saved publication verification binds the exact bytes, signatures, and offline result", async () => {
+  const text = new TextDecoder().decode(checkpointBytes);
+  const parsed = await parseFeedJson(text);
+  const report = { ...parsed, publication: { cid: checkpointCid } };
+  assert.deepEqual(await verifySavedPublication(report), { local: "unchecked", signed: true });
+  assert.deepEqual(await verifySavedPublication(report, async (requested) => {
+    assert.equal(requested, checkpointCid);
+    return checkpointBytes;
+  }), { local: "verified", signed: true });
+  assert.deepEqual(await verifySavedPublication(report, async () => encoder.encode(text + "\n")),
+    { local: "mismatch", signed: true });
+  assert.deepEqual(await verifySavedPublication(report, async () => { throw Object.assign(new Error(), { status: 404 }); }),
+    { local: "missing", signed: true });
+  assert.deepEqual(await verifySavedPublication(report, async () => { throw new Error("deadline"); }),
+    { local: "unavailable", signed: true });
+  await assert.rejects(verifySavedPublication({ ...report, text: text + "\n" }), /does not match its publication identity/);
+  const altered = JSON.parse(text);
+  altered.publisherSignature = "0x" + "3".repeat(130);
+  await assert.rejects(verifySavedPublication({ ...report, text: JSON.stringify(altered) }), /publisher signature/);
+  const unsigned = await createFeed([await signed("Read-only verification fixture")]);
+  assert.deepEqual(await verifySavedPublication(unsigned), { local: "unchecked", signed: false });
+  const invalidRequest = JSON.parse(unsigned.text);
+  invalidRequest.requests[0].envelope.signature = "0x" + "3".repeat(130);
+  invalidRequest.feedId = await identifyFeed(invalidRequest);
+  await assert.rejects(verifySavedPublication({ feed: invalidRequest, text: JSON.stringify(invalidRequest) }), /invalid or conflicting signed requests/);
+});
 
 test("storage planning separates exact measured, remaining and overage bytes", () => {
   assert.equal(calculateStoragePlan(null), null);
@@ -448,6 +477,7 @@ test("followed publisher verifies the checkpoint and retains its last verified r
   const fork = await snapshot(2);
   const spoof = await snapshot(4, third.cid, untrusted);
   const distant = await snapshot(9, third.cid);
+  const tamperedPublisher = JSON.stringify({ ...JSON.parse(third.text), publisherSignature: `0x${"0".repeat(130)}` });
   let resolved = third.text;
   const resolvedName = parseIpnsName(cidV0);
   const byCid = new Map([[first.cid, first.text], [second.cid, second.text], [third.cid, third.text]]);
@@ -477,12 +507,21 @@ test("followed publisher verifies the checkpoint and retains its last verified r
   await assert.rejects(store.refreshPublisher(followed, lookup), /previous feed ID does not match/);
   assert.equal((await store.list())[0].source.cid, first.cid);
   resolved = third.text;
+  byCid.delete(second.cid);
+  await assert.rejects(store.refreshPublisher(followed, async (kind, address, options) => {
+    const result = await lookup(kind, address, options);
+    if (!result.text) throw new Error("Predecessor unavailable");
+    return result;
+  }), /Predecessor unavailable/);
+  assert.equal((await store.list())[0].source.cid, first.cid);
+  byCid.set(second.cid, second.text);
   await store.refreshPublisher(followed, lookup);
   assert.ok(calls.some(({ address }) => address === second.cid));
   const [latest] = await store.list();
   assert.equal(latest.feed.sequence, 3);
   assert.equal(latest.source.cid, third.cid);
-  for (const [text, error] of [[first.text, /older or conflicting/], [spoof.text, /not signed by the selected publisher/],
+  for (const [text, error] of [[first.text, /older or conflicting/], [wrongFeedId.text, /older or conflicting/],
+    [spoof.text, /not signed by the selected publisher/], [tamperedPublisher, /publisher signature is invalid/],
     [distant.text, /more than four/], [null, /Gateway unavailable/]]) {
     resolved = text;
     await assert.rejects(store.refreshPublisher(latest, lookup), error);
@@ -500,8 +539,13 @@ test("publisher refresh preserves local publication evidence and rejects a late 
   const cid = await feedBlockCid(encoder.encode(first.text));
   const evidence = { cid, nodeId: cidV0, observedAt: 2_000 };
   const second = await createFeed([envelope], { ...options, sequence: 2, previousSnapshotCid: cid });
+  const secondEvidence = { ...evidence, cid: await feedBlockCid(encoder.encode(second.text)), observedAt: 3000 };
   const followed = await store.follow(cidV0, wallet.address, cid, async () => first);
   await store.recordPublication(first.text, evidence);
+  await store.save(second.text, { kind: "local" });
+  await assert.rejects(store.refreshPublisher(followed, async () => second), /already saved elsewhere/);
+  assert.equal((await store.list()).find((report) => report.text === second.text).source.kind, "local");
+  await store.recordPublication(second.text, secondEvidence);
   let finishLookup;
   const late = store.refreshPublisher(followed, () => new Promise((resolve) => { finishLookup = resolve; }));
   await store.refreshPublisher(followed, async () => second);
@@ -510,9 +554,30 @@ test("publisher refresh preserves local publication evidence and rejects a late 
   const [current, historical] = await store.list();
   assert.equal(current.source.kind, "publisher");
   assert.equal(current.text, second.text);
+  assert.deepEqual(current.publication, secondEvidence);
   assert.deepEqual(historical.source, { kind: "local" });
   assert.deepEqual(historical.publication, evidence);
   assert.equal(historical.text, first.text);
+});
+
+test("automatic bootstrap reuses the exact public checkpoint and preserves a manually followed copy", async () => {
+  const { name, wallet: publisher, checkpoint } = configuredPublisher(FOUNDING_PUBLICATION_SOURCE);
+  assert.equal(checkpointCid, checkpoint);
+  assert.equal(checkpointBytes.byteLength, 1409);
+  assert.equal(createHash("sha256").update(checkpointBytes).digest("hex"),
+    "6a19306872a45d7c618fc7d4d53a1c762ae3644c36329fb706779f541f6f7640");
+  const text = decodeFeedBytes(checkpointBytes);
+  assert.equal((await verifyPublisherSnapshot(text, publisher)).cid, checkpoint);
+  const storage = memoryStorage();
+  const store = createFeedStore(() => storage, null);
+  const manual = await store.follow(name, publisher, checkpoint, async () => ({ text }));
+  const adopted = await store.follow(name, publisher, checkpoint, async () => ({ text }), { configured: true });
+  assert.equal(adopted.source.lastRefreshAt, manual.source.lastRefreshAt);
+  assert.equal(adopted.source.lastNameCheckAt, undefined);
+  assert.equal(adopted.source.checkpoint, checkpoint);
+  const current = await store.refreshPublisher(adopted, async () => ({ unchangedCid: checkpoint }));
+  assert.equal(current.source.lastNameCheckAt, current.source.lastRefreshAt);
+  assert.equal((await store.list()).length, 1);
 });
 
 test("pin status persists across instances, tracks equivalent CIDs once, and rejects invalid status and command input", async () => {
@@ -589,6 +654,25 @@ test("discovery extracts CID share links and always uses the configured HTTPS ga
     `https://gateway.example/ipfs/${address}?query=ignored#fragment`, `https://${address}.ipfs.dweb.link/`]) {
     assert.deepEqual(await discoverFeed("ipfs", input, { fetcher }), { text, source: { kind: "ipfs", address } });
   }
+});
+
+test("publisher lookup skips the body for an unchanged root and verifies new hinted bytes", async () => {
+  const { text } = await createFeed([await signed("Gateway root hint")]);
+  const root = await feedBlockCid(encoder.encode(text));
+  let pulled = false;
+  let cancelled = false;
+  const stream = new ReadableStream({
+    pull() { pulled = true; },
+    cancel() { cancelled = true; }
+  }, { highWaterMark: 0 });
+  const response = (body, roots) => new Response(body, { headers: { "X-Ipfs-Roots": roots } });
+  const check = (knownCid, fetcher) => discoverFeed("ipns", "example.com", { knownCid, fetcher, cooldowns: new Map() });
+  assert.deepEqual(await check(root, async () => response(stream, root)), { unchangedCid: root });
+  assert.equal(pulled, false);
+  assert.equal(cancelled, true);
+  assert.equal((await check(cid, async () => response(text, root))).text, text);
+  await assert.rejects(check(cid, async () => response(`${text}\n`, root)), /bytes do not match/);
+  assert.equal((await check(cid, async () => response(text, `${root},${cid}`))).text, text);
 });
 
 test("gateway response sizes, redirects, HTTP errors, network failures, and timeouts are bounded", async () => {

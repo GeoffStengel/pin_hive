@@ -2,8 +2,10 @@
 
 PinHive explores community preservation of IPFS content. Requesters hold at least 1 MOOP on Ethereum mainnet. Volunteers choose what to pin and can participate without a wallet. The project targets three independent replicas per CID and plans to add independent disk headroom checks.
 
-## Delivered through v0.9.21
+## Delivered through v0.9.24
 
+- [x] Unify the CID, preview and preservation workspace. Add compact publication cards, bounded offline verification and separately confirmed republication.
+- [x] Bundle the verified Founding Hive checkpoint and separate automatic name checks from local recovery. Exercise revision advancement, last verified retention and cancellation in isolated browsers.
 - [x] Add contextual Help guides, coverage-gated traffic estimates, and quieter accounting recovery on metered or intermittent connections.
 - [x] Add opt-in persistent IPFS byte accounting, UTC billing periods, advisory budgets, and bounded historical graphs.
 - [x] Make copy successes and routine pairing expiry contextual while retaining accessible status and Diagnostics.
@@ -78,9 +80,9 @@ Keep the exact loopback Host and Origin checks, short-lived in-memory sessions, 
 
 ## Next core milestone for community discovery
 
-The local pilot has its verified Founding Hive wallet, dedicated IPNS name and version-1 checkpoint. Native Kubo resolves the first reference. The next live publication and update to that same name require separate approval. Complete the two-revision pilot in an independent wallet-free browser and record public routing separately from immutable recovery. [Operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
+The operator completed nine of twelve live pilot checks, including publication and recursive pinning of revision two and local resolution of the existing IPNS name to that exact CID. The remaining checks are independent public resolution, automatic advancement by a wallet-free reader, and retention of revision two after a subsequent gateway failure. Resume with the read-only reader checks. [Operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
 
-Validate a fixed public resolver and an authenticated IPNS record implementation before enabling a new path. Rehearse secure IPNS key backup and migration, including the publishing state and an independent reader check. Define key recovery and moderation before any public submission pilot. Consider signed empty publication snapshots as a future compatibility-reviewed protocol change so a publisher can explicitly advertise that no active requests remain. The current manifest requires at least one request. [Resolver compatibility](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility) · [Key recovery](FOUNDING_HIVE.md#publisher-key-recovery)
+Validate a fixed public resolver and an authenticated IPNS record implementation before enabling a new path. Repeat the remaining reader checks from a separate network while the pilot request is active, or record any later expiry separately from revision discovery. Work through the encrypted IPNS backup and offline recovery rehearsal under separate approval. The public submission milestone follows successful discovery and needs authorization, admission controls, moderation and recovery review. Consider signed empty snapshots as a future protocol change. The current manifest requires at least one request. [Resolver compatibility](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility) · [Key recovery](FOUNDING_HIVE.md#publisher-key-recovery)
 
 | Approach | How discovery works | Main trade-off |
 | --- | --- | --- |
@@ -170,3 +172,4 @@ Inspecting data locally uses the visitor's resources. Sending data to shared inf
 | Fee recipient reference | `0xc4042DfAbF63F9d32849ca257b1EE1699a21a134` |
 | Uniswap V3 pool reference | `0xc7DE0B5E955A58f69e01e45470F5A8DC52eafC43` |
 | Explorer | [MOOP on Etherscan](https://etherscan.io/token/0x75965be2a4c8ba0e9003a512c1914b71e4101ef0) |
+- [x] Keep personal pin results and authorized previews together, simplify publication review and result states, and default Explore to active requests.

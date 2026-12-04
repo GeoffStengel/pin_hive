@@ -12,7 +12,7 @@ export function configuredPublisher({ name, wallet, checkpoint }) {
 
 function publisherFailure(message, code = "publisher-continuity-failed") {
   reportDiagnostic({ component: "discovery", operation: "retrieve-publication", stage: "response", code });
-  return new Error(message);
+  return Object.assign(new Error(message), { code });
 }
 
 export async function verifyPublisherSnapshot(text, expectedPublisher) {
@@ -30,7 +30,7 @@ export async function publisherCheckpoint(name, wallet, checkpoint, lookup = dis
   const address = parseIpnsName(name);
   const expectedPublisher = normalizePublisherAddress(wallet);
   const cid = parseRawFeedCid(checkpoint);
-  const { text } = await lookup("ipfs", cid, { timeoutMs: PUBLICATION_DEADLINE_MS });
+  const { text } = await lookup("ipfs", cid, { timeoutMs: PUBLICATION_DEADLINE_MS, reuseSaved: true });
   const report = await verifyPublisherSnapshot(text, expectedPublisher);
   if (report.cid !== cid) throw publisherFailure("The snapshot bytes do not match your trusted checkpoint.", "publication-cid-mismatch");
   return { report, source: { kind: "publisher", address, expectedPublisher, cid, lastRefreshAt: Date.now() } };
@@ -39,8 +39,10 @@ export async function publisherCheckpoint(name, wallet, checkpoint, lookup = dis
 export async function discoverPublisherUpdate(previous, lookup = discoverFeed) {
   const { address, cid, expectedPublisher } = previous.source;
   const baseline = previous.feed.sequence;
-  const result = await lookup("ipns", address, { timeoutMs: PUBLICATION_DEADLINE_MS });
-  const latest = await verifyPublisherSnapshot(result.text, expectedPublisher);
+  const result = await lookup("ipns", address, { timeoutMs: PUBLICATION_DEADLINE_MS, knownCid: cid });
+  if (result.unchangedCid && result.unchangedCid !== cid) throw publisherFailure("The returned publication hint is inconsistent.");
+  const latest = await verifyPublisherSnapshot(result.unchangedCid ? previous.text : result.text, expectedPublisher);
+  if (result.unchangedCid && latest.cid !== cid) throw publisherFailure("The saved publication bytes do not match its CID.", "publication-cid-mismatch");
   const advance = latest.feed.sequence - baseline;
   if (advance < 0 || (advance === 0 && latest.cid !== cid)) {
     throw publisherFailure("The update would replace this subscription with an older or conflicting snapshot.");
@@ -56,7 +58,7 @@ export async function discoverPublisherUpdate(previous, lookup = discoverFeed) {
       if (parentCid !== cid) throw publisherFailure("This update does not link to the last verified snapshot.");
     } else {
       if (!parentCid) throw publisherFailure("This update is missing a link to an earlier snapshot.");
-      const fetched = await lookup("ipfs", parentCid, { timeoutMs: PUBLICATION_DEADLINE_MS });
+      const fetched = await lookup("ipfs", parentCid, { timeoutMs: PUBLICATION_DEADLINE_MS, reuseSaved: true });
       parent = await verifyPublisherSnapshot(fetched.text, expectedPublisher);
       if (parent.cid !== parentCid || parent.feed.sequence !== sequence - 1) {
         throw publisherFailure("The publisher's snapshot history could not be verified.");
@@ -67,6 +69,7 @@ export async function discoverPublisherUpdate(previous, lookup = discoverFeed) {
     }
     link = parent;
   }
-  return { report: latest, source: { ...previous.source, cid: latest.cid, lastRefreshAt: Date.now() } };
+  const now = Date.now();
+  return { report: latest, source: { ...previous.source, cid: latest.cid, lastRefreshAt: now, lastNameCheckAt: now } };
 }
 /* END: Publisher identity and snapshot continuity */
