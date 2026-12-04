@@ -1,5 +1,21 @@
 # PinHive v0.9.5 quality and security audit
 
+## v0.9.28 efficiency and transparency update
+
+- **Artifact size.** The verified production candidate keeps 42 public files. The 1,254 × 1,254 source PNG is 821,967 bytes. The 128 × 128 transparent derivative is 16,330 bytes. The public artifact decreased from 1,677,088 to 871,771 bytes, a reduction of 805,317 bytes or 48.02%. The current allowlist rejects the original artwork and excludes private fixtures. The source artwork and its provenance bytes remain identical.
+- **Reproducibility and rollback.** The second local build matched all 42 site files, the response headers and the manifest byte for byte. The existing vendor bundle also reproduced in memory. The v0.9.28 manifest SHA-256 is `902d31d6ab8ca7c5b1c27d276185cdc0fed0c7e9a457dcc73cb31a927eb07572`. The v0.9.27 artifact verified with its original manifest SHA-256, `2ae7850a711be348ca02f34c818b87198ced1145505ce87f1f23af271afb24ee`. An isolated Edge switch from v0.9.27 to v0.9.28 and back preserved a saved contribution preference, the original Founding Hive checkpoint and each release's expected logo. Production security headers match the previous artifact. [Local build and rollback commands](RELEASE.md#build-and-verify-locally)
+- **Visual evidence.** Inspected the actual artifact in Edge at 375 px with 3× device pixels and at 1,440 px with 2×. Checked logo rendering on dark and light surfaces, favicon response and decoding, and wrapping of the revised planning label. The rendering compares the existing artwork and its derivative. PinHive retains its established dark theme.
+- **Final tests.** All 106 automated and 60 isolated Edge tests passed with zero failures or skips, including the original public JSON fixture. The first full Edge run had one assertion still looking for the prior advisory wording. The updated assertion and complete rerun passed. JavaScript syntax checks and Git diff integrity passed.
+- **Dependency review.** The official npm advisory audit on 2026-12-04 returned zero known advisories for the 38 locked entries. The installed dependency versions and vendor files were unchanged.
+- **Scope and release gates.** The change clarifies the distinction between contribution planning, Kubo repository targets, advisory bandwidth rates and peer thresholds. The Pi observations are operator-reported and preliminary. The six-hour experiment was left running. Independent discovery remains 9 of 12. Public Stage A still requires the independent discovery and preservation evidence and verification on the intended HTTPS origin, including rollback. Publisher backup and website IPNS remain separately authorized operator work. [Eco Node observations](ROADMAP.md#raspberry-pi-400-eco-node-experiment) · [Public beta gates](ROADMAP.md#public-beta-security-gates)
+
+### Files changed in v0.9.28
+
+- Added `images/pin_hive_logo_128.png` and generated the local, Git-ignored `release/pinhive-v0.9.28/` candidate.
+- App and version metadata · `README.md`, `css/style.css`, `index.html`, `js/bandwidth-dashboard.js`, `js/config.js`, `package.json`, and `package-lock.json`.
+- Release tooling and tests · `tools/release.mjs`, `tests/browser.test.mjs`, and `tests/release.test.mjs`.
+- Documentation · `docs/CHANGELOG.md`, `docs/LOCAL_COMPANION.md`, `docs/QUALITY_AUDIT.md`, `docs/RELEASE.md`, and `docs/ROADMAP.md`. The existing Git-ignored `docs/DIRECTORY_TREE.md` lists the new derivative.
+
 ## v0.9.27 production security and release preparation
 
 - **High dependency advisory resolved.** The maintainer lists ws 8.0.0 through versions below 8.23.0 as affected in the 8.x line. The npm path was `pinhive → ethers@6.17.0 → ws@8.21.0`. The latest ethers release still selected that version. The scoped override resolves only ethers' ws dependency to 8.23.0, preserves every other pin and regenerates the license notice. The affected WebSocket transport was present in the installed Node dependency tree. The shipped browser bundle excludes ws. The companion, operator service and development server do not use the Node transport. Build tooling uses ethers' browser entry and tests use local signing helpers without establishing WebSocket sessions. [Maintainer advisory](https://github.com/websockets/ws/security/advisories/GHSA-37g9-w4hg-h9qr)

@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const siteDirectory = "site";
+const publicLogo = "images/pin_hive_logo_128.png";
 export const publicFiles = Object.freeze([
   "css/style.css",
-  "images/pin_hive_logo_transparent_BKGD.png",
+  publicLogo,
   "index.html",
   "js/bandwidth-budget.js",
   "js/bandwidth-dashboard.js",
@@ -49,6 +50,11 @@ export const publicFiles = Object.freeze([
   "js/wallet.js",
   "js/workspaces.js"
 ]);
+
+// Retained artifacts still use their original, explicit asset list for verification and rollback.
+const legacyPublicFiles = Object.freeze(publicFiles.map((path) =>
+  path === publicLogo ? "images/pin_hive_logo_transparent_BKGD.png" : path));
+const filesForRelease = (version) => ["0.9.26", "0.9.27"].includes(version) ? legacyPublicFiles : publicFiles;
 
 const htmlPolicy = [
   "default-src 'none'", "base-uri 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'",
@@ -115,7 +121,7 @@ export async function buildRelease({ source = project, output, version }) {
   releaseVersion(version);
   await requireDirectory(resolve(source));
   const contents = new Map();
-  for (const path of publicFiles) {
+  for (const path of filesForRelease(version)) {
     const bytes = await readPublicFile(source, path);
     contents.set(path, path === "index.html" ? Buffer.from(siteDocument(bytes)) : bytes);
   }
@@ -154,12 +160,13 @@ async function verifyDirectory(root, paths) {
 
 export async function verifyRelease(output, version) {
   releaseVersion(version);
-  const paths = publicFiles.map((path) => `${siteDirectory}/${path}`);
+  const allowed = filesForRelease(version);
+  const paths = allowed.map((path) => `${siteDirectory}/${path}`);
   await verifyDirectory(output, [metadataFile, manifestFile, ...paths]);
   const headers = await readRegularFile(join(output, metadataFile));
   if (headers.toString("utf8") !== json(productionHeaders)) throw new Error("Release headers do not match the approved policy.");
   const files = [];
-  for (const path of publicFiles) {
+  for (const path of allowed) {
     const bytes = await readPublicFile(join(output, siteDirectory), path);
     if (path === "index.html" && !bytes.equals(Buffer.from(siteDocument(bytes)))) {
       throw new Error("Release HTML does not enforce the read-only connection policy.");
@@ -174,14 +181,15 @@ export async function verifyRelease(output, version) {
 }
 
 // Local verification harness. The public host must implement the same header and route rules.
-export function releaseHandler(output) {
+export function releaseHandler(output, version) {
+  const allowed = filesForRelease(version);
   return async (request, response) => {
     const path = request.url.split("?")[0];
     const file = path === "/" ? "index.html" : path.slice(1);
     if (!["GET", "HEAD"].includes(request.method)) {
       return response.writeHead(405, { ...productionHeaders, Allow: "GET, HEAD" }).end();
     }
-    if (!publicFiles.includes(file)) return response.writeHead(404, productionHeaders).end();
+    if (!allowed.includes(file)) return response.writeHead(404, productionHeaders).end();
     try {
       const bytes = await readPublicFile(join(output, siteDirectory), file);
       response.writeHead(200, { ...productionHeaders,
@@ -195,12 +203,14 @@ export function releaseHandler(output) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { version } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
-    releaseVersion(version);
+    const { version: currentVersion } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
+    const [command, requestedVersion, ...extra] = process.argv.slice(2);
+    if (!["build", "verify"].includes(command) || extra.length || (command === "build" && requestedVersion !== undefined)) {
+      throw new Error("Use release:build or release:verify [version].");
+    }
+    const version = releaseVersion(requestedVersion ?? currentVersion);
     const directory = join(project, "release");
     const output = join(directory, `pinhive-v${version}`);
-    const command = process.argv[2];
-    if (process.argv.length !== 3 || !["build", "verify"].includes(command)) throw new Error("Use release:build or release:verify.");
     if (command === "build") await mkdir(directory, { recursive: true });
     await requireDirectory(directory);
     if (command === "build") await buildRelease({ output, version });

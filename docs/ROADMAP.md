@@ -2,8 +2,9 @@
 
 PinHive explores community preservation of IPFS content. Requesters hold at least 1 MOOP on Ethereum mainnet. Volunteers choose what to pin and can participate without a wallet. The project targets three independent replicas per CID and plans to add independent disk headroom checks.
 
-## Delivered through v0.9.27
+## Delivered through v0.9.28
 
+- [x] Bring the public candidate below 1 MB with a transparent logo derivative and clarify advisory resource readings and storage planning.
 - [x] Resolve the ws advisory, build an allowlisted public artifact and add a reproducible manifest, a hardened host policy and a release and rollback procedure.
 - [x] Harden signed JSON parsing, paired observations, admission checks and static browser policy. Document the threat model and release gates.
 - [x] Reset temporary Pin state, preserve pending work, and classify supported offline preview outcomes. Use community access and advisory data allowance terminology.
@@ -177,6 +178,16 @@ Evaluate **Metered / Solar** for intermittent, manual operation and lower backgr
 3. Test local pin retention, retrieval from a separate node, provider discovery and IPNS lookup. Check throughput above and below any proposed limit, restart behavior and recovery after loss of connectivity. If unavailable or degraded, restore the exact backup or policy, restart where required, and repeat the baseline checks. Never trigger unpinning or deletion when a budget is crossed.
 
 Before adding active protection, require an independently verified limit for the intended traffic scope and explicit user authorization with a tested rollback. The original Founding Hive request expired. The two-revision public pilot, secure key backup and publication discovery work remain separate milestones. [Founding Hive operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
+
+## Raspberry Pi 400 Eco Node experiment
+
+**Operator-reported setup.** The independent Pi 400 is running Kubo v0.43.1 with the `lowpower` profile, a 1 GB repository target and an 80% garbage-collection watermark. That watermark applies to automatic cleanup when enabled. The connection manager uses low and high thresholds of 20 and 40 with a 60-second grace period. Routing is `autoclient`. Relay service, AutoNAT service and automatic router port mapping are disabled. The administrative API and gateway are bound to localhost. The operator reports an active firewall and SSH public-key authentication.
+
+**Preliminary measurements.** The operator reports recurring bursts about ten minutes apart, low traffic between bursts, approximately 105–120 MiB of IPFS process memory after startup, and CPU temperatures around 33–36 °C with no observed hardware throttling. The six-hour experiment is in progress with one-minute measurements. No final traffic totals, power measurements or independent reachability results have been reported.
+
+**Source findings and hypothesis.** The upstream profile sets the stated connection thresholds, grace period, routing mode and disabled relay and AutoNAT services. Client routing continues and connection counts can exceed the trimming thresholds. The DHT library pinned by this Kubo version defaults to a ten-minute routing-table refresh, which is consistent with the observed bursts. The cause is unconfirmed. Content reproviding has its own schedule. Correlate protocol and provider counters with the finished traffic trace before choosing a tuning experiment. [Profile source](https://github.com/ipfs/kubo/blob/v0.43.1/config/profile.go) · [Kubo dependency version](https://github.com/ipfs/kubo/blob/v0.43.1/go.mod) · [DHT refresh defaults](https://github.com/libp2p/go-libp2p-kad-dht/blob/v0.42.2/internal/config/config.go) · [Provider schedule](https://github.com/ipfs/kubo/blob/v0.43.1/docs/config.md#providedhtinterval)
+
+**Experimental targets.** Measure sustained WAN traffic and local resource use across startup, idle periods and representative transfers. Establish independent retrieval and recovery before recommending a profile. These measurements and settings establish neither a guaranteed bandwidth ceiling, a physical disk quota, nor production availability. PinHive applies no Eco Node settings. [Dashboard measurement scope](LOCAL_COMPANION.md#bandwidth-accounting-and-advisory-budgets)
 
 ## Future Raspberry Pi 400 pilot
 

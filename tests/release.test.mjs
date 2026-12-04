@@ -9,6 +9,8 @@ import { APP_VERSION } from "../js/config.js";
 import { buildRelease, productionHeaders, publicFiles, verifyRelease } from "../tools/release.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
+const currentLogo = "images/pin_hive_logo_128.png";
+const originalLogo = "images/pin_hive_logo_transparent_BKGD.png";
 
 test("the installed and locked ethers dependency uses only the patched ws version", async () => {
   const require = createRequire(import.meta.url);
@@ -34,7 +36,7 @@ test("the release allowlist excludes private fixtures and produces identical pub
     "pinhive_env.sh.gpg", "pinhive_env.sh", "temp_env.sh", ".env.local", ".git/config",
     ".pinhive/ledger.json", ".pinhive/bandwidth-v1.json", ".pinhive/session.json", "backup/publisher.key",
     "docs/SECURITY.md", "js/development-configuration.js", "js/vendor/private-note.txt", "tests/private-fixture.json",
-    "node_modules/local-only/index.js", "images/unused.png", "founding/service.mjs", "companion/server.mjs"
+    "node_modules/local-only/index.js", "images/unused.png", originalLogo, "founding/service.mjs", "companion/server.mjs"
   ];
   for (const path of [...publicFiles, ...excluded]) {
     const target = join(source, path);
@@ -49,6 +51,12 @@ test("the release allowlist excludes private fixtures and produces identical pub
   assert.deepEqual(await readFile(join(first, "manifest.json")), await readFile(join(second, "manifest.json")));
   assert.deepEqual(built.files.map(({ path }) => path), publicFiles);
   assert.equal(built.stage, "read-only");
+  assert.ok(built.files.reduce((bytes, file) => bytes + file.bytes, 0) < 1_000_000);
+  const logo = await readFile(join(first, "site", currentLogo));
+  assert.equal(logo.toString("ascii", 12, 16), "IHDR");
+  assert.equal(logo.readUInt32BE(16), 128);
+  assert.equal(logo.readUInt32BE(20), 128);
+  assert.equal(logo[25], 6); // PNG truecolor with alpha.
   for (const path of built.files) {
     const bytes = await readFile(join(first, "site", path.path));
     assert.equal(bytes.includes(sentinel), false);
@@ -62,6 +70,13 @@ test("the release allowlist excludes private fixtures and produces identical pub
   const html = await readFile(join(first, "site", "index.html"), "utf8");
   const documentPolicy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
   assert.equal(documentPolicy, policy.replace("; frame-ancestors 'none'", ""));
+  const prior = join(directory, "prior");
+  await writeFile(join(source, originalLogo), await readFile(join(project, originalLogo)));
+  await writeFile(join(source, "index.html"), html.replaceAll(currentLogo, originalLogo).replace("128x128", "32x32"));
+  const previous = await buildRelease({ source, output: prior, version: "0.9.27" });
+  assert.deepEqual(await verifyRelease(prior, "0.9.27"), previous);
+  assert.ok(previous.files.some(({ path }) => path === originalLogo));
+  await assert.rejects(verifyRelease(prior, APP_VERSION), /allowlist/);
   await assert.rejects(buildRelease({ source, output: first, version: APP_VERSION }), { code: "EEXIST" });
   await writeFile(join(first, "site", "js", "private-fixture.js"), sentinel);
   await assert.rejects(verifyRelease(first, APP_VERSION), /allowlist/);

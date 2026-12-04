@@ -1,7 +1,7 @@
 
 /* =========================================================
    PINHIVE — APPLICATION STYLES
-   Version: 0.9.27
+   Version: 0.9.28
    ========================================================= */
 
 /* START: Design system */
@@ -402,6 +402,7 @@ body {
 .request-eligibility p[data-eligible="true"] { color: var(--accent); }
 .storage-preferences { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .storage-preferences > .form-field { flex: 1 1 140px; margin: 0; }
+.storage-preferences #storage-plan-help,
 .storage-preferences #preferences-message { flex: 1 0 100%; }
 /* START: My Hive dashboard */
 .hive-dashboard {

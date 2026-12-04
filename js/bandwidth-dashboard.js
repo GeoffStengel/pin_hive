@@ -182,7 +182,7 @@ export function initializeBandwidthDashboard(companion) {
       const pace = get("bandwidth-budget-pace");
       pace.hidden = estimate?.budgetPace == null || remaining === "0";
       pace.textContent = pace.hidden ? "" :
-        `To stay within the allowance, average ${formatBandwidthRate(estimate.budgetPace)} or less until the reset, based on measured traffic.`;
+        `Suggested rate based on recorded traffic. Average ${formatBandwidthRate(estimate.budgetPace)} or less until the reset.`;
     }
     const advisory = get("bandwidth-advisory");
     const level = settings?.alerts ? supportedThreshold(usage, billing?.threshold) : null;

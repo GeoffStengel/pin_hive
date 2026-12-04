@@ -82,7 +82,7 @@ after(async () => {
 async function fixture(testContext, options = {}) {
   const appUrl = options.production ? productionSiteUrl : siteUrl;
   const context = await browser.newContext({
-    permissions: ["clipboard-read", "clipboard-write"], reducedMotion: "reduce"
+    permissions: ["clipboard-read", "clipboard-write"], reducedMotion: "reduce", ...options.contextOptions
   });
   const external = [];
   await context.route("**/*", async (route) => {
@@ -773,19 +773,19 @@ test("zero-storage plans and My Hive subsections remain usable with keyboard and
   })), { key: PIN_CONTRIBUTIONS_KEY, contentCid: cid });
   await page.reload();
   await openWorkspace(page, "Storage");
-  await page.getByLabel("Storage allowance").selectOption("custom");
-  await page.getByLabel("Custom allowance (MB)").fill("1");
+  await page.getByLabel("Planned contribution storage").selectOption("custom");
+  await page.getByLabel("Custom contribution storage (MB)").fill("1");
   await waitForText(page, "#capacity-value", "1 MB");
   assert.equal(await page.locator("#storage-plan-ring").getByText("%", { exact: false }).count(), 0);
   assert.equal(await page.locator("#storage-allocation-bar").count(), 0);
   assert.equal(await page.locator("#storage-plan-ring").evaluate((ring) => ring.style.getPropertyValue("--plan-used")), "0.002%");
-  await page.getByLabel("Custom allowance (MB)").fill("0");
+  await page.getByLabel("Custom contribution storage (MB)").fill("0");
   await waitForText(page, "#storage-overage", "20 bytes above planned capacity");
   await waitForText(page, "#storage-plan-description", "No planned pin capacity");
   assert.equal(await page.locator("#storage-plan-ring").getAttribute("data-empty-plan"), "true");
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.reload();
-  assert.equal(await page.getByLabel("Custom allowance (MB)").inputValue(), "0");
+  assert.equal(await page.getByLabel("Custom contribution storage (MB)").inputValue(), "0");
   assert.equal(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches), true);
 
   await openWorkspace(page, "My Hive");
@@ -1014,15 +1014,15 @@ test("wallet dropdown supports keyboard, clipboard and mobile dismissal independ
   assert.equal(await wallet.isVisible(), false);
   assert.equal(await settings.getByRole("button", { name: "Check MOOP balance" }).count(), 0);
   await settings.getByText("Preferences", { exact: true }).click();
-  assert.equal(await settings.getByLabel("Storage allowance").count(), 0);
+  assert.equal(await settings.getByLabel("Planned contribution storage").count(), 0);
   await settings.getByRole("button", { name: "Open storage preferences" }).click();
   await settings.waitFor({ state: "hidden" });
   await page.waitForFunction(() => document.activeElement?.id === "storage-preferences-heading");
-  await page.getByLabel("Storage allowance").selectOption("600");
+  await page.getByLabel("Planned contribution storage").selectOption("600");
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.reload();
   await openWorkspace(page, "Storage");
-  assert.equal(await page.getByLabel("Storage allowance").inputValue(), "600");
+  assert.equal(await page.getByLabel("Planned contribution storage").inputValue(), "600");
   assert.ok(!mock.history.includes("eth_requestAccounts"));
 });
 
@@ -1065,7 +1065,7 @@ test("request eligibility uses the single wallet dropdown and keeps the draft ac
 test("the storage dashboard updates before saving, and only saved preferences survive a reload", { timeout: 30_000 }, async (testContext) => {
   const { page } = await fixture(testContext, { wallet: false });
   await openWorkspace(page, "Storage");
-  const allowance = page.getByLabel("Storage allowance");
+  const allowance = page.getByLabel("Planned contribution storage");
   const capacity = page.locator("#remaining-storage-value");
   assert.ok((await page.locator("#storage-plan-ring").boundingBox()).width > 80);
   assert.equal(await capacity.textContent(), "250 MB");
@@ -1090,17 +1090,17 @@ test("legacy plans keep their exact allowance across reloads until explicitly re
   for (let pass = 0; pass < 2; pass++) {
     await page.reload();
     await waitForText(page, "#frame-capacity", "350.7 MB planned");
-    assert.equal(await page.getByLabel("Storage allowance").inputValue(), "custom");
-    assert.equal(await page.getByLabel("Custom allowance (MB)").inputValue(), "350.7");
+    assert.equal(await page.getByLabel("Planned contribution storage").inputValue(), "custom");
+    assert.equal(await page.getByLabel("Custom contribution storage (MB)").inputValue(), "350.7");
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), APP_CONFIG.preferencesStorageKey), null);
   }
   await page.getByRole("button", { name: "Save Preferences" }).click();
   assert.equal(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).planBytes, APP_CONFIG.preferencesStorageKey), "350700000");
-  await page.getByLabel("Storage allowance").selectOption("500");
+  await page.getByLabel("Planned contribution storage").selectOption("500");
   await waitForText(page, "#frame-capacity", "500 MB planned");
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.reload();
-  assert.equal(await page.getByLabel("Storage allowance").inputValue(), "500");
+  assert.equal(await page.getByLabel("Planned contribution storage").inputValue(), "500");
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), APP_CONFIG.legacyPreferencesStorageKey), legacy);
 });
 
@@ -1144,6 +1144,63 @@ async function importFeed(page, text, { file = false, expectedCid, expectedPubli
   if (expectedPublisher) await details.locator("#feed-import-publisher").fill(expectedPublisher);
   await page.getByRole("button", { name: "Verify and Import Pin Request Feed" }).click();
 }
+
+test("the shipped logo and favicon decode with transparency on light and dark surfaces at high DPI", {
+  timeout: 30_000
+}, async (testContext) => {
+  const logoPath = "images/pin_hive_logo_128.png";
+  const configurations = [
+    { width: 375, scale: 3, theme: "dark", background: "#0b1517" },
+    { width: 1440, scale: 2, theme: "light", background: "#f4f7f6" }
+  ];
+  for (const { width, scale, theme, background } of configurations) {
+    const { page } = await fixture(testContext, { production: true, wallet: false, contextOptions: {
+      viewport: { width, height: 850 }, deviceScaleFactor: scale, colorScheme: theme
+    } });
+    const logo = page.locator(".brand img");
+    const favicon = page.locator('link[rel="icon"]');
+    assert.equal(await favicon.getAttribute("href"), logoPath);
+    assert.equal(await favicon.getAttribute("sizes"), "128x128");
+    assert.equal(await favicon.getAttribute("type"), "image/png");
+    const response = await page.request.get(`${productionSiteUrl}${logoPath}`);
+    assert.equal(response.status(), 200);
+    assert.equal(response.headers()["content-type"], "image/png");
+    assert.equal((await page.request.get(`${productionSiteUrl}images/pin_hive_logo_transparent_BKGD.png`)).status(), 404);
+    assert.equal(await logo.getAttribute("src"), logoPath);
+    const result = await logo.evaluate(async (image, { theme, background }) => {
+      await image.decode();
+      const icon = new Image();
+      icon.src = document.querySelector('link[rel="icon"]').href;
+      await icon.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 30 * devicePixelRatio;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      const alpha = data.filter((_, index) => index % 4 === 3);
+      context.fillStyle = background;
+      context.globalCompositeOperation = "destination-over";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      const composite = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const backgroundIndex = alpha.indexOf(0) * 4;
+      return {
+        size: [image.naturalWidth, image.naturalHeight, icon.naturalWidth, icon.naturalHeight],
+        scale: devicePixelRatio, themeMatches: matchMedia(`(prefers-color-scheme: ${theme})`).matches,
+        cssSize: [image.getBoundingClientRect().width, image.getBoundingClientRect().height],
+        transparent: backgroundIndex >= 0, opaque: alpha.includes(255),
+        background: [...composite.slice(backgroundIndex, backgroundIndex + 3)]
+      };
+    }, { theme, background });
+    assert.deepEqual(result, {
+      size: [128, 128, 128, 128], scale, themeMatches: true, cssSize: [30, 30], transparent: true, opaque: true,
+      background: theme === "dark" ? [11, 21, 23] : [244, 247, 246]
+    });
+    await openWorkspace(page, "Storage");
+    await page.getByLabel("Planned contribution storage").waitFor();
+    await waitForText(page, "#storage-plan-help", "repository target is separate");
+    await waitForText(page, "#resource-protection", "Monitoring and alerts do not throttle network traffic");
+  }
+});
 
 function feedRecord(envelope) {
   return { requestId: envelope.request.requestId, envelope };
@@ -1634,7 +1691,7 @@ test("Node Activity measures only while visible, preserves stale data, and keeps
   assert.equal(await protection.getAttribute("open"), "");
   await waitForText(page, "#node-activity-status", "Connect IPFS Desktop");
   assert.equal(await page.locator("#node-peers").textContent(), "—");
-  await panel.getByText("This dashboard applies no limits.", { exact: false }).waitFor();
+  await panel.getByText("Monitoring and alerts do not throttle network traffic.", { exact: false }).waitFor();
   await protection.locator("summary").press("Enter");
   assert.equal(await protection.getAttribute("open"), null);
   assert.deepEqual(calls, []);
@@ -1842,8 +1899,11 @@ test("Help guides are wallet-free and contextual topics restore keyboard focus",
   assert.equal(await guides.locator(".help-topic").count(), 8);
   const storage = guides.locator("#guide-storage > summary");
   assert.equal(await storage.evaluate((element) => element === document.activeElement), true);
+  await waitForText(page, "#guide-storage", "The target applies no hard filesystem quota.");
   await storage.press("Space");
   assert.equal(await guides.locator("#guide-storage").getAttribute("open"), null);
+  await guides.locator("#guide-configure > summary").press("Enter");
+  await waitForText(page, "#guide-configure", "Peer counts can exceed those thresholds.");
   const metered = guides.locator("#guide-metered > summary");
   await metered.press("Enter");
   await guides.getByRole("button", { name: "How to pause IPFS safely" }).click();
@@ -1919,7 +1979,7 @@ test("a paired offline node leaves coverage unknown and hides estimates until me
   await closeSettings(page);
   await page.reload();
   await waitForText(page, "#bandwidth-projection", "Estimated data usage · 100 MB per day and 3.1 GB this tracking period");
-  await waitForText(page, "#bandwidth-budget-pace", "To stay within the allowance");
+  await waitForText(page, "#bandwidth-budget-pace", "Suggested rate based on recorded traffic");
   assert.equal(await page.locator("#bandwidth-budget-share").textContent(), "19%");
   await waitForText(page, "#bandwidth-billing-coverage", "96% measured");
   online = false;
@@ -3737,7 +3797,7 @@ test("migrates legacy drafts, edits a CID without a wallet, and preserves storag
   assert.equal(await page.locator("#capacity-value").textContent(), "1 GB");
   assert.equal(await page.locator("#pin-count-value").textContent(), "10");
   await page.locator("#storage-amount").selectOption("custom");
-  const customAllowance = page.getByLabel("Custom allowance (MB)");
+  const customAllowance = page.getByLabel("Custom contribution storage (MB)");
   await customAllowance.fill("-1");
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await waitForText(page, "#preferences-message", "with up to six decimal places");
@@ -4095,7 +4155,7 @@ test("unassigned contribution history preserves V10 storage math and reports cap
   await waitForText(page, "#storage-history-source", "Older records · node unknown");
   assert.equal(await page.locator("#storage-overage").isHidden(), true);
   await page.locator("#storage-amount").selectOption("custom");
-  await page.getByLabel("Custom allowance (MB)").fill("5");
+  await page.getByLabel("Custom contribution storage (MB)").fill("5");
   await waitForText(page, "#storage-overage", "1.65 MB above planned capacity");
   assert.equal(await page.locator("#remaining-storage-value").textContent(), "0 MB");
   assert.equal(await page.locator("#storage-plan-ring").evaluate((ring) => ring.style.getPropertyValue("--plan-used")), "100%");
@@ -4247,5 +4307,5 @@ test("the app frame resets Pin and can resume a request review after navigation"
   await page.getByRole("button", { name: "Open manual pinning" }).click();
   assert.match(await page.getByRole("link", { name: "Kubo pinning reference" }).getAttribute("href"), /docs\.ipfs\.tech/);
   assert.equal(await page.locator("#cid-input").inputValue(), "");
-  assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "images/pin_hive_logo_transparent_BKGD.png");
+  assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "images/pin_hive_logo_128.png");
 });

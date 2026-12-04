@@ -1,4 +1,4 @@
-# PinHive v0.9.27
+# PinHive v0.9.28
 
 PinHive is a community for preserving content on IPFS. MOOP holders can submit gasless, wallet-signed Pin Requests. Anyone can discover requests and choose what to preserve with IPFS Desktop.
 

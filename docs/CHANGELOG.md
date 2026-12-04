@@ -3,6 +3,12 @@
 
 All notable project changes are documented here.
 
+## [0.9.28] - 2026-12-04
+
+- Ship a 128 × 128 transparent PNG for the brand and favicon. Retain the original artwork and provenance in source and keep the prior release available for rollback.
+- Clarify contribution planning, advisory bandwidth tracking, repository targets and peer connection thresholds. Keep calculations and node controls unchanged.
+- Record the preliminary Raspberry Pi 400 Eco Node experiment and preserve the existing public release gates.
+
 ## [0.9.27] - 2026-12-04
 
 - Resolve the High-severity ws advisory with a scoped ethers override to 8.23.0 and regenerate dependency notices.

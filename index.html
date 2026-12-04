@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b1517">
   <meta name="description" content="Prepare signed IPFS pin requests, share community feeds, and volunteer storage.">
   <title>PinHive</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="images/pin_hive_logo_transparent_BKGD.png">
+  <link rel="icon" type="image/png" sizes="128x128" href="images/pin_hive_logo_128.png">
   <link rel="stylesheet" href="css/style.css">
   <script src="js/script.js" type="module"></script>
 </head>
@@ -18,7 +18,7 @@
     <!-- START: Persistent application frame -->
     <header class="app-header">
       <a class="brand" href="#pin" aria-label="PinHive home">
-        <img src="images/pin_hive_logo_transparent_BKGD.png" alt="" width="30" height="30">
+        <img src="images/pin_hive_logo_128.png" alt="" width="30" height="30">
         <span>Pin<span class="brand-accent">Hive</span></span>
       </a>
       <div class="app-header-actions">
@@ -738,7 +738,7 @@
           </section>
           <details id="resource-protection" class="request-import node-resource-protection" data-default-open open>
             <summary>Resource Protection</summary>
-            <p class="record-note muted-note">Track your IPFS data use. <strong>Advisory only.</strong> This dashboard applies no limits. Check your provider’s meter for your data plan.
+            <p class="record-note muted-note">Track your IPFS data use. <strong>Advisory only.</strong> Monitoring and alerts do not throttle network traffic. Check your provider’s meter for your data plan.
               <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-metered">Metered internet and solar power</button>
             </p>
             <p id="bandwidth-account-status" class="record-note" role="status">IPFS Desktop pairing is required.</p>
@@ -792,8 +792,8 @@
         <h2 id="storage-preferences-heading" tabindex="-1">Adjust preferences</h2>
         <div id="storage-preferences" class="storage-preferences">
           <div class="form-field">
-            <label for="storage-amount">Storage allowance</label>
-            <select id="storage-amount">
+            <label for="storage-amount">Planned contribution storage</label>
+            <select id="storage-amount" aria-describedby="storage-plan-help">
               <option value="200">200 MB</option>
               <option value="250" selected>250 MB</option>
               <option value="500">500 MB</option>
@@ -804,14 +804,16 @@
             </select>
           </div>
           <div id="custom-storage-field" class="form-field" hidden>
-            <label for="custom-storage-amount">Custom allowance (MB)</label>
-            <input id="custom-storage-amount" type="number" min="0" max="10000000" step="0.000001" inputmode="decimal" value="250">
+            <label for="custom-storage-amount">Custom contribution storage (MB)</label>
+            <input id="custom-storage-amount" type="number" min="0" max="10000000" step="0.000001" inputmode="decimal" value="250"
+                   aria-describedby="storage-plan-help">
           </div>
 
           <button id="save-preferences-button"
                   class="button button-primary" type="button">
             Save Preferences
           </button>
+          <p id="storage-plan-help" class="record-note muted-note">This plan guides your contributions. Your IPFS node’s repository target is separate.</p>
           <p id="preferences-message" class="form-message" role="status"></p>
         </div>
         <details class="request-import">
@@ -834,7 +836,7 @@
 
     <!-- START: Footer -->
     <footer class="app-footer">
-      <small>v0.9.27</small>
+      <small>v0.9.28</small>
       <button type="button" data-open-settings="about">About</button>
       <button type="button" data-open-settings="help">Help</button>
     </footer>
@@ -1051,7 +1053,7 @@
       </details>
       <details id="guide-storage" class="request-import help-topic" name="help-topics">
         <summary>Managing your storage</summary>
-        <p><strong>Repository size</strong> is the space reported by your IPFS node. The <strong>repository target</strong> helps Kubo decide when to clean up eligible cached data if automatic cleanup is enabled. The disk or volume holding the repository can fill before the target is reached.</p>
+        <p><strong>Repository size</strong> is the space reported by your IPFS node. Kubo uses the <strong>repository target</strong> to decide when to clean up eligible cached data if automatic cleanup is enabled. The target applies no hard filesystem quota. The disk or volume can fill before the target is reached.</p>
         <p>Pinned content is marked to be kept. Cached content can be reclaimed during cleanup. Your community contribution plan is an amount you choose to guide volunteering. It reserves no disk space, changes no Kubo settings and says nothing about the amount of network traffic.</p>
       </details>
       <details id="guide-bandwidth" class="request-import help-topic" name="help-topics">
@@ -1068,7 +1070,7 @@
       </details>
       <details id="guide-configure" class="request-import help-topic" name="help-topics">
         <summary>Configuring IPFS Desktop</summary>
-        <p>Connected peers are currently connected IPFS nodes. Kubo 0.36.0 can trim connections, bound networking resources, change how it discovers content and change how often it announces stored content. Those settings can affect lookup and availability. PinHive offers read-only measurements and advisory data usage alerts.</p>
+        <p>Connected peers are currently connected IPFS nodes. Kubo's connection manager thresholds guide when it trims connections. Peer counts can exceed those thresholds. Routing and provider settings can affect discovery and availability. PinHive offers read-only measurements and advisory alerts, with no network throttle.</p>
         <p>Confirm your node version in <strong>Settings → IPFS Desktop → Technical details</strong>. For a future tuning trial, use a disposable repository first, keep a private backup of the configuration, change one setting and restart. Compare traffic and test retrieval from another node. Restore the backup and restart if results worsen.</p>
         <p><a href="https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md" target="_blank" rel="noopener noreferrer">Official Kubo 0.36.0 settings</a></p>
       </details>

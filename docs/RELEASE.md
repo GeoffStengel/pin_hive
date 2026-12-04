@@ -1,6 +1,6 @@
 # PinHive release and rollback
 
-The v0.9.27 candidate is a static website. The public artifact has no Kubo, companion, operator, ledger, or public Founding Hive submission service. Browser-local actions such as verifying an import, preparing an off-chain signature, saving browser data, and explicitly exporting JSON still work. Serving an artifact and approving a live deployment are separate operations.
+The v0.9.28 candidate is a static website. The public artifact has no Kubo, companion, operator, ledger, or public Founding Hive submission service. Browser-local actions such as verifying an import, preparing an off-chain signature, saving browser data, and explicitly exporting JSON still work. Serving an artifact and approving a live deployment are separate operations.
 
 ## Build and verify locally
 
@@ -19,13 +19,15 @@ npm run release:verify
 
 Supply the original public publication JSON fixture through `PINHIVE_PUBLICATION_FILE` to run its exact-byte import/export regression without a skip. Use the independently verified revision-one bytes. Keep live keys, service credentials, and Kubo outside the test environment. Compare the regenerated vendor files with the reviewed release sources.
 
-`release:build` reads the explicit paths in `tools/release.mjs`, rejects file links, and creates `release/pinhive-v0.9.27/`. It refuses to overwrite an existing output. On a repeat build, move the existing candidate to a separate retention directory and compare the new manifest against the retained copy, or build in a separate reviewed checkout with the same checkout line endings. `release:verify` checks exact paths, byte counts, SHA-256 hashes, and the expected policies. The ordered JSON has no path-dependent or time-dependent fields. Record the manifest digest from a trusted workstation before approving distribution.
+`release:build` reads the explicit paths in `tools/release.mjs`, rejects file links, and creates `release/pinhive-v0.9.28/`. It refuses to overwrite an existing output. Use a separate reviewed checkout with the same checkout line endings to reproduce it. `release:verify` checks exact paths, byte counts, SHA-256 hashes, and the expected policies. The ordered JSON has no path-dependent or time-dependent fields. Record the manifest digest from a trusted workstation before approving distribution. To check the retained v0.9.27 artifact using its original allowlist, run `npm run release:verify -- 0.9.27`.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 release/pinhive-v0.9.27/manifest.json
+Get-FileHash -Algorithm SHA256 release/pinhive-v0.9.28/manifest.json
 ```
 
 Publish **only** the contents of `site/`. It contains the entry HTML, CSS, referenced logo, frontend modules, trusted checkpoint module, checked-in browser bundle and attribution notices. The sibling `manifest.json` is release evidence and `headers.json` is an operator input. They stay outside the web root. Git exclusions protect developer files from staging. Packaging uses a separate positive allowlist and never copies a directory from the source tree wholesale. Review the approved frontend files for accidental secrets and verify the artifact from a separate copy before publishing. The manifest compares a set of bytes with a record. Record or distribute its digest through an authenticated channel separately from the artifact.
+
+The 128 × 128 transparent PNG is a checked-in derivative for the header and favicon. The release copies its bytes and needs no image encoder. The original 1,254 × 1,254 PNG retains its embedded provenance chunk in source. Only the derivative is on the current public allowlist. The retained v0.9.27 artifact retains its original image and manifest.
 
 ## Host policy and origin
 
@@ -65,7 +67,7 @@ Independent public discovery is **9 of 12**. Do the following once from a separa
 
 1. Verify that the original IPNS identity resolves publicly to revision two, `bafkreifnr3f4fvbqmbot5gpaycxx5rjtvjw75bbf67is2vpmgaa2dxngd4`. Record the resolver, time and outcome. If a gateway responds with rate limiting, wait at least its Retry-After interval before the next permitted attempt. Avoid retries during failures.
 2. Open **Explore** and let it advance automatically. Verify version two, the exact CID, and the trusted publisher without importing a snapshot or changing the built-in checkpoint. Record discovery separately from request expiration.
-3. Only after successful advancement, open **DevTools → Network request blocking** and block the two configured IPNS paths, `https://ipfs.io/ipns/*` and `https://gateway.pinata.cloud/ipns/*`. Choose **Check Founding Hive publications** and verify that the app retains the exact revision-two publication and reports the failed refresh. Remove the blocks after the observation and honor any cooldown. [Founding Hive read-only verification](FOUNDING_HIVE.md#read-only-verification-after-the-update)
+3. Only after successful advancement, open **DevTools → Network request blocking** and block `https://ipfs.io/ipns/*`, the configured name lookup path. Choose **Check Founding Hive publications** and verify that the app retains the exact revision-two publication and reports the failed refresh. Remove the block after the observation and honor any cooldown. [Founding Hive read-only verification](FOUNDING_HIVE.md#read-only-verification-after-the-update)
 
 | Stage | Capability boundary and exit gate |
 | --- | --- |

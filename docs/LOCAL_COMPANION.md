@@ -83,6 +83,8 @@ Repository usage, the reported StorageMax setting, and the path of the repositor
 
 ### Node Activity
 
+Planned contribution storage is a browser preference for volunteer decisions. The separate repository target is Kubo's soft cleanup target. Automatic cleanup also depends on the daemon's garbage-collection settings and eligible cached blocks. Neither reading represents a filesystem quota or reserved disk space. Connected peers are an observation at sample time. Kubo's connection manager thresholds govern trimming and allow the count to exceed the thresholds.
+
 Open **Storage → Node Activity** after pairing with IPFS Desktop. The current API v5 companion advertises `nodeActivity: "read-v1"` at `/health`. If it is missing, restart the companion from the current checkout and pair again as prompted. Existing pinning and preview endpoints keep their previous permissions.
 
 | Reading | Measurement |
@@ -100,6 +102,8 @@ The authenticated GET route accepts a network sample, a size-only repository req
 Node Activity and Resource Protection open when entering Storage. Either can be closed for the current visit. The browser checks live network activity after 15 seconds between completed measurements while Node Activity is open and the page is visible. It requests the lightweight repository measurement at most once a minute during continuous monitoring. Closing Node Activity pauses both live and historical browser reads. Closing Resource Protection pauses the browser's accounting reads in **Live rates**. A selected historical view still needs accounting reads for its chart. Hiding the page pauses both, and refreshes leave the disclosures where you set them. Only the explicit object scan counts all stored objects. **Live rates** keeps up to 40 samples across the last 10 minutes in tab memory. Missing samples, detected counter decreases, pauses, and node changes create gaps or clear the live series. **Settings → Diagnostics** reports sanitized failure, stale data, disconnection, and recovery events. [Diagnostic data policy](SECURITY.md#diagnostic-data)
 
 ### Bandwidth accounting and advisory budgets
+
+Live rates and accounting use Kubo's aggregate bandwidth reporter. A busy interval can contain routing, peer maintenance and content transfer, and the dashboard does not classify the source. The ISP meter measures the billed scope. PinHive's tracking, suggested rate and alerts do not throttle traffic. The [Eco Node experiment](ROADMAP.md#raspberry-pi-400-eco-node-experiment) records version-specific observations separately.
 
 1. Stop the older PinHive connection service in its Git Bash terminal. From this checkout, start `winpty node.exe companion/start.mjs --dev` and open the printed loopback address. Preserve the launch environment used for the optional Founding Hive. Pair using the hidden terminal phrase.
 2. Open **Storage → Node Activity → Resource Protection**. Enable **Count traffic while the local service runs** and save. The first successful sample establishes a baseline. An interval appears after the next compatible observation, normally about one minute later. Close the dashboard or browser to check that the running companion continues accounting.
