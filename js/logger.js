@@ -1,6 +1,10 @@
 import { APP_VERSION } from "./config.js";
 
 const maxReports = 100;
+const maxStoredCharacters = 64 * 1024;
+export const DIAGNOSTIC_STORAGE_KEY = "pinhive-diagnostic-reports-v1";
+const appVersionPattern = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const kuboVersionPattern = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:rc|dev|alpha|beta)[.\d]{0,10})?$/;
 const reports = new Map();
 const listeners = new Set();
 const serviceStates = new Map();
@@ -59,30 +63,101 @@ export function sanitizeDiagnostic(candidate) {
 }
 
 export function setDiagnosticVersions({ kubo, companion } = {}) {
-  if (typeof kubo === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:rc|dev|alpha|beta)[.\d]{0,10})?$/.test(kubo)) {
-    kuboVersion = kubo;
-  }
-  if (Number.isInteger(companion) && companion >= 1 && companion <= 999) companionApiVersion = companion;
+  if (isKuboVersion(kubo)) kuboVersion = kubo;
+  if (isCompanionVersion(companion)) companionApiVersion = companion;
 }
 
-export function reportDiagnostic(candidate) {
+function isKuboVersion(value) {
+  return typeof value === "string" && kuboVersionPattern.test(value);
+}
+
+function isCompanionVersion(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 999;
+}
+
+function diagnosticFields(candidate, versions) {
   const fields = sanitizeDiagnostic(candidate);
   if (!fields.component || !fields.operation || !fields.stage || !fields.code) return;
   fields.severity ??= "error";
-  fields.pinHiveVersion = APP_VERSION;
+  fields.pinHiveVersion = versions.pinHiveVersion;
   if (fields.component === "feed-publication" || fields.component === "ipfs-desktop") {
-    if (kuboVersion) fields.kuboVersion = kuboVersion;
-    if (companionApiVersion) fields.companionApiVersion = companionApiVersion;
+    if (isKuboVersion(versions.kuboVersion)) fields.kuboVersion = versions.kuboVersion;
+    if (isCompanionVersion(versions.companionApiVersion)) fields.companionApiVersion = versions.companionApiVersion;
   }
+  return fields;
+}
+
+function storeReport(key, report) {
+  reports.delete(key);
+  reports.set(key, report);
+  if (reports.size > maxReports) reports.delete(reports.keys().next().value);
+}
+
+function serializeReports() {
+  return JSON.stringify([...reports.values()].map(({ id, ...report }) => report));
+}
+
+function updateDiagnosticStorage() {
+  try {
+    const storage = globalThis.window?.sessionStorage;
+    if (!storage) return;
+    if (reports.size) {
+      const saved = serializeReports();
+      if (saved.length <= maxStoredCharacters) {
+        storage.setItem(DIAGNOSTIC_STORAGE_KEY, saved);
+        return;
+      }
+    }
+    storage.removeItem(DIAGNOSTIC_STORAGE_KEY);
+  } catch {
+    // Storage can be disabled or over quota. The in-memory reports are still available.
+  }
+}
+
+function isTimestamp(value) {
+  if (typeof value !== "string" || value.length !== 24) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.valueOf()) && date.toISOString() === value;
+}
+
+function restoreDiagnosticReports() {
+  let saved;
+  let entries;
+  try {
+    saved = globalThis.window?.sessionStorage.getItem(DIAGNOSTIC_STORAGE_KEY);
+    if (saved == null) return;
+    if (saved.length <= maxStoredCharacters) entries = JSON.parse(saved);
+  } catch {
+    // An unreadable or malformed snapshot must stay outside the report store.
+  }
+  if (Array.isArray(entries)) {
+    for (const entry of entries.slice(-maxReports)) {
+      if (typeof entry?.pinHiveVersion !== "string" || !appVersionPattern.test(entry.pinHiveVersion) ||
+          !allowed.severity.has(entry.severity) || !isTimestamp(entry.timestamp) || !isTimestamp(entry.firstSeen) ||
+          entry.firstSeen > entry.timestamp || !Number.isSafeInteger(entry.occurrences) || entry.occurrences < 1) continue;
+      const fields = diagnosticFields(entry, entry);
+      if (!fields) continue;
+      const { timestamp, firstSeen, occurrences } = entry;
+      storeReport(JSON.stringify(fields), { id: nextId++, timestamp, firstSeen, occurrences, ...fields });
+    }
+  }
+  if (saved != null && (!reports.size || saved !== serializeReports())) updateDiagnosticStorage();
+}
+
+restoreDiagnosticReports();
+
+export function reportDiagnostic(candidate) {
+  const fields = diagnosticFields(candidate, { pinHiveVersion: APP_VERSION, kuboVersion, companionApiVersion });
+  if (!fields) return;
   const key = JSON.stringify(fields);
   const previous = reports.get(key);
-  const timestamp = new Date().toISOString();
-  reports.delete(key);
-  reports.set(key, {
+  const now = new Date().toISOString();
+  const timestamp = previous?.timestamp > now ? previous.timestamp : now;
+  storeReport(key, {
     id: previous?.id ?? nextId++, timestamp, firstSeen: previous?.firstSeen ?? timestamp,
-    occurrences: (previous?.occurrences ?? 0) + 1, ...fields
+    occurrences: Math.min((previous?.occurrences ?? 0) + 1, Number.MAX_SAFE_INTEGER), ...fields
   });
-  if (reports.size > maxReports) reports.delete(reports.keys().next().value);
+  updateDiagnosticStorage();
   for (const listener of listeners) listener();
 }
 
@@ -100,6 +175,7 @@ export function reportServiceState(component, operation, code, severity) {
 
 export function clearDiagnosticReports() {
   reports.clear();
+  updateDiagnosticStorage();
   for (const listener of listeners) listener();
 }
 

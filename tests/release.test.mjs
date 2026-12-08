@@ -6,11 +6,23 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { APP_VERSION } from "../js/config.js";
-import { buildRelease, productionHeaders, publicFiles, verifyRelease } from "../tools/release.mjs";
+import { assertNoPrivateReleasePaths, buildRelease, productionHeaders, publicFiles, verifyRelease } from "../tools/release.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const currentLogo = "images/pin_hive_logo_128.png";
 const originalLogo = "images/pin_hive_logo_transparent_BKGD.png";
+
+test("release safety flags private artifact paths without printing filenames and accepts public templates and fixtures", () => {
+  assert.doesNotThrow(() => assertNoPrivateReleasePaths([...publicFiles, ".env.template", ".env.example.gpg",
+    "examples/.env.sample.age", "pinhive_env.example.sh.gpg", "tests/fixtures/mock-wallet.json",
+    "js/bandwidth-history.js", "docs/LOCAL_COMPANION.md"]));
+  const canary = "synthetic-secret-in-filename";
+  const suspicious = [".env.local", "nested/.pinhive/ledger.json", "credentials/account.json", "keys/identity",
+    "nested/.ssh/id_ed25519", "nested/.aws/credentials", "recovery/key.txt", "private-config.json",
+    "diagnostic-exports/record.json", "pinhive-backup-older.tar.gz", "pinhive_env.sh.gpg", canary + ".pem"];
+  assert.throws(() => assertNoPrivateReleasePaths(suspicious), (error) =>
+    error.message === "Release safety check found 12 suspicious private artifact path(s)." && !error.message.includes(canary));
+});
 
 test("the installed and locked ethers dependency uses only the patched ws version", async () => {
   const require = createRequire(import.meta.url);
@@ -45,6 +57,10 @@ test("the release allowlist excludes private fixtures and produces identical pub
     await writeFile(target, bytes);
   }
   const built = await buildRelease({ source, output: first, version: APP_VERSION });
+  for (const path of ["index.html", "css/style.css", "js/logger.js", "js/vendor/LICENSES.txt"]) {
+    const current = await readFile(join(source, path), "utf8");
+    await writeFile(join(source, path), current.replace(/\r?\n/g, "\r\n"));
+  }
   await buildRelease({ source, output: second, version: APP_VERSION });
   assert.deepEqual(await verifyRelease(first, APP_VERSION), built);
   assert.deepEqual(await verifyRelease(second, APP_VERSION), built);
@@ -78,6 +94,10 @@ test("the release allowlist excludes private fixtures and produces identical pub
   assert.ok(previous.files.some(({ path }) => path === originalLogo));
   await assert.rejects(verifyRelease(prior, APP_VERSION), /allowlist/);
   await assert.rejects(buildRelease({ source, output: first, version: APP_VERSION }), { code: "EEXIST" });
+  const privateOutput = join(first, "site", "js", "synthetic-secret-in-filename.key");
+  await writeFile(privateOutput, sentinel);
+  await assert.rejects(verifyRelease(first, APP_VERSION), { message: "Release safety check found 1 suspicious private artifact path(s)." });
+  await rm(privateOutput);
   await writeFile(join(first, "site", "js", "private-fixture.js"), sentinel);
   await assert.rejects(verifyRelease(first, APP_VERSION), /allowlist/);
   await writeFile(join(second, "site", "js", "config.js"), sentinel);

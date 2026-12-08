@@ -3,6 +3,12 @@
 
 All notable project changes are documented here.
 
+## [0.9.29] - 2026-12-08
+
+- Retain up to 100 sanitized Diagnostics reports through same-tab reloads, with an in-memory fallback. Preserve copy and clear controls, timestamps, counts, and verified-publication fallback reports.
+- Check release paths for suspicious private artifacts. Extend Git exclusions for local credentials, keys, recovery material, and diagnostic exports.
+- Prepare a local, verified `gh-pages` publishing workflow with a separate linked worktree. Normalize text line endings for cross-platform release reproducibility and exercise the Pages project path with isolated browser tests.
+
 ## [0.9.28] - 2026-12-04
 
 - Ship a 128 × 128 transparent PNG for the brand and favicon. Retain the original artwork and provenance in source and keep the prior release available for rollback.

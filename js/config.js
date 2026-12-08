@@ -1,5 +1,5 @@
 /* START: Application configuration */
-export const APP_VERSION = "0.9.28";
+export const APP_VERSION = "0.9.29";
 // Set to { name, wallet, checkpoint } only after verifying all three public values out of band.
 export const FOUNDING_PUBLICATION_SOURCE = {
   name: "k51qzi5uqu5dhpaqiy0izc2qf8auukucmq16x1r5a1yjfth2g9amq3yv3utyey",

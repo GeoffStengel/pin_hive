@@ -2,7 +2,10 @@
 
 PinHive explores community preservation of IPFS content. Requesters hold at least 1 MOOP on Ethereum mainnet. Volunteers choose what to pin and can participate without a wallet. The project targets three independent replicas per CID and plans to add independent disk headroom checks.
 
-## Delivered through v0.9.28
+## Delivered through v0.9.29
+
+- [x] Tab-session Diagnostics with revalidated reports, memory fallback, and voluntary sharing.
+- [x] Release path checks and local verification of the approved artifact under the GitHub Pages project path. The owner switch and deployment remain pending. [Release procedure](RELEASE.md#github-pages-test-host)
 
 - [x] Bring the public candidate below 1 MB with a transparent logo derivative and clarify advisory resource readings and storage planning.
 - [x] Resolve the ws advisory, build an allowlisted public artifact and add a reproducible manifest, a hardened host policy and a release and rollback procedure.

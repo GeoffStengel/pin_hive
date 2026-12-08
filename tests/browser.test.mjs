@@ -16,6 +16,7 @@ import { feedBlockCid, healthGatewayTargets, parseIpnsName } from "../js/gateway
 import { startCompanion } from "../companion/server.mjs";
 import { createHivePolicy } from "../founding/policy.mjs";
 import { buildRelease, productionHeaders, releaseHandler } from "../tools/release.mjs";
+import { DIAGNOSTIC_STORAGE_KEY } from "../js/logger.js";
 import { FEED_STORAGE_KEY, LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUTIONS_KEY } from "../js/community-store.js";
 import {
   REQUEST_DOMAIN, REQUEST_TYPES, createRequest, makeSignedEnvelope,
@@ -64,9 +65,14 @@ before(async () => {
   releaseDirectory = await mkdtemp(join(tmpdir(), "pinhive-browser-release-"));
   const output = join(releaseDirectory, "candidate");
   await buildRelease({ output, version: APP_VERSION });
-  productionServer = createServer(releaseHandler(output)).listen(0, "127.0.0.1");
+  const serveRelease = releaseHandler(output, APP_VERSION);
+  productionServer = createServer((request, response) => {
+    if (!request.url.startsWith(projectPath)) return response.writeHead(404, productionHeaders).end();
+    request.url = "/" + request.url.slice(projectPath.length);
+    return serveRelease(request, response);
+  }).listen(0, "127.0.0.1");
   await once(productionServer, "listening");
-  productionSiteUrl = `http://127.0.0.1:${productionServer.address().port}/`;
+  productionSiteUrl = `http://127.0.0.1:${productionServer.address().port}${projectPath}`;
   const executablePath = process.env.PINHIVE_BROWSER;
   browser = await chromium.launch(executablePath ? { executablePath } : { channel: "msedge" });
 });
@@ -739,6 +745,9 @@ test("Settings Diagnostics reports service transitions, retains sanitized failur
   await waitForCopyConfirmation(page, "Diagnostic reports copied.");
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   assert.doesNotMatch(copied, /test-secret|private\/file/);
+  const persisted = await page.evaluate((key) => sessionStorage.getItem(key), DIAGNOSTIC_STORAGE_KEY);
+  assert.ok(persisted);
+  assert.doesNotMatch(persisted, /test-secret|private\/file/);
   const found = JSON.parse(copied);
   for (const code of ["http-error", "runtime-error", "service-disabled", "service-unavailable", "service-recovered"]) {
     assert.ok(found.some((report) => report.code === code));
@@ -751,6 +760,7 @@ test("Settings Diagnostics reports service transitions, retains sanitized failur
   await disclosure.click();
   assert.equal(await latest.locator("details").getAttribute("open"), null);
   await panel.getByRole("button", { name: "Clear reports" }).click();
+  assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), DIAGNOSTIC_STORAGE_KEY), null);
   await empty.waitFor();
   assert.equal(await list.locator(":scope > li").count(), 0);
   assert.equal(await disclosure.evaluate((node) => node === document.activeElement), true);
@@ -1219,11 +1229,16 @@ test("the read-only release serves the real artifact with restrictive headers an
   });
   const homepage = await page.request.head(productionSiteUrl);
   assert.equal(homepage.status(), 200);
+  assert.ok(new URL(page.url()).pathname.startsWith(projectPath));
+  assert.equal((await page.request.head(new URL("/", productionSiteUrl).href)).status(), 404);
   for (const [name, value] of Object.entries(productionHeaders)) assert.equal(homepage.headers()[name.toLowerCase()], value);
   assert.match((await page.request.head(`${productionSiteUrl}js/script.js`)).headers()["content-type"], /text\/javascript/);
   assert.equal((await page.request.get(`${productionSiteUrl}api/hive`)).status(), 404);
   assert.equal((await page.request.post(`${productionSiteUrl}api/hive/submit`, { data: "{}" })).status(), 405);
   assert.equal((await page.request.get(`${productionSiteUrl}.pinhive/ledger.json`)).status(), 404);
+  for (const extra of ["package.json", "companion/server.mjs", "docs/RELEASE.md", "manifest.json", "headers.json"]) {
+    assert.equal((await page.request.get(productionSiteUrl + extra)).status(), 404);
+  }
   assert.equal(await page.getByRole("tablist", { name: "Main navigation" }).getByRole("tab").count(), 4);
 
   await openWorkspace(page, "Explore");
@@ -1564,7 +1579,9 @@ test("a wallet-free Founding Hive reader discovers its checkpoint and retains th
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const diagnostics = JSON.parse(copied);
   assert.ok(diagnostics.some(({ operation, httpStatus }) => operation === "resolve-ipns" && httpStatus === 503));
-  assert.ok(diagnostics.some(({ reason, operation }) => operation === "resolve-ipns" && reason === "network-error"));
+  const networkFailure = diagnostics.find(({ reason, operation }) => operation === "resolve-ipns" && reason === "network-error");
+  assert.equal(networkFailure?.code, "gateway-failure");
+  assert.equal(networkFailure.httpStatus, undefined);
   assert.ok(diagnostics.some(({ code, occurrences }) => code === "verified-publication-retained" && occurrences === 4));
   assert.ok(diagnostics.some(({ operation, code }) => operation === "retrieve-publication" && code === "invalid-publication"));
   assert.ok(diagnostics.some(({ code, severity }) => code === "publisher-refresh-recovered" && severity === "information"));
@@ -1572,6 +1589,14 @@ test("a wallet-free Founding Hive reader discovers its checkpoint and retains th
   await page.reload();
   await openWorkspace(page, "Explore");
   await latest.waitFor();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator("#diagnostics > summary").click();
+  const retainedReport = page.locator("#diagnostics-reports li").filter({ hasText: "verified publication retained" });
+  await retainedReport.getByText("4 occurrences", { exact: false }).waitFor();
+  await retainedReport.getByRole("button", { name: "Copy report", exact: true }).click();
+  await waitForCopyConfirmation(page, "Diagnostic report copied.");
+  const [restored] = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+  assert.deepEqual(restored, diagnostics.find(({ code }) => code === "verified-publication-retained"));
   const fresh = await fixture(testContext, { wallet: false, gatewayResponses, foundingSource: { name, wallet: publisher.address, checkpoint } });
   await openWorkspace(fresh.page, "Explore");
   await waitForText(fresh.page, "#founding-publication-evidence", "Displayed revision 2");

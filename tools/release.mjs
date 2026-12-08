@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
@@ -54,7 +55,39 @@ export const publicFiles = Object.freeze([
 // Retained artifacts still use their original, explicit asset list for verification and rollback.
 const legacyPublicFiles = Object.freeze(publicFiles.map((path) =>
   path === publicLogo ? "images/pin_hive_logo_transparent_BKGD.png" : path));
-const filesForRelease = (version) => ["0.9.26", "0.9.27"].includes(version) ? legacyPublicFiles : publicFiles;
+export const filesForRelease = (version) => ["0.9.26", "0.9.27"].includes(version) ? legacyPublicFiles : publicFiles;
+const preserveOriginalLineEndings = new Set(["0.9.26", "0.9.27", "0.9.28"]);
+const privateDirectories = new Set([".aws", ".pinhive", ".ssh"]);
+const privateRootDirectories = new Set(["backup", "backups", "credentials", "diagnostic-exports", "keys", "recovery", "secrets"]);
+const privateFile = /^(?:\.envrc|pinhive_env\.sh(?:\.gpg)?|temp_env\.sh|(?:credentials|secrets|operator-config|private-config)\.json|id_(?:rsa|dsa|ecdsa(?:_sk)?|ed25519(?:_sk)?)|(?:diagnostics(?:\..+)?|pinhive-diagnostics.*)\.json|diagnostics\.log)$/;
+const privateExtension = /\.(?:(?:key|pem)(?:\.(?:gpg|age))?|p12|pfx|ppk|bak|backup)$/;
+const privateArchive = /^pinhive-(?:backup|recovery)-.+\.(?:zip|tar\.gz)$/;
+const environmentTemplate = /^\.env\.(?:example|sample|template)(?:\.(?:gpg|age))?$/;
+
+export function assertNoPrivateReleasePaths(paths, prefix = "") {
+  const count = paths.filter((relative) => {
+    const segments = (prefix + relative).toLowerCase().split("/");
+    const file = segments.pop();
+    if (privateDirectories.has(file) || segments.some((name) => privateDirectories.has(name)) ||
+        privateRootDirectories.has(segments[0] ?? file)) return true;
+    if (file === ".env" || file.startsWith(".env.")) return !environmentTemplate.test(file);
+    return privateFile.test(file) || privateExtension.test(file) || privateArchive.test(file);
+  }).length;
+  // A filename can contain sensitive text. Report the count without echoing paths or bytes.
+  if (count) throw new Error(`Release safety check found ${count} suspicious private artifact path(s).`);
+}
+
+function checkTrackedPaths() {
+  let paths;
+  try {
+    paths = execFileSync("git", ["--no-optional-locks", "ls-files", "--cached", "-z"], {
+      cwd: project, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]
+    });
+  } catch {
+    throw new Error("Release safety check could not read the tracked file inventory.");
+  }
+  assertNoPrivateReleasePaths(paths.split("\0").filter(Boolean));
+}
 
 const htmlPolicy = [
   "default-src 'none'", "base-uri 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'",
@@ -91,7 +124,7 @@ async function readRegularFile(path) {
   return readFile(path);
 }
 
-async function readPublicFile(root, relative) {
+export async function readPublicFile(root, relative) {
   const segments = relative.split("/");
   for (let i = 1; i < segments.length; i++) await requireDirectory(join(root, ...segments.slice(0, i)));
   return readRegularFile(join(root, ...segments));
@@ -101,6 +134,12 @@ function siteDocument(bytes) {
   const html = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   if ([...html.matchAll(policyTag)].length !== 1) throw new Error("Expected exactly one public HTML policy tag.");
   return html.replace(policyTag, stagePolicyTag);
+}
+
+function canonicalFile(version, path, bytes) {
+  if (preserveOriginalLineEndings.has(version) || extname(path) === ".png" || !bytes.includes(13)) return bytes;
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  return Buffer.from(text.replace(/\r\n/g, "\n"));
 }
 
 function entry(path, bytes) {
@@ -116,15 +155,32 @@ function releaseVersion(version) {
   return version;
 }
 
-/* START: Build only from individually approved public files */
-export async function buildRelease({ source = project, output, version }) {
+async function releaseContents(source, version) {
   releaseVersion(version);
   await requireDirectory(resolve(source));
   const contents = new Map();
-  for (const path of filesForRelease(version)) {
-    const bytes = await readPublicFile(source, path);
+  const allowed = filesForRelease(version);
+  assertNoPrivateReleasePaths(allowed);
+  for (const path of allowed) {
+    const bytes = canonicalFile(version, path, await readPublicFile(source, path));
     contents.set(path, path === "index.html" ? Buffer.from(siteDocument(bytes)) : bytes);
   }
+  return contents;
+}
+
+export async function verifyReleaseSource(source, { version, files }) {
+  const contents = await releaseContents(source, version);
+  for (const { path, bytes, sha256 } of files) {
+    const current = entry(path, contents.get(path));
+    if (current.bytes !== bytes || current.sha256 !== sha256) {
+      throw new Error("The selected release differs from the current public source. Review and verify a fresh version.");
+    }
+  }
+}
+
+/* START: Build only from individually approved public files */
+export async function buildRelease({ source = project, output, version }) {
+  const contents = await releaseContents(source, version);
   await mkdir(output);
   const headers = Buffer.from(json(productionHeaders));
   const files = [];
@@ -141,7 +197,7 @@ export async function buildRelease({ source = project, output, version }) {
 }
 /* END: Build only from individually approved public files */
 
-async function verifyDirectory(root, paths) {
+async function verifyDirectory(root, paths, prefix = "") {
   await requireDirectory(root);
   const children = new Map();
   for (const path of paths) {
@@ -150,11 +206,12 @@ async function verifyDirectory(root, paths) {
     if (rest.length) children.get(child).push(rest.join("/"));
   }
   const actual = await readdir(root);
+  assertNoPrivateReleasePaths(actual, prefix);
   if (actual.length !== children.size || actual.some((name) => !children.has(name))) {
     throw new Error("Release directory differs from the explicit allowlist.");
   }
   for (const [child, remaining] of children) {
-    if (remaining.length) await verifyDirectory(join(root, child), remaining);
+    if (remaining.length) await verifyDirectory(join(root, child), remaining, `${prefix}${child}/`);
   }
 }
 
@@ -168,6 +225,7 @@ export async function verifyRelease(output, version) {
   const files = [];
   for (const path of allowed) {
     const bytes = await readPublicFile(join(output, siteDirectory), path);
+    if (!bytes.equals(canonicalFile(version, path, bytes))) throw new Error("Release text must use canonical LF line endings.");
     if (path === "index.html" && !bytes.equals(Buffer.from(siteDocument(bytes)))) {
       throw new Error("Release HTML does not enforce the read-only connection policy.");
     }
@@ -205,17 +263,26 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const { version: currentVersion } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
     const [command, requestedVersion, ...extra] = process.argv.slice(2);
-    if (!["build", "verify"].includes(command) || extra.length || (command === "build" && requestedVersion !== undefined)) {
-      throw new Error("Use release:build or release:verify [version].");
+    if (!["build", "verify", "check-paths"].includes(command) || extra.length ||
+        (command !== "verify" && requestedVersion !== undefined)) {
+      throw new Error("Use release:build, release:verify [version], or node tools/release.mjs check-paths.");
     }
-    const version = releaseVersion(requestedVersion ?? currentVersion);
-    const directory = join(project, "release");
-    const output = join(directory, `pinhive-v${version}`);
-    if (command === "build") await mkdir(directory, { recursive: true });
-    await requireDirectory(directory);
-    if (command === "build") await buildRelease({ output, version });
-    const record = await verifyRelease(output, version);
-    console.log(`Verified ${record.files.length} public files in release/pinhive-v${version}/site.`);
+    if (command === "check-paths") {
+      checkTrackedPaths();
+      console.log("Release safety check passed for tracked paths.");
+    } else {
+      const version = releaseVersion(requestedVersion ?? currentVersion);
+      const directory = join(project, "release");
+      const output = join(directory, `pinhive-v${version}`);
+      if (command === "build") {
+        checkTrackedPaths();
+        await mkdir(directory, { recursive: true });
+      }
+      await requireDirectory(directory);
+      if (command === "build") await buildRelease({ output, version });
+      const record = await verifyRelease(output, version);
+      console.log(`Verified ${record.files.length} public files in release/pinhive-v${version}/site.`);
+    }
   } catch (error) {
     console.error(error.code === "EEXIST" ? "The release directory already exists. Retain or move it before building again." : error.message);
     process.exitCode = 1;

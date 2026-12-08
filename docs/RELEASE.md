@@ -1,6 +1,6 @@
 # PinHive release and rollback
 
-The v0.9.28 candidate is a static website. The public artifact has no Kubo, companion, operator, ledger, or public Founding Hive submission service. Browser-local actions such as verifying an import, preparing an off-chain signature, saving browser data, and explicitly exporting JSON still work. Serving an artifact and approving a live deployment are separate operations.
+The v0.9.29 candidate is a static website. The public artifact has no Kubo, companion, operator, ledger, or public Founding Hive submission service. Browser-local actions such as verifying an import, preparing an off-chain signature, saving browser data, and explicitly exporting JSON still work. Serving an artifact and approving a live deployment are separate operations.
 
 ## Build and verify locally
 
@@ -19,15 +19,154 @@ npm run release:verify
 
 Supply the original public publication JSON fixture through `PINHIVE_PUBLICATION_FILE` to run its exact-byte import/export regression without a skip. Use the independently verified revision-one bytes. Keep live keys, service credentials, and Kubo outside the test environment. Compare the regenerated vendor files with the reviewed release sources.
 
-`release:build` reads the explicit paths in `tools/release.mjs`, rejects file links, and creates `release/pinhive-v0.9.28/`. It refuses to overwrite an existing output. Use a separate reviewed checkout with the same checkout line endings to reproduce it. `release:verify` checks exact paths, byte counts, SHA-256 hashes, and the expected policies. The ordered JSON has no path-dependent or time-dependent fields. Record the manifest digest from a trusted workstation before approving distribution. To check the retained v0.9.27 artifact using its original allowlist, run `npm run release:verify -- 0.9.27`.
+`release:build` checks tracked paths for names associated with private artifacts, reads only the explicit public allowlist in `tools/release.mjs`, rejects file links, and creates `release/pinhive-v0.9.29/`. It refuses to overwrite an existing output. Starting in v0.9.29, the builder normalizes CRLF to LF in public text files so the manifest can be reproduced from a reviewed Windows or Linux checkout. Binary assets are copied byte for byte. `release:verify` checks exact paths, byte counts, SHA-256 hashes, and the expected policies. The ordered JSON has no path-dependent or time-dependent fields. Record the manifest digest before approving distribution. Verify a retained artifact under its original rules with `npm run release:verify -- 0.9.28` or `npm run release:verify -- 0.9.27`.
+
+Run `node tools/release.mjs check-paths` to check the tracked inventory separately. The check reports a count and reads no file contents. Review flagged filenames locally. The check complements the explicit public allowlist and a history and content review. Keep real encrypted environment files private. Use the documented `.env.example`, `.env.sample` or `.env.template` naming for public placeholder templates. The matching `.gpg` and `.age` forms are reserved for encrypted templates that contain synthetic material only.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 release/pinhive-v0.9.28/manifest.json
+Get-FileHash -Algorithm SHA256 release/pinhive-v0.9.29/manifest.json
 ```
 
 Publish **only** the contents of `site/`. It contains the entry HTML, CSS, referenced logo, frontend modules, trusted checkpoint module, checked-in browser bundle and attribution notices. The sibling `manifest.json` is release evidence and `headers.json` is an operator input. They stay outside the web root. Git exclusions protect developer files from staging. Packaging uses a separate positive allowlist and never copies a directory from the source tree wholesale. Review the approved frontend files for accidental secrets and verify the artifact from a separate copy before publishing. The manifest compares a set of bytes with a record. Record or distribute its digest through an authenticated channel separately from the artifact.
 
 The 128 × 128 transparent PNG is a checked-in derivative for the header and favicon. The release copies its bytes and needs no image encoder. The original 1,254 × 1,254 PNG retains its embedded provenance chunk in source. Only the derivative is on the current public allowlist. The retained v0.9.27 artifact retains its original image and manifest.
+
+## GitHub Pages test host
+
+Keep the full open-source project on `master`. Publish the verified contents of `release/pinhive-v<VERSION>/site/` at the root of a separate `gh-pages` branch. Its only extra file is an empty `.nojekyll`, which tells GitHub Pages to skip Jekyll processing. Keep that marker out of the application manifest and the IPFS directory. GitHub runs its managed Pages deployment. Local builds remain the source of release bytes. [GitHub Pages source settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+The observed branch-based deployment at `5b135487` served the development repository root. Until the cutover is verified, hold pushes to `master` if Pages still publishes it. GitHub Pages remains a test host. Its project URL shares a hostname and the required HTTP headers have not been qualified. The approved `headers.json` stays outside its web root. The dedicated HTTPS origin, response policy, and independent discovery remain Stage A gates.
+
+### One-time owner setup
+
+Run these commands yourself from the PinHive development checkout in Git Bash after approval. Keep both worktrees closed to concurrent edits during each publishing operation.
+
+1. Review and commit development changes locally on `master`. Check filenames before reviewing staged contents. Stage only reviewed changes, including new tooling and tests, and repeat the path check before committing.
+
+   ```bash
+   (
+     set -e
+     test "$(git branch --show-current)" = master
+     node tools/release.mjs check-paths
+     git status --short
+     git add -p
+     git add -- tools/pages.mjs tests/pages.test.mjs
+     node tools/release.mjs check-paths
+     git diff --cached --stat
+     git diff --cached
+   )
+   ```
+
+   After reviewing the staged changes, run this separately.
+
+   ```bash
+   test "$(git branch --show-current)" = master &&
+     node tools/release.mjs check-paths &&
+     git commit -m "Prepare PinHive v0.9.29 publishing"
+   ```
+
+2. Select the reviewed release and create a separate linked worktree for a new `gh-pages` branch. A branch is a pointer to a line of commits. An orphan branch starts without a parent, and a linked worktree lets you use it while the original folder stays on `master`. Git shares its object store between worktrees. The publishing folder will contain roughly one copy of the public site plus Git bookkeeping.
+
+   ```bash
+   VERSION=0.9.29
+   SHA=bc34a4ee965078f551199fb8d7d0f2286fbaed074a138214be9fdc923b1c0db1
+   PAGES=../pinhive-pages
+   ROLLBACK=()
+   (
+     set -e
+     node tools/pages.mjs check "$VERSION" "$SHA"
+     REMOTE_PAGES=$(git ls-remote --refs origin refs/heads/gh-pages)
+     if [ -n "$REMOTE_PAGES" ] || git show-ref --verify --quiet refs/heads/gh-pages; then
+       echo 'gh-pages already exists. Review its history and use the existing-branch procedure.'
+       exit 1
+     fi
+     git -c core.autocrlf=false worktree add --orphan -b gh-pages "$PAGES"
+   )
+   ```
+
+   Use the separate folder only for publishing. If an independently reviewed publishing branch already exists remotely and you have no local copy, use `git fetch origin` and `git -c core.autocrlf=false worktree add -b gh-pages "$PAGES" origin/gh-pages`. If the local branch already exists, use `git -c core.autocrlf=false worktree add "$PAGES" gh-pages` only when it has no other registered worktree. Stop if the branch is derived from `master`, contains unreviewed commits, or differs from the expected release layout.
+
+3. Follow the publish steps below to push the first verified `gh-pages` commit. Once the approved branch exists on GitHub, open **Repository → Settings → Pages → Build and deployment**. Select **Deploy from a branch**, then **gh-pages** and **/(root)**. Save. Wait for the managed Pages run for that commit before checking the live site. Verify the configured source before resuming `master` pushes. [GitHub Pages source settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+### Publish the selected release
+
+For subsequent releases, verify the new local artifact and substitute its version and independently reviewed digest. Set `ROLLBACK=()`. From `master`, check the linked worktree and bring it up to date before preparing files. The first orphan publication skips this block.
+
+```bash
+(
+  set -e
+  node tools/pages.mjs check "$VERSION" "$SHA" "${ROLLBACK[@]}"
+  MASTER_GIT=$(git rev-parse --path-format=absolute --git-common-dir)
+  PAGES_GIT=$(git -C "$PAGES" rev-parse --path-format=absolute --git-common-dir)
+  test "$MASTER_GIT" = "$PAGES_GIT"
+  test "$(git -C "$PAGES" branch --show-current)" = gh-pages
+  PAGES_STATUS=$(git -C "$PAGES" status --porcelain --untracked-files=all --ignored=matching)
+  test -z "$PAGES_STATUS"
+  git fetch origin
+  git -C "$PAGES" -c core.autocrlf=false merge --ff-only --no-overwrite-ignore origin/gh-pages
+)
+```
+
+Stop on any failure. Review a dirty or divergent worktree before taking further action.
+
+Prepare and verify the actual index. The Git conversion setting here applies to the single stage command. The index check compares raw Git blob hashes and modes with the approved bytes even if another conversion rule is present. A prepare failure leaves Git untouched. If copying is interrupted, review the partial publishing folder before resuming. Keep the verified artifact intact.
+
+```bash
+(
+  set -e
+  node tools/pages.mjs prepare "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}"
+  git -C "$PAGES" -c core.autocrlf=false add -A -- .
+  node tools/pages.mjs verify-staged "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}"
+  git -C "$PAGES" diff --cached --stat
+)
+```
+
+Once staging passes and you have reviewed the result, commit from the linked worktree. Then verify and push only the exact object selected by the verifier. The explicit destination keeps the development branch outside this operation. A normal push rejects a conflicting remote update. Stop on rejection and review the remote change.
+
+```bash
+node tools/pages.mjs verify-staged "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}" &&
+  git -C "$PAGES" commit -m "Publish PinHive v$VERSION"
+```
+
+After publication approval, run the verified push separately.
+
+```bash
+(
+  set -e
+  APPROVED_COMMIT=$(node tools/pages.mjs verify-commit "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}")
+  git -C "$PAGES" push --no-follow-tags origin "$APPROVED_COMMIT:refs/heads/gh-pages"
+)
+```
+
+The helper checks the repository and both origin URLs, the clean `master` checkout, and the separate `gh-pages` history. A missing build, wrong version or digest, changed source, unexpected or ignored file, staged byte difference, or extra outgoing commit stops the relevant step. For updates it checks the previous worktree against its Git tree before removing any obsolete allowlisted file. It never stages, commits, switches branches, fetches, pushes, or changes settings.
+
+### Verify the test site after each deployment
+
+Run once after the managed Pages run succeeds. It uses normal TLS validation, no redirects, bounded response sizes and one request per approved path. It reads fewer than 0.9 MB of application data for v0.9.29 and checks representative development-only paths for `404`.
+
+```bash
+node tools/pages.mjs verify-live "$VERSION" "$SHA" "${ROLLBACK[@]}"
+```
+
+Open the public `/pin_hive/` site in a fresh wallet-free profile. Check the displayed version, navigation and Explore checkpoint. Record the Pages run, verified commit, digest and time. If any path or hash differs, stop and inspect the configured source and the completed run. Apply the separate HTTPS host qualification below before Stage A.
+
+### Roll back without rewriting history
+
+Keep the current `master` checkout and linked worktree. Fetch and fast-forward the worktree as for a normal update. Choose a retained, separately approved older release, then follow the same prepare, stage, commit, push and live-verification steps. For example, the verified v0.9.28 rollback uses the following inputs.
+
+```bash
+VERSION=0.9.28
+SHA=902d31d6ab8ca7c5b1c27d276185cdc0fed0c7e9a457dcc73cb31a927eb07572
+ROLLBACK=(--rollback)
+```
+
+Rollback creates a new verified commit on `gh-pages` and keeps the same browser origin. It changes no prior commit, pin or IPNS record. To return to the newer version, select its reviewed version and digest and set `ROLLBACK=()`.
+
+### Git safeguards and their limits
+
+- For `master`, the path check sees tracked and staged filenames, including force-added ignored paths. Review staged content and relevant history separately. Filename rules cannot detect a secret embedded in an approved source file. GitHub push protection is useful for supported credential patterns and has coverage and bypass limits. [GitHub push protection](https://docs.github.com/en/code-security/concepts/secret-security/command-line-push-protection)
+- A future local pre-commit hook could run the path check, and a pre-push hook could reject pushes to `gh-pages` that omit verification. Hooks run from local Git configuration and can be missing in another clone or bypassed. The documented sequence uses explicit checks and installs no hooks. [Git hooks](https://git-scm.com/docs/githooks)
+- For `gh-pages`, consider server-side rules that block force pushes and deletion, require linear history, and limit writes where your repo plan and ownership type support it. Review administrator bypass settings. A rule requiring pull requests or status checks changes the owner workflow and should only be enabled with a corresponding tested process. Branch rules can enforce Git operations. PinHive's local checks establish artifact bytes. Direct Git pushes or administrator changes can bypass the local sequence. [GitHub protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 
 ## Canonical IPFS release importer
 
