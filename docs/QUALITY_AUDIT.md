@@ -1,5 +1,41 @@
 # PinHive v0.9.5 quality and security audit
 
+## v0.9.29 research milestones
+
+The isolated MSI experiment compared the retained v0.9.27 and v0.9.28 releases. PinHive approved the tested recipe as its [canonical release importer](RELEASE.md#canonical-ipfs-release-importer). The application and retained release bytes stayed at their existing versions.
+
+### Kubo executable integrity
+
+Both official Windows AMD64 ZIP archives matched their upstream SHA-512 sidecars before the executables were extracted. The tested binaries were checked with Kubo's version command and fingerprinted separately. [Upstream v0.36.0 release](https://github.com/ipfs/kubo/releases/tag/v0.36.0) · [Upstream v0.43.1 release](https://github.com/ipfs/kubo/releases/tag/v0.43.1)
+
+| Reported Kubo version | Repository format | Verified archive SHA-512 | Extracted executable SHA-256 |
+| --- | ---: | --- | --- |
+| `0.36.0` | 16 | `8d986cd5604aa2e956eb21b4601603ce1dfe5a7c22a5838cea002faac1158d9db30a84a5f466bde79bb696005a5cb85ef1fc88f40e492609ad8496b392a04c15` | `e04aa593cf9a616d2b2dd2e232bf2ba23e9ea2eec8d59846a8ed189f78f346ad` |
+| `0.43.1-acc53c093` | 18 | `e611cecef25cddb10b7f907145383608d9b31219ad7120041aeacfe2313882da1944f2897fda29bc2d959dd357e4950089ec8f2cbd52b29f2fc472bcae4356d0` | `fd0d46df76f455d938713c98c7fca5fa117b74c934c9fc0d37730fdb33313651` |
+
+The installed IPFS Desktop binary identified itself as v0.36.0 in its embedded build metadata and had SHA-256 `a44fbc8b310220db3b4435d09a2896a98e19fe0a84d83882fc79c079b41d1b6c`. The experiment used the verified upstream v0.36.0 executable. Both test executables accepted every option in the canonical command.
+
+### Eight successful offline hash calculations
+
+| Kubo | Artifact | Run | Directory CID |
+| --- | --- | ---: | --- |
+| v0.36.0 | v0.9.27 | 1 | `bafybeigrhedwezntzzdq23iitp5mu253ljlw6js3nxlx2hv5wm3z426wou` |
+| v0.36.0 | v0.9.27 | 2 | `bafybeigrhedwezntzzdq23iitp5mu253ljlw6js3nxlx2hv5wm3z426wou` |
+| v0.36.0 | v0.9.28 | 1 | `bafybeiayat3atn7fox4a57auhgglerpq2pfdtxbrcxee2zht3ptjbohpiq` |
+| v0.36.0 | v0.9.28 | 2 | `bafybeiayat3atn7fox4a57auhgglerpq2pfdtxbrcxee2zht3ptjbohpiq` |
+| v0.43.1 | v0.9.27 | 1 | `bafybeigrhedwezntzzdq23iitp5mu253ljlw6js3nxlx2hv5wm3z426wou` |
+| v0.43.1 | v0.9.27 | 2 | `bafybeigrhedwezntzzdq23iitp5mu253ljlw6js3nxlx2hv5wm3z426wou` |
+| v0.43.1 | v0.9.28 | 1 | `bafybeiayat3atn7fox4a57auhgglerpq2pfdtxbrcxee2zht3ptjbohpiq` |
+| v0.43.1 | v0.9.28 | 2 | `bafybeiayat3atn7fox4a57auhgglerpq2pfdtxbrcxee2zht3ptjbohpiq` |
+
+Both version-specific repositories were initialized with `--empty-repo=true` in sandbox scratch directories outside the project. Kubo used offline mode, no daemon, no API descriptor, no swarm, API, or gateway listeners, disabled routing and mDNS, and empty bootstrap and peering lists. v0.43.1 also used the `autoconf-off` initialization profile and verified `AutoConf.Enabled=false`. Before and after hashing, each repository held only the built-in empty-directory block and its initialization pin. There were zero release blocks and zero release pins. Both disposable repositories were removed. The live MSI repository, Raspberry Pi and publisher identities remained outside the experiment.
+
+All 42 files per artifact passed release verification before and after hashing. The manifest digests matched the [release identity record](RELEASE.md#canonical-ipfs-release-importer). Each CID matched its repeat and the other Kubo version's result. This establishes reproducibility on the tested Windows builds. Independent pinning, preservation and public retrieval are still unverified.
+
+### Eco Node research evidence
+
+The operator stopped the planned six-hour experiment early to conserve electricity. The [completed 61-sample analysis](ECO_NODE_RESEARCH.md#full-log-analysis) covers 3,610 seconds. The six spike windows account for 98.0575% of the measured bytes, supporting a temporal association while leaving protocol attribution open. The [45-minute protocol trace](ECO_NODE_RESEARCH.md#planned-45-minute-protocol-level-measurement) remains pending. This evidence does not close any public beta gate.
+
 ## v0.9.28 efficiency and transparency update
 
 - **Artifact size.** The verified production candidate keeps 42 public files. The 1,254 × 1,254 source PNG is 821,967 bytes. The 128 × 128 transparent derivative is 16,330 bytes. The public artifact decreased from 1,677,088 to 871,771 bytes, a reduction of 805,317 bytes or 48.02%. The current allowlist rejects the original artwork and excludes private fixtures. The source artwork and its provenance bytes remain identical.
@@ -7,7 +43,7 @@
 - **Visual evidence.** Inspected the actual artifact in Edge at 375 px with 3× device pixels and at 1,440 px with 2×. Checked logo rendering on dark and light surfaces, favicon response and decoding, and wrapping of the revised planning label. The rendering compares the existing artwork and its derivative. PinHive retains its established dark theme.
 - **Final tests.** All 106 automated and 60 isolated Edge tests passed with zero failures or skips, including the original public JSON fixture. The first full Edge run had one assertion still looking for the prior advisory wording. The updated assertion and complete rerun passed. JavaScript syntax checks and Git diff integrity passed.
 - **Dependency review.** The official npm advisory audit on 2026-12-04 returned zero known advisories for the 38 locked entries. The installed dependency versions and vendor files were unchanged.
-- **Scope and release gates.** The change clarifies the distinction between contribution planning, Kubo repository targets, advisory bandwidth rates and peer thresholds. The Pi observations are operator-reported and preliminary. The six-hour experiment was left running. Independent discovery remains 9 of 12. Public Stage A still requires the independent discovery and preservation evidence and verification on the intended HTTPS origin, including rollback. Publisher backup and website IPNS remain separately authorized operator work. [Eco Node observations](ROADMAP.md#raspberry-pi-400-eco-node-experiment) · [Public beta gates](ROADMAP.md#public-beta-security-gates)
+- **Scope and release gates.** The change clarifies the distinction between contribution planning, Kubo repository targets, advisory bandwidth rates and peer thresholds. At the v0.9.28 checkpoint, the operator's planned six-hour experiment was underway. Its partial result now has a separate record. Independent discovery remains 9 of 12. Public Stage A still requires the independent discovery and preservation evidence and verification on the intended HTTPS origin, including rollback. Publisher backup and website IPNS remain separately authorized operator work. [Eco Node observations](ECO_NODE_RESEARCH.md) · [Public beta gates](ROADMAP.md#public-beta-security-gates)
 
 ### Files changed in v0.9.28
 

@@ -29,6 +29,34 @@ Publish **only** the contents of `site/`. It contains the entry HTML, CSS, refer
 
 The 128 × 128 transparent PNG is a checked-in derivative for the header and favicon. The release copies its bytes and needs no image encoder. The original 1,254 × 1,254 PNG retains its embedded provenance chunk in source. Only the derivative is on the current public allowlist. The retained v0.9.27 artifact retains its original image and manifest.
 
+## Canonical IPFS release importer
+
+Use this approved specification to calculate the immutable directory CID of a verified release. Set `SITE` to that release's `site/` directory only. Keep `manifest.json` and `headers.json` outside the directory. Run the appropriate version of `release:verify` and check its manifest digest before hashing. Use a verified Kubo executable with its own version-matched disposable repository, an explicit `IPFS_PATH`, offline mode, and no daemon or API endpoint.
+
+```bash
+ipfs --offline --timeout=45s --cid-base=base32 add \
+  --only-hash --pin=false --recursive --quieter \
+  --cid-version=1 --hash=sha2-256 --raw-leaves=true \
+  --chunker=size-262144 --trickle=false --wrap-with-directory=false \
+  --inline=false --preserve-mode=false --preserve-mtime=false \
+  --max-file-links=174 --max-directory-links=1024 --max-hamt-fanout=256 \
+  -- "$SITE"
+```
+
+| Kubo | Verified encoding configuration |
+| --- | --- |
+| v0.36.0 | Set `Import.UnixFSHAMTDirectorySizeThreshold=256KiB`. The version uses legacy link-size estimation and links-first DAG-PB field order. The command selects balanced layout with `--trickle=false`. |
+| v0.43.1 | Set `Import.UnixFSHAMTDirectorySizeThreshold=256KiB`, `Import.UnixFSHAMTDirectorySizeEstimation=links`, `Import.UnixFSPBNodeFieldOrder=links-first`, and `Import.UnixFSDAGLayout=balanced`. The command also selects balanced layout. |
+
+Require a known release to reproduce its recorded root before using a different Kubo version or importer configuration. Verify the artifact again after hashing. Keep the manifest digest and directory CID together in the release record. The former identifies the verification manifest, and the latter identifies the UnixFS directory. [Kubo v0.36.0 importer settings](https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md#import) · [Kubo v0.43.1 field ordering](https://github.com/ipfs/kubo/blob/v0.43.1/docs/config.md#importunixfspbnodefieldorder)
+
+| Release | Verified manifest SHA-256 | Reproduced UnixFS directory CID |
+| --- | --- | --- |
+| v0.9.27 | `2ae7850a711be348ca02f34c818b87198ced1145505ce87f1f23af271afb24ee` | `bafybeigrhedwezntzzdq23iitp5mu253ljlw6js3nxlx2hv5wm3z426wou` |
+| v0.9.28 | `902d31d6ab8ca7c5b1c27d276185cdc0fed0c7e9a457dcc73cb31a927eb07572` | `bafybeiayat3atn7fox4a57auhgglerpq2pfdtxbrcxee2zht3ptjbohpiq` |
+
+Both Windows AMD64 versions reproduced both CIDs on repeat runs. Hash-only calculation writes no release blocks or pins. Independent preservation still requires a separately approved recursive pin, complete offline readback, and manifest verification on a separate node. Public availability needs independent retrieval evidence. [Eight-run verification record](QUALITY_AUDIT.md#v0929-research-milestones)
+
 ## Host policy and origin
 
 Use a dedicated HTTPS origin for the initial read-only release. Serve only the manifest paths, serve the proper MIME type for each path, allow GET and HEAD, and return 404 for unknown paths including `/api/hive`. Do not proxy or fall back to another application for those paths. Configure the headers from `headers.json` on the real HTTPS service and use revalidation for stable URLs. Switch whole versions atomically to avoid mixing HTML and module versions. HTTP should redirect to HTTPS. Confirm the final certificate, hostname and chain, and configure HSTS for the dedicated host after verifying HTTPS. The supplied policy has no subdomain inheritance or preload directive.
