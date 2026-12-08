@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://ipfs.io https://gateway.pinata.cloud https://*.ipfs.dweb.link; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0b1517">
+  <meta name="description" content="Prepare signed IPFS pin requests, share community feeds, and volunteer storage.">
+  <title>PinHive</title>
+  <link rel="icon" type="image/png" sizes="128x128" href="images/pin_hive_logo_128.png">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/script.js" type="module"></script>
+</head>
+<body>
+  <div class="app-frame">
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <!-- START: Persistent application frame -->
+    <header class="app-header">
+      <a class="brand" href="#pin" aria-label="PinHive home">
+        <img src="images/pin_hive_logo_128.png" alt="" width="30" height="30">
+        <span>Pin<span class="brand-accent">Hive</span></span>
+      </a>
+      <div class="app-header-actions">
+        <button id="connect-wallet-button" class="button button-outline wallet-button" type="button" aria-label="Wallet settings"
+                aria-haspopup="dialog" aria-expanded="false" popovertarget="wallet-dropdown">
+          <span class="wallet-icon" aria-hidden="true"></span><span id="wallet-button-label">Wallet</span>
+        </button>
+        <button id="settings-button" class="button button-outline icon-button" type="button" aria-label="Settings" data-open-settings="connection">
+          <span aria-hidden="true">⚙</span>
+        </button>
+      </div>
+      <div class="app-status">
+        <button id="companion-indicator" class="connection-indicator" type="button" data-open-settings="connection">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="local-companion-summary" aria-live="polite">Connect IPFS Desktop</span>
+        </button>
+        <a class="storage-indicator" href="#storage">
+          <span id="frame-contributions">— confirmed · — measured</span>
+          <span id="frame-capacity">250 MB of 500 MB planned</span>
+          <span class="sr-only">Open storage planner</span>
+        </a>
+      </div>
+    </header>
+    <div class="app-tabs" role="tablist" aria-label="Main navigation">
+      <button id="pin-tab" type="button" role="tab" aria-controls="pin-workspace" aria-selected="true" data-workspace="pin">
+        <span class="tab-icon" aria-hidden="true">⌖</span><span>Pin</span>
+      </button>
+      <button id="explore-tab" type="button" role="tab" aria-controls="community-feeds" aria-selected="false" tabindex="-1" data-workspace="explore">
+        <span class="tab-icon" aria-hidden="true">⌕</span><span>Explore</span>
+      </button>
+      <button id="my-hive-tab" type="button" role="tab" aria-controls="my-hive-workspace" aria-selected="false" tabindex="-1" data-workspace="my-hive">
+        <span class="tab-icon" aria-hidden="true">⬡</span><span>My Hive</span>
+      </button>
+      <button id="storage-tab" type="button" role="tab" aria-controls="volunteer" aria-selected="false" tabindex="-1" data-workspace="storage">
+        <span class="tab-icon" aria-hidden="true">▤</span><span>Storage</span>
+      </button>
+    </div>
+    <!-- END: Persistent application frame -->
+
+    <div id="toast-stack" class="toast-stack" aria-label="Notifications"></div>
+    <div id="toast-status" class="sr-only" role="status" aria-atomic="true"></div>
+    <div id="clipboard-status" class="sr-only" role="status" aria-atomic="true"></div>
+    <div id="toast-alert" class="sr-only" role="alert" aria-atomic="true"></div>
+    <main id="main-content" class="site-scroll-area" tabindex="-1">
+      <!-- START: Pin workspace -->
+      <section id="pin-workspace" class="workspace" role="tabpanel" aria-labelledby="pin-tab">
+        <h1 id="pin-entry-heading">Explore &amp; preserve content</h1>
+        <p id="pin-entry-intro" class="muted-note">Inspect an IPFS file, save it to your device, or ask the Hive to preserve it.</p>
+        <form id="pin-cid-form">
+          <button id="back-to-pin" class="button button-outline button-small" type="button" hidden>Back to Pin</button>
+          <div class="form-field">
+            <label for="cid-input">IPFS CID</label>
+            <div class="pin-cid-controls">
+              <div class="pin-cid-field">
+                <input id="cid-input" name="cid" type="text" placeholder="CID or IPFS link" maxlength="4096"
+                       autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pin-cid-message" required>
+                <button id="clear-preview-cid" class="icon-button" type="button" aria-label="Clear CID" title="Clear CID" hidden>×</button>
+              </div>
+              <div id="pin-preview-controls" class="request-actions">
+                <button id="preview-entered-cid" class="button button-primary" type="button" aria-expanded="false" disabled>Preview content</button>
+              </div>
+            </div>
+          </div>
+          <p id="pin-cid-message" class="form-message" role="status"></p>
+          <button id="use-root-cid" class="button button-outline" type="button" hidden>Use root CID</button>
+        </form>
+
+        <section id="pin-viewer-section" class="pin-viewer-section" aria-labelledby="pin-viewer-heading">
+          <details id="pin-viewer-disclosure" class="request-import" data-default-open open>
+            <summary id="pin-viewer-heading">Content Viewer</summary>
+            <div id="pin-preview-mount">
+              <div id="pin-preview-empty" class="preview-empty">
+                <span class="preview-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg></span>
+                <p><strong>Preview text and JSON</strong><br><span class="muted-note">Enter a CID, then choose Preview content to read a small file already on your IPFS node.</span></p>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <div id="pin-entry-actions">
+            <div class="pin-choice">
+              <button id="pin-to-device" class="button button-primary" type="submit" form="pin-cid-form" aria-describedby="pin-device-description">
+                <svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="pin-icon-default" d="M16 3l5 5-4 1-2 5v3l-4-4-6 6 6-6-4-4h3l5-2z"/><path class="pin-icon-confirmed" d="m5 12 4 4L19 6"/></svg>
+                <span class="pin-button-labels">
+                  <span data-pin-label="default">Pin to My Device</span>
+                  <span data-pin-label="already">Already pinned</span>
+                  <span data-pin-label="success">Pinned to device</span>
+                </span>
+              </button>
+              <p id="pin-device-description" class="muted-note">Use your own IPFS Desktop. No wallet needed.</p>
+            </div>
+            <div class="pin-choice">
+              <button id="request-preservation" class="button button-primary" type="button" aria-controls="request-panel" aria-expanded="false" aria-describedby="request-hive-description"><svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H6v18h12V7zM14 3v5h5M9 13h6m-3-3v6"/></svg>Request Pin to Hive</button>
+              <p id="request-hive-description" class="muted-note">Ask volunteers to preserve it. Hold at least 1 MOOP to qualify.</p>
+            </div>
+            <button id="open-cid-health" class="button button-outline button-small" type="button" aria-controls="cid-health" aria-expanded="false">Check CID health</button>
+        </div>
+        <p id="pin-action-announcement" class="sr-only" role="status" aria-atomic="true"></p>
+        <button id="resume-local-pin" class="button button-outline button-small" type="button" hidden>Resume local pin review</button>
+
+        <!-- START: Local pin and manual fallback -->
+        <div id="help-panel">
+          <section id="local-pin-panel" aria-label="Local pin" hidden>
+            <div id="local-pin-progress" class="pin-progress" data-pin-screen="checking progress" hidden>
+              <span class="loading-indicator" aria-hidden="true"></span>
+              <h2 id="local-pin-progress-heading" tabindex="-1">Checking content</h2>
+            </div>
+            <div id="inline-connection-mount" data-pin-screen="connection" hidden>
+              <div id="companion-connection">
+                <h3 id="local-pin-heading" tabindex="-1">IPFS Desktop connection</h3>
+                <p id="local-companion-connection" class="form-message" role="status"></p>
+                <details id="local-companion-startup" class="request-import companion-startup" hidden>
+                  <summary>Connection help</summary>
+                  <p>Open IPFS Desktop. In Git Bash, start PinHive from its project folder and open the exact address printed after both services are ready.</p>
+                  <code>winpty node.exe companion/start.mjs --dev</code>
+                  <p>Omit <code>--dev</code> if the matching development site is already running. Use the printed <code>http://127.0.0.1</code> address and port.</p>
+                  <p>In other interactive terminals, use <code>npm run companion</code>.</p>
+                  <p>To update, stop the old PinHive connection service in its terminal and start it from this checkout.</p>
+                </details>
+                <div id="local-companion-controls" hidden>
+                  <div id="ipfs-desktop-actions" class="request-actions">
+                    <button id="check-companion-connection" class="button button-outline button-small" type="button">Connect IPFS Desktop</button>
+                    <button id="forget-local-pairing" class="button button-outline button-small" type="button" hidden>Disconnect IPFS Desktop</button>
+                  </div>
+                  <form id="local-companion-pair-form" hidden>
+                    <div class="form-field">
+                      <label for="local-companion-phrase">IPFS Desktop connection phrase</label>
+                      <input id="local-companion-phrase" type="password" minlength="24" maxlength="128"
+                             autocomplete="off" spellcheck="false" required>
+                    </div>
+                    <button id="pair-local-companion" class="button button-primary" type="submit">Connect IPFS Desktop</button>
+                  </form>
+                  <p id="local-companion-pair-message" class="form-message" role="status"></p>
+                </div>
+                <details class="request-import peer-details">
+                  <summary>Technical details</summary>
+                  <p class="record-note">PinHive companion · <strong id="companion-service-state">Not checked</strong></p>
+                  <p class="record-note">Kubo · <strong id="kubo-service-state">Not checked</strong></p>
+                  <p class="muted-note">Companion API <span id="companion-api-detail">Unavailable</span></p>
+                  <p class="muted-note">Kubo version <span id="kubo-version-detail">Unavailable</span></p>
+                  <p class="muted-note">Node ID (Kubo Peer ID)</p>
+                  <code id="local-node-peer-id" class="cid-value">Unavailable</code>
+                  <p class="record-note">Inventory capability · <strong id="pin-inventory-capability">Not checked</strong></p>
+                  <p id="older-contribution-summary" class="record-note muted-note" hidden></p>
+                  <div id="ipfs-desktop-advanced-actions" class="request-actions"></div>
+                </details>
+              </div>
+              <div class="request-actions">
+                <button id="local-pin-manual" class="button button-outline" type="button">Use manual pinning</button>
+              </div>
+            </div>
+            <section id="local-pin-confirmation" data-pin-screen="confirm" class="request-review" aria-labelledby="local-pin-confirmation-heading" hidden>
+              <h2 id="local-pin-confirmation-heading" tabindex="-1">Confirm local pin</h2>
+              <dl id="local-pin-confirmation-details" class="request-metadata"></dl>
+              <p id="local-pin-warning">Pinning may download the full content. Check free disk space and pin only content you trust.
+                <span id="local-pin-storage-plan">Your storage allowance is an estimate.</span>
+              </p>
+              <div class="request-actions">
+                <button id="submit-local-pin" class="button button-primary" type="button" aria-describedby="local-pin-warning">Confirm pin</button>
+                <button id="cancel-local-pin" class="button button-outline" type="button">Cancel</button>
+              </div>
+              <details id="local-pin-confirmation-technical" class="request-import" hidden>
+                <summary>Technical details</summary>
+                <dl id="local-pin-confirmation-requester" class="request-metadata" hidden></dl>
+                <p id="local-pin-confirmation-exact" class="record-note muted-note"></p>
+              </details>
+            </section>
+            <section id="local-pin-result" data-pin-screen="result" aria-labelledby="local-pin-result-heading" hidden>
+              <div class="pin-result-heading-row">
+                <h2 id="local-pin-result-heading" tabindex="-1">Pin status</h2>
+                <button id="dismiss-pin-result" class="button button-outline icon-button" type="button" aria-label="Dismiss pin result" title="Dismiss pin result">×</button>
+              </div>
+              <div id="local-pin-summary"></div>
+              <div id="local-pin-result-actions" hidden>
+                <a id="view-pinned-history" class="button button-outline" href="#my-hive">View My Pins</a>
+                <details id="local-pin-result-technical" class="request-import">
+                  <summary>Details</summary>
+                  <p id="local-pin-measured-size" class="record-note muted-note" hidden></p>
+                  <dl id="local-pin-result-details" class="request-metadata"></dl>
+                  <button id="recheck-pinned-cid" class="button button-outline button-small" type="button">Check local pin status</button>
+                </details>
+              </div>
+              <div id="local-pin-actions" class="request-actions" hidden>
+                <button id="review-local-pin" class="button button-primary" type="button">Pin to my device</button>
+                <button id="check-local-pin" class="button button-outline" type="button">Check local pin status</button>
+              </div>
+              <button id="return-to-explore" class="button button-outline" type="button" hidden>Back to Explore</button>
+            </section>
+            <div id="local-pin-feedback"><p id="local-pin-status" class="form-message" role="status"></p></div>
+            <button id="change-pin-cid" class="button button-outline" type="button" hidden>Edit CID</button>
+          </section>
+
+        </div>
+        <!-- END: Local pin and manual fallback -->
+
+        <!-- START: Community preservation request -->
+        <section id="request-panel" class="pin-operation" aria-labelledby="request-heading" hidden>
+          <h2 id="request-heading">Request Pin to Hive</h2>
+          <form id="cid-form" aria-describedby="request-wallet-status request-requirement" novalidate>
+            <div class="request-eligibility">
+              <p id="request-wallet-status" class="record-note muted-note" role="status">Connect a wallet to sign.</p>
+              <button id="request-wallet-action" class="button button-outline button-small" type="button" popovertarget="wallet-dropdown"
+                      aria-haspopup="dialog" aria-expanded="false">Open wallet</button>
+            </div>
+            <div class="form-field">
+              <label for="cid-title">Content title</label>
+              <input id="cid-title"
+                     name="title"
+                     type="text"
+                     placeholder="My website or project"
+                     maxlength="80" aria-describedby="cid-title-message"
+                     required>
+              <p id="cid-title-message" class="form-message" role="status"></p>
+            </div>
+
+            <!-- START: Pin request preparation -->
+            <div class="request-actions">
+              <button id="prepare-pin-request-button" class="button button-primary"
+                      type="submit" disabled>Review request</button>
+              <button id="save-draft-button" class="button button-outline"
+                      type="submit" disabled>Save draft</button>
+            </div>
+
+            <p id="request-requirement" class="request-requirement">
+              You can save a draft without a wallet.
+            </p>
+            <!-- END: Pin request preparation -->
+
+          </form>
+
+          <section id="request-review" class="request-review" aria-labelledby="review-heading" hidden>
+            <h3 id="review-heading" tabindex="-1">Review your pin request</h3>
+            <p id="review-description">Your wallet signs an EIP-712 message with these details. Signing is gasless and leaves your token balance unchanged.</p>
+            <dl id="review-details" class="request-metadata"></dl>
+            <p id="hive-review-allowance" class="record-note muted-note" role="status" hidden></p>
+            <details id="review-technical" class="request-import">
+              <summary>Signing details</summary>
+              <dl id="review-technical-metadata" class="request-metadata"></dl>
+            </details>
+            <div class="request-actions">
+              <button id="sign-request-button" class="button button-primary" type="button"
+                      aria-describedby="review-description">Sign and save</button>
+              <button id="edit-request-button" class="button button-outline" type="button">Edit details</button>
+            </div>
+            <button id="request-recovery" class="button button-outline button-small" type="button" hidden>Recover signed JSON</button>
+          </section>
+
+          <section id="request-saved" class="request-review" aria-labelledby="request-saved-heading" hidden>
+            <h3 id="request-saved-heading" tabindex="-1">Signed request saved</h3>
+            <dl id="request-saved-details" class="request-metadata"></dl>
+            <p class="record-note muted-note" data-hive-local hidden>Submitting shares the signed request with the Founding Hive.</p>
+            <p class="record-note muted-note" data-hive-unavailable>Founding Hive submission is unavailable here. Your signed request is available in My Requests.</p>
+            <div id="request-saved-publisher"></div>
+            <div class="request-actions">
+              <a id="view-saved-requests" class="button button-outline button-small" href="#my-hive/requests">View My Requests</a>
+              <button id="prepare-another-request" class="button button-outline button-small" type="button">Create another request</button>
+            </div>
+          </section>
+
+          <p id="cid-form-message" class="form-message" role="status"></p>
+        </section>
+        <!-- END: Community preservation request -->
+
+        <!-- START: CID Health -->
+        <section id="cid-health" class="pin-operation" aria-labelledby="cid-health-heading" hidden>
+          <h2 id="cid-health-heading">CID Health</h2>
+          <form id="cid-health-form" class="health-form">
+            <div class="request-actions">
+              <button class="button button-primary" type="submit">Refresh health</button>
+              <button id="cid-health-measure" class="button button-outline" type="button" hidden>Measure local size</button>
+            </div>
+          </form>
+          <p id="cid-health-message" class="form-message" role="status"></p>
+          <div id="cid-health-result" hidden></div>
+          <details id="remote-pin-reports" class="health-reports" hidden>
+            <summary>Self-reported remote pins</summary>
+            <p class="record-note muted-note">Record an operator's claim for this CID. These reports stay in this browser.</p>
+            <form id="remote-report-form">
+              <div class="form-field">
+                <label for="remote-report-operator">Operator label</label>
+                <input id="remote-report-operator" type="text" maxlength="80" required>
+              </div>
+              <button class="button button-outline button-small" type="submit">Save report</button>
+            </form>
+            <p id="remote-report-message" class="form-message" role="status"></p>
+            <ul id="remote-report-list" class="feed-report-list"></ul>
+          </details>
+        </section>
+        <!-- END: CID Health -->
+      </section>
+      <!-- END: Pin workspace -->
+
+      <!-- START: Explore workspace -->
+      <section id="community-feeds" class="workspace" role="tabpanel" aria-labelledby="explore-tab" hidden>
+        <h1>Explore the Hive</h1>
+        <div id="publication-retrieval" class="retrieval-status" hidden>
+          <p id="publication-retrieval-progress" class="record-note" role="status"></p>
+          <button id="cancel-publication-retrieval" class="button button-outline button-small" type="button">Cancel lookup</button>
+        </div>
+        <details id="feed-management" class="request-import">
+          <summary><span class="sources-open-label">Manage Sources</span><span class="sources-back-label">Back to Explore</span></summary>
+          <div class="feed-tools">
+            <h2>Pin Request Sources</h2>
+            <details class="request-import" name="feed-tools">
+              <summary>Discover Pin Requests</summary>
+              <form id="feed-discover-form">
+                <p class="record-note muted-note">Find a publication by CID or link. PinHive checks its bytes and signatures. An IPNS lookup by itself leaves the publisher source unverified.</p>
+                <div class="form-field">
+                  <label for="feed-discover-kind">Address type</label>
+                  <select id="feed-discover-kind">
+                    <option value="ipfs">IPFS publication CID</option>
+                    <option value="ipns">IPNS name</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="feed-discover-address">Publication CID, share link, or IPNS name</label>
+                  <input id="feed-discover-address" type="text" maxlength="4096" autocomplete="off" spellcheck="false" required>
+                </div>
+                <div id="feed-publisher-preference" class="form-field">
+                  <label for="feed-expected-publisher">Expected publisher wallet (optional)</label>
+                  <input id="feed-expected-publisher" type="text" maxlength="42" autocomplete="off" spellcheck="false">
+                  <p class="record-note muted-note">Use a wallet address you already trust to require a matching Pin Request Publisher signature.</p>
+                </div>
+                <button class="button button-primary" type="submit">Find Pin Requests</button>
+              </form>
+              <p id="feed-discover-message" class="form-message" role="status"></p>
+            </details>
+            <details class="request-import" name="feed-tools">
+              <summary>Follow a Pin Request Publisher</summary>
+              <form id="feed-follow-form">
+                <p class="record-note muted-note">Get the wallet, name, and checkpoint CID from a publisher you trust. PinHive checks signed snapshots and their order. The name lookup comes from a gateway.</p>
+                <div class="form-field">
+                  <label for="feed-follow-name">IPNS name</label>
+                  <input id="feed-follow-name" type="text" maxlength="253" spellcheck="false" required>
+                </div>
+                <div class="form-field">
+                  <label for="feed-follow-wallet">Publisher wallet</label>
+                  <input id="feed-follow-wallet" type="text" maxlength="42" spellcheck="false" required>
+                </div>
+                <div class="form-field">
+                  <label for="feed-follow-checkpoint">Trusted snapshot CID or link</label>
+                  <input id="feed-follow-checkpoint" type="text" maxlength="4096" spellcheck="false" required>
+                </div>
+                <button class="button button-primary" type="submit">Follow publisher</button>
+              </form>
+              <p id="feed-follow-message" class="form-message" role="status"></p>
+            </details>
+
+
+            <details id="saved-feeds-panel" class="request-import" name="feed-tools" data-default-open open>
+              <summary>Saved publications and followed publishers (<span id="imported-feed-count">0</span> imported)</summary>
+              <p id="feed-storage-message" class="form-message error" role="status"></p>
+              <div id="saved-feed-list" class="saved-feed-list"></div>
+            </details>
+          </div>
+        </details>
+        <div id="explore-discovery">
+        <section id="hive-overview" class="hive-overview" aria-labelledby="hive-overview-heading">
+          <div class="hive-overview-header">
+            <h2 id="hive-overview-heading">The Living Hive</h2>
+            <button id="refresh-hive-overview" class="button button-outline button-small" type="button">Refresh Hive</button>
+          </div>
+          <div class="hive-overview-body">
+            <div class="hive-art" aria-hidden="true">
+              <svg viewBox="0 0 216 108" focusable="false">
+                <g class="hive-art-outline">
+                  <path d="m12 26 19-11 19 11v22L31 59 12 48z M166 60l19-11 19 11v22l-19 11-19-11z M89 76l19-11 19 11v22l-19 11-19-11z"/>
+                </g>
+                <path class="hive-art-shade" d="m51 51 19-11 19 11v22L70 84 51 73z M127 16l19-11 19 11v22l-19 11-19-11z"/>
+                <path class="hive-art-mid" d="m51 16 19-11 19 11v22L70 49 51 38z M127 51l19-11 19 11v22l-19 11-19-11z"/>
+                <path class="hive-art-core" d="m89 33 19-11 19 11v22l-19 11-19-11z"/>
+                <path class="hive-art-inset" d="m97 38 11-6 11 6v12l-11 6-11-6z"/>
+              </svg>
+            </div>
+            <dl id="hive-publisher-stats" class="stat-tiles">
+              <div class="stat-tile stat-tile-highlight">
+                <dt>Accepted Pin Requests <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H6v18h12V7zM14 3v5h5M8.5 14l2.5 2.5 4.5-5"/></svg></dt>
+                <dd id="hive-accepted-value" aria-describedby="hive-figure-scope"><span aria-hidden="true">—</span><span class="sr-only">Unavailable</span></dd>
+              </div>
+              <div class="stat-tile stat-tile-highlight">
+                <dt>Measured requested content <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></dt>
+                <dd id="hive-measured-value" aria-describedby="hive-figure-scope"><span aria-hidden="true">—</span><span class="sr-only">Unavailable</span></dd>
+              </div>
+              <div class="stat-tile stat-tile-unknown">
+                <dt>Community nodes <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 8v4m-5 4 5-4 5 4"/><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/></svg></dt>
+                <dd><span aria-hidden="true">—</span><span class="sr-only">Not yet verified. No verified participant registry is available.</span></dd>
+              </div>
+              <div class="stat-tile stat-tile-unknown">
+                <dt>Independently verified copies <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6zM8.5 12l2.5 2.5 4.5-5"/></svg></dt>
+                <dd><span aria-hidden="true">—</span><span class="sr-only">Not yet verified. Independent preservation evidence is unavailable.</span></dd>
+              </div>
+            </dl>
+          </div>
+          <div class="hive-capacity" data-hive-measurement hidden>
+            <div class="hive-capacity-heading"><label for="hive-storage-meter">Founding Hive reservations</label><strong id="hive-storage-remaining"></strong></div>
+            <progress id="hive-storage-meter" class="hive-storage-meter" max="1" value="0" aria-describedby="hive-storage-label hive-storage-remaining"></progress>
+            <p id="hive-storage-label" class="record-note muted-note"></p>
+          </div>
+          <p id="hive-service-status" class="form-message" role="status"></p>
+          <details class="hive-measurement-details">
+            <summary>Measurement details</summary>
+            <div data-hive-measurement hidden>
+              <h3>Founding Hive</h3>
+              <dl id="hive-founding-details" class="request-metadata"></dl>
+            </div>
+            <p id="hive-figure-scope" class="record-note muted-note">Accepted requests and measured content cover the Founding Hive publisher. Reservations are planned commitments. Community nodes and independent copies are not yet verified.</p>
+            <h3>This browser and connected node</h3>
+            <dl id="hive-local-stats" class="request-metadata"></dl>
+            <p class="record-note muted-note"><span id="active-discovered-count">0</span> discovered · <span id="explore-contribution-count">No IPFS node connected</span></p>
+          </details>
+        </section>
+        <div class="explore-feed-heading">
+          <h2>Community Pin Requests</h2>
+          <button id="show-unverified-pins" class="button button-outline button-small" type="button" aria-label="Show content without a verified local pin">Needs local pin</button>
+        </div>
+        <div id="founding-publication-discovery" class="retrieval-status" hidden>
+          <p id="founding-publication-status" class="record-note" role="status"></p>
+          <p id="founding-publication-evidence" class="record-note muted-note" hidden></p>
+          <button id="refresh-founding-publication" class="button button-outline button-small" type="button">Check Founding Hive publications</button>
+        </div>
+        <div class="catalog-toolbar explore-toolbar">
+          <input id="feed-request-search" type="search" placeholder="Search by title, requester, or CID" aria-label="Search community requests">
+          <select id="feed-request-filter" aria-label="Filter community requests">
+            <option value="all">All requests</option>
+            <option value="verified" selected>Active requests</option>
+            <option value="needs-pin">Needs local pin</option>
+            <option value="expired">Expired</option>
+            <option value="conflict">Identifier conflicts</option>
+            <option value="invalid">Invalid records</option>
+          </select>
+          <select id="feed-request-sort" aria-label="Sort community requests">
+            <option value="newest">Newest first</option>
+            <option value="smallest">Smallest known size</option>
+            <option value="largest">Largest known size</option>
+          </select>
+          <span id="feed-request-count" class="result-count" role="status">0 requests</span>
+        </div>
+        <p id="feed-request-message" class="form-message" role="status"></p>
+        <div id="feed-request-list" class="cid-grid"></div>
+        <div id="explore-empty" class="empty-state explore-empty" hidden>
+          <div><h3 id="explore-empty-heading"></h3><p id="explore-empty-message"></p></div>
+          <button id="explore-empty-action" class="button button-outline button-small" type="button"></button>
+        </div>
+        </div>
+      </section>
+      <!-- END: Explore workspace -->
+
+      <!-- START: My Hive workspace -->
+      <section id="my-hive-workspace" class="workspace" role="tabpanel" aria-labelledby="my-hive-tab" hidden>
+        <h1>My Hive</h1>
+        <div class="hive-dashboard" role="tablist" aria-label="My Hive sections">
+          <button id="my-pins-tab" type="button" role="tab" aria-labelledby="hive-pins-label" aria-describedby="hive-pins-count-description" aria-controls="my-pins" aria-selected="true" data-hive="pins">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3l5 5-4 1-2 5v3l-4-4-6 6 6-6-4-4h3l5-2z"/></svg>
+            <strong id="hive-pins-count" aria-hidden="true">—</strong>
+            <span id="hive-pins-label">My Pins</span>
+            <span id="hive-pins-count-description" class="sr-only">Local pin count unavailable</span>
+          </button>
+          <button id="my-requests-tab" type="button" role="tab" aria-labelledby="hive-requests-label" aria-describedby="hive-requests-count-description" aria-controls="community" aria-selected="false" tabindex="-1" data-hive="requests">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15H6zM9 10h6m-6 4h6m-6 3h4"/></svg>
+            <strong id="hive-requests-count" aria-hidden="true">—</strong>
+            <span id="hive-requests-label">My Requests</span>
+            <span id="hive-requests-count-description" class="sr-only">Saved request count unavailable</span>
+          </button>
+          <button id="my-publications-tab" type="button" role="tab" aria-labelledby="hive-publications-label" aria-describedby="hive-publications-count-description" aria-controls="my-publications" aria-selected="false" tabindex="-1" data-hive="publications">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>
+            <strong id="hive-publications-count" aria-hidden="true">—</strong>
+            <span id="hive-publications-label">Publications</span>
+            <span id="hive-publications-count-description" class="sr-only">Confirmed publication count unavailable</span>
+          </button>
+        </div>
+        <section id="my-pins" role="tabpanel" aria-labelledby="hive-pins-label">
+          <h2 class="sr-only">My Pins</h2>
+          <div class="pin-library-context">
+            <p class="pin-library-summary record-note">
+              <strong id="pin-history-count">—</strong> <span id="pin-history-count-label">recorded contributions</span>
+              · <strong id="pin-history-size">—</strong> <span id="pin-history-size-label">measured</span>
+            </p>
+            <div class="pin-history-scope" data-scope-field hidden>
+              <label for="pin-history-scope">Contribution history</label>
+              <select id="pin-history-scope" data-contribution-scope></select>
+            </div>
+          </div>
+          <p id="pin-history-source" class="pin-history-source record-note" hidden></p>
+          <p id="pin-contribution-summary" class="form-message" role="status"></p>
+          <div class="integrated-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg>
+            <input id="pin-library-search" type="search" maxlength="512" placeholder="Search pins" aria-label="Search pinned content" aria-describedby="pin-library-scope-summary">
+            <select id="pin-library-filter" aria-label="Filter pinned content">
+              <option value="all">All pins</option>
+              <option value="contributions">Contributions</option>
+              <option value="other">Other pins</option>
+            </select>
+          </div>
+          <div class="pin-inventory-controls">
+            <p id="existing-pins-message" class="record-note muted-note" role="status"></p>
+            <button id="refresh-existing-pins" class="content-card-icon-button" type="button" aria-label="Refresh local pins"
+                    title="Refresh local pins" aria-busy="false" disabled></button>
+          </div>
+          <div class="pin-inventory-coverage">
+            <p id="pin-library-scope-summary" class="record-note muted-note"></p>
+            <details>
+              <summary>Inventory coverage</summary>
+              <p id="pin-library-coverage" class="record-note muted-note"></p>
+            </details>
+          </div>
+          <p id="pin-name-storage-message" class="form-message" role="status"></p>
+          <div id="pin-library-list" class="content-card-grid" aria-label="Pinned content library"></div>
+          <p id="pin-library-empty" class="record-note muted-note" hidden></p>
+          <div class="request-actions">
+            <button id="show-more-pins" class="button button-outline button-small" type="button" hidden>Show more results</button>
+            <button id="previous-existing-pins" class="button button-outline button-small" type="button" hidden>Previous page</button>
+            <button id="more-existing-pins" class="button button-outline button-small" type="button" hidden>Next page</button>
+          </div>
+          <details class="pin-secondary-section">
+            <summary>Self-reported pins (<span id="self-reported-pin-count">0</span>)</summary>
+            <p class="muted-note">Manual reports are saved in this browser. Their pin status is unverified.</p>
+            <div id="personal-pins-list" class="content-card-grid"></div>
+          </details>
+        </section>
+        <section id="community" role="tabpanel" aria-labelledby="hive-requests-label" hidden>
+          <div class="request-catalog-heading">
+            <div>
+              <h2>My Requests</h2>
+              <p class="record-note muted-note"><span id="community-cid-count">0</span> saved · <span id="valid-local-request-count">0</span> verified and active</p>
+            </div>
+            <button id="share-community-feed" class="button button-outline button-small" type="button">Publish Pin Requests</button>
+          </div>
+          <div class="integrated-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg>
+            <input id="cid-search" type="search"
+                   placeholder="Search requests"
+                   aria-label="Search local requests">
+            <select id="request-filter" aria-label="Filter local requests">
+              <option value="all">All requests</option>
+              <option value="signed">Signed requests</option>
+              <option value="draft">Unsigned drafts</option>
+              <option value="expired">Expired requests</option>
+            </select>
+          </div>
+          <p id="catalog-result-count" class="record-note muted-note result-count" role="status">0 requests</p>
+
+          <p id="catalog-message" class="form-message" role="status"></p>
+          <p id="catalog-storage-message" class="form-message error" role="status"></p>
+          <div id="cid-list" class="content-card-grid"></div>
+          <div id="catalog-empty-message" class="empty-state" hidden>
+            <span aria-hidden="true">⬡</span>
+            <h3>No matching requests</h3>
+            <p>Save a draft or import a signed request to build your local catalog.</p>
+          </div>
+        </section>
+        <section id="my-publications" role="tabpanel" aria-labelledby="hive-publications-label" hidden>
+          <div class="publication-workspace-heading">
+            <h2>Publications</h2>
+            <button id="new-publication" class="button button-primary button-small" type="button" aria-controls="publication-composer" aria-expanded="false">New Publication</button>
+          </div>
+            <details id="publication-composer" class="request-import" data-workflow-view>
+              <summary>Back to Publications</summary>
+              <div class="publication-progress">
+                <p id="publication-step-label" class="record-note" role="status">Step 1 of 5 · Select Pin Requests</p>
+                <progress id="publication-step-progress" max="5" value="1" aria-label="Publication progress"></progress>
+              </div>
+              <form id="feed-create-form">
+                <div id="feed-selection-stage" class="publication-stage">
+                  <h3 id="feed-selection-heading" tabindex="-1">Select pin requests</h3>
+                  <div class="form-field">
+                    <label for="feed-request-source">Pin request source</label>
+                    <select id="feed-request-source">
+                      <option value="local">My signed Pin Requests</option>
+                      <option value="founding" data-hive-local hidden>Founding Hive accepted Pin Requests</option>
+                    </select>
+                  </div>
+                <fieldset class="feed-selection">
+                  <legend id="feed-create-source">My signed pin requests</legend>
+                  <p id="feed-selection-summary" class="record-note muted-note" role="status">0 selected</p>
+                  <div id="feed-create-choices"></div>
+                </fieldset>
+                  <div class="request-actions publication-step-actions">
+                    <button id="feed-next-stage" type="button" class="button button-primary">Continue to publisher</button>
+                    <button id="load-hive-accepted" class="button button-outline button-small" type="button" hidden>Refresh accepted requests</button>
+                    <button id="view-prepared-publication" type="button" class="button button-outline" hidden>Return to preview</button>
+                  </div>
+                </div>
+                <div id="feed-identity-stage" class="publication-stage" hidden>
+                  <h3 id="feed-identity-heading" tabindex="-1">Identify the publisher</h3>
+                <div class="form-field">
+                  <label for="feed-publisher">Publisher name (optional)</label>
+                  <input id="feed-publisher" type="text" maxlength="80" autocomplete="off">
+                </div>
+                <label class="feed-choice"><input id="sign-feed-publisher" type="checkbox" aria-describedby="feed-sign-help"> Sign as Pin Request Publisher</label>
+                <p id="feed-sign-help" class="record-note muted-note">A gasless wallet signature identifies the publisher. Publishing requires a separate confirmation.</p>
+                <p id="feed-version-summary" class="record-note muted-note" role="status" hidden></p>
+                <button id="open-publisher-tools" class="button button-outline button-small" type="button" data-open-settings="advanced" data-advanced-section="feed-advanced">Advanced Publishing Details</button>
+
+                  <div class="request-actions publication-step-actions">
+                    <button id="feed-create-button" class="button button-primary" type="submit" disabled>Preview Pin Requests</button>
+                    <button id="edit-publication-selection" class="button button-outline" type="button">Back to selection</button>
+                  </div>
+                </div>
+              </form>
+              <p id="feed-create-message" class="form-message" role="status"></p>
+              <section id="feed-review-stage" class="publication-stage" aria-labelledby="feed-review-heading" hidden>
+                <h3 id="feed-review-heading" tabindex="-1">Review publication</h3>
+                <div id="feed-preview" class="feed-preview" hidden></div>
+                <button id="edit-publication-preview" class="button button-outline" type="button">Back to selection</button>
+              </section>
+            </details>
+          <section id="publication-history" aria-labelledby="publication-history-heading">
+            <h3 id="publication-history-heading">Saved publications</h3>
+            <p id="publication-history-message" class="form-message" role="status"></p>
+            <div id="my-publication-list" class="content-card-grid"></div>
+          </section>
+        </section>
+      </section>
+      <!-- END: My Hive workspace -->
+
+      <!-- START: Storage workspace -->
+      <section id="volunteer" class="workspace" role="tabpanel" aria-labelledby="storage-tab" hidden>
+        <h1>Storage planning</h1>
+        <p class="muted-note">Set a storage target for your contributions. PinHive cannot check free disk space before pinning.</p>
+        <div class="capacity-panel">
+          <div class="storage-plan-summary">
+            <div id="storage-plan-ring" class="storage-plan-ring"><span><span class="sr-only">Selected contribution </span><strong id="capacity-value">250 MB</strong></span></div>
+            <div>
+              <h2>Contribution plan</h2>
+              <p id="storage-plan-description" class="record-note muted-note"></p>
+            </div>
+          </div>
+          <p id="storage-overage" class="record-note" hidden></p>
+          <dl class="storage-metrics">
+            <div><dt class="storage-key storage-key-measured">Measured contributions</dt><dd id="storage-measured">—</dd></div>
+            <div><dt id="storage-remaining-label" class="storage-key">Remaining in your plan</dt><dd id="remaining-storage-value">—</dd></div>
+          </dl>
+          <p class="small-disclaimer">Content sizes can count shared data more than once. Actual disk usage can differ.
+            <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-storage">About contribution plans</button>
+          </p>
+        </div>
+        <details id="node-activity" class="request-import node-activity" data-default-open open>
+          <summary>Node Activity</summary>
+          <p class="record-note muted-note">Activity on your IPFS node, separate from your Hive contributions.</p>
+          <p id="node-activity-status" class="record-note node-activity-status" role="status">Connect IPFS Desktop to measure activity.</p>
+          <div class="node-rings">
+            <div class="node-ratio">
+              <span class="node-ratio-ring" id="node-repository-ring"><strong id="node-repository-share">—</strong></span>
+              <div><h3>Repository usage</h3><p id="node-repository-share-note">Of the configured target</p></div>
+            </div>
+            <div class="node-ratio">
+              <span class="node-ratio-ring node-ratio-traffic" id="node-bandwidth-ring"><strong id="node-bandwidth-share">—</strong></span>
+              <div><h3>Incoming share</h3><p id="node-bandwidth-share-note">Of measured IPFS traffic</p></div>
+            </div>
+          </div>
+          <dl class="node-readings">
+            <div><dt>Connected IPFS peers</dt><dd id="node-peers">—</dd></div>
+            <div><dt>Stored objects</dt><dd id="node-objects">—</dd></div>
+            <div><dt>Repository size</dt><dd id="node-bytes">—</dd></div>
+            <div><dt>Repository target</dt><dd id="node-target">—</dd></div>
+            <div class="node-incoming"><dt>Total incoming</dt><dd id="node-total-in">—</dd></div>
+            <div class="node-outgoing"><dt>Total outgoing</dt><dd id="node-total-out">—</dd></div>
+            <div class="node-incoming"><dt>Incoming rate</dt><dd id="node-rate-in">—</dd></div>
+            <div class="node-outgoing"><dt>Outgoing rate</dt><dd id="node-rate-out">—</dd></div>
+            <div><dt>Physical free space</dt><dd data-state="unknown">—</dd></div>
+            <div><dt>Node uptime</dt><dd data-state="unknown">—</dd></div>
+          </dl>
+          <button id="count-node-objects" class="button button-outline button-small" type="button" disabled>Count stored objects</button>
+          <p class="record-note muted-note">The object count requires a local scan. Free space needs a verified blockstore volume. Uptime is unavailable from this connection.
+            <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-configure">About targets and peers</button>
+          </p>
+          <div id="bandwidth-range-field" class="form-field bandwidth-range" hidden>
+            <label for="bandwidth-range">Bandwidth history</label>
+            <select id="bandwidth-range">
+              <option value="live">Live rates</option>
+              <option value="5m">5 minutes</option>
+              <option value="1h">1 hour</option>
+              <option value="24h">24 hours</option>
+              <option value="7d">7 days</option>
+              <option value="30d">30 days</option>
+            </select>
+          </div>
+          <figure id="node-live-history" class="node-traffic-history">
+            <figcaption>
+              <p class="record-note muted-note">Live transfer rates</p>
+            </figcaption>
+            <div class="node-history-grid">
+              <div class="node-history-axis" aria-hidden="true"><span id="node-rate-scale">—</span><span>0</span></div>
+              <svg id="node-history-plot" viewBox="0 0 1000 175" preserveAspectRatio="none" role="img"
+                   aria-label="Bandwidth history. No samples yet.">
+                <path id="node-history-in" class="node-history-in" vector-effect="non-scaling-stroke"/>
+                <path id="node-history-out" class="node-history-out" vector-effect="non-scaling-stroke"/>
+              </svg>
+            </div>
+            <div class="node-history-time" aria-hidden="true"><span>10 min ago</span><span>Now</span></div>
+            <div class="node-history-legend">
+              <span class="node-incoming">Incoming</span><span class="node-outgoing">Outgoing</span>
+              <span id="node-history-updated" class="muted-note">No samples yet</span>
+            </div>
+          </figure>
+          <section id="accounting-history" class="node-traffic-history" aria-labelledby="accounting-history-title" hidden>
+            <h3 id="accounting-history-title" class="sr-only">Measured bandwidth history</h3>
+            <p id="accounting-coverage" class="record-note muted-note" role="status">Waiting for measurements.</p>
+            <dl class="node-readings">
+              <div class="node-incoming"><dt>Received</dt><dd id="accounting-incoming">—</dd></div>
+              <div class="node-outgoing"><dt>Sent</dt><dd id="accounting-outgoing">—</dd></div>
+              <div><dt>Combined</dt><dd id="accounting-combined">—</dd></div>
+              <div><dt>Average over measured intervals</dt><dd><strong id="accounting-average">—</strong><small id="accounting-average-parts"></small></dd></div>
+            </dl>
+            <div class="node-history-grid">
+              <div class="node-history-axis" aria-hidden="true"><span id="accounting-scale">—</span><span>0</span></div>
+              <svg id="accounting-plot" viewBox="0 0 1000 175" preserveAspectRatio="none" role="img" aria-label="Measured average transfer rates">
+                <path id="accounting-plot-in" class="node-history-in" vector-effect="non-scaling-stroke"/>
+                <path id="accounting-plot-out" class="node-history-out" vector-effect="non-scaling-stroke"/>
+              </svg>
+            </div>
+            <div class="node-history-time" aria-hidden="true"><span id="accounting-graph-from">—</span><span>UTC</span><span id="accounting-graph-to">—</span></div>
+            <div class="node-history-legend">
+              <span class="node-incoming">Incoming</span><span class="node-outgoing">Outgoing</span>
+              <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-bandwidth">About coverage</button>
+            </div>
+          </section>
+          <details id="resource-protection" class="request-import node-resource-protection" data-default-open open>
+            <summary>Resource Protection</summary>
+            <p class="record-note muted-note">Track your IPFS data use. <strong>Advisory only.</strong> Monitoring and alerts do not throttle network traffic. Check your provider’s meter for your data plan.
+              <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-metered">Metered internet and solar power</button>
+            </p>
+            <p id="bandwidth-account-status" class="record-note" role="status">IPFS Desktop pairing is required.</p>
+            <dl id="bandwidth-periods" class="node-readings" hidden>
+              <div><dt>Today (UTC)</dt><dd><strong id="bandwidth-today">—</strong><small id="bandwidth-today-parts"></small><small id="bandwidth-today-coverage"></small></dd></div>
+              <div><dt>Tracking period (UTC)</dt><dd><strong id="bandwidth-billing">—</strong><small id="bandwidth-billing-parts"></small><small id="bandwidth-billing-coverage"></small></dd></div>
+            </dl>
+            <p id="bandwidth-period-date" class="record-note muted-note"></p>
+            <p id="bandwidth-start-date" class="record-note muted-note"></p>
+            <p id="bandwidth-as-of" class="record-note muted-note"></p>
+            <p id="bandwidth-projection" class="record-note muted-note" hidden></p>
+            <div id="bandwidth-budget-card" class="node-ratio" hidden>
+              <span class="node-ratio-ring" id="bandwidth-budget-ring"><strong id="bandwidth-budget-share">—</strong></span>
+              <div>
+                <h3>Data allowance used</h3>
+                <p id="bandwidth-budget-detail"></p>
+                <p id="bandwidth-budget-remaining"></p>
+                <p id="bandwidth-budget-pace" hidden></p>
+              </div>
+            </div>
+            <p id="bandwidth-advisory" class="record-note bandwidth-advisory" hidden></p>
+            <div id="bandwidth-alert-status" class="sr-only" role="status" aria-atomic="true"></div>
+            <form id="bandwidth-settings" hidden>
+              <fieldset id="bandwidth-fields" class="bandwidth-fields">
+                <legend>Bandwidth preferences</legend>
+                <label><input id="bandwidth-enabled" type="checkbox"> Count traffic while the local service runs</label>
+                <label><input id="bandwidth-budget-enabled" type="checkbox"> Monitor a monthly data allowance</label>
+                <div class="bandwidth-fields-row">
+                  <div class="form-field">
+                    <label for="bandwidth-budget-amount">Monthly data allowance (GB)</label>
+                    <input id="bandwidth-budget-amount" type="text" inputmode="decimal" autocomplete="off"
+                           aria-describedby="bandwidth-budget-help bandwidth-saved-amount bandwidth-settings-message">
+                  </div>
+                  <div class="form-field">
+                    <label for="bandwidth-billing-day">Monthly reset day</label>
+                    <select id="bandwidth-billing-day" aria-describedby="bandwidth-budget-help"></select>
+                  </div>
+                </div>
+                <p id="bandwidth-budget-help" class="record-note muted-note">Set your own advisory allowance in decimal GB, such as 0.5. The tracking period resets at midnight UTC. Short months use their last day.
+                  <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-bandwidth">About data allowances</button>
+                </p>
+                <p id="bandwidth-saved-amount" class="record-note muted-note" hidden></p>
+                <label><input id="bandwidth-alerts" type="checkbox" checked> Data usage alerts at 50%, 75%, 90%, and 100%</label>
+                <button id="save-bandwidth-settings" class="button button-outline button-small" type="submit">Save bandwidth settings</button>
+              </fieldset>
+              <p id="bandwidth-settings-message" class="record-note" role="status"></p>
+            </form>
+          </details>
+          <button class="button button-outline button-small" type="button" data-open-settings="connection">IPFS Desktop settings</button>
+        </details>
+        <h2 id="storage-preferences-heading" tabindex="-1">Adjust preferences</h2>
+        <div id="storage-preferences" class="storage-preferences">
+          <div class="form-field">
+            <label for="storage-amount">Planned contribution storage</label>
+            <select id="storage-amount" aria-describedby="storage-plan-help">
+              <option value="200">200 MB</option>
+              <option value="250" selected>250 MB</option>
+              <option value="500">500 MB</option>
+              <option value="600">600 MB</option>
+              <option value="1000">1 GB</option>
+              <option value="5000">5 GB</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div id="custom-storage-field" class="form-field" hidden>
+            <label for="custom-storage-amount">Custom contribution storage (MB)</label>
+            <input id="custom-storage-amount" type="number" min="0" max="10000000" step="0.000001" inputmode="decimal" value="250"
+                   aria-describedby="storage-plan-help">
+          </div>
+
+          <button id="save-preferences-button"
+                  class="button button-primary" type="button">
+            Save Preferences
+          </button>
+          <p id="storage-plan-help" class="record-note muted-note">This plan guides your contributions. Your IPFS node’s repository target is separate.</p>
+          <p id="preferences-message" class="form-message" role="status"></p>
+        </div>
+        <details class="request-import">
+          <summary>Planning details</summary>
+          <div class="form-field" data-scope-field hidden>
+            <label for="storage-node-scope">Contribution history</label>
+            <select id="storage-node-scope" data-contribution-scope></select>
+          </div>
+          <p id="storage-history-source" class="record-note muted-note"></p>
+          <p class="record-note muted-note">Exact measured content size · <strong id="storage-measured-bytes">—</strong></p>
+          <p class="record-note muted-note">Planned capacity in 100 MB units · <strong id="pin-count-value">2</strong></p>
+          <p class="record-note muted-note">Current local pin checks · <strong id="storage-verified-content">Not checked</strong></p>
+          <a href="#my-hive">View existing IPFS pins</a>
+          <button class="button button-outline button-small" type="button" data-open-settings="advanced" data-advanced-section="kubo-storage">Open local storage details</button>
+        </details>
+
+      </section>
+      <!-- END: Storage workspace -->
+    </main>
+
+    <!-- START: Footer -->
+    <footer class="app-footer">
+      <small>v0.9.28</small>
+      <button type="button" data-open-settings="about">About</button>
+      <button type="button" data-open-settings="help">Help</button>
+    </footer>
+    <!-- END: Footer -->
+  </div>
+
+  <!-- START: Settings -->
+  <section id="wallet-dropdown" popover="auto" role="dialog" aria-labelledby="wallet-dropdown-heading">
+    <div class="dialog-header">
+      <h2 id="wallet-dropdown-heading">Wallet</h2>
+      <button class="button button-outline icon-button" type="button" aria-label="Close wallet"
+              popovertarget="wallet-dropdown" popovertargetaction="hide" autofocus>×</button>
+    </div>
+    <div id="wallet-controls">
+      <p class="wallet-connection" role="status">Wallet · <strong id="wallet-connection-status">Not connected</strong></p>
+      <div id="wallet-provider-field" class="form-field" hidden>
+        <label for="wallet-provider-select">Browser wallet</label>
+        <select id="wallet-provider-select"></select>
+      </div>
+      <!-- START: MOOP wallet eligibility -->
+      <div class="moop-eligibility" id="moop-eligibility">
+        <div class="moop-eligibility-header">
+          <h3>MOOP eligibility</h3>
+          <span id="moop-status-badge" class="moop-status-badge">Not connected</span>
+        </div>
+
+        <div class="moop-eligibility-details">
+          <div>
+            <span>Wallet</span>
+            <div class="wallet-identity">
+              <strong id="moop-wallet-address">Not connected</strong>
+              <span id="moop-wallet-ens" class="wallet-ens-address" hidden></span>
+            </div>
+          </div>
+          <div>
+            <span>Your MOOP Balance</span>
+            <strong id="moop-token-balance">—</strong>
+          </div>
+          <div>
+            <span>Current network</span>
+            <strong id="wallet-network">Unavailable</strong>
+          </div>
+        </div>
+
+        <p id="moop-verification-message" class="moop-verification-message" role="status" aria-live="polite">
+          Connect an Ethereum wallet to check your MOOP balance.
+        </p>
+
+        <div class="request-actions wallet-verification-actions">
+          <button id="check-moop-balance" class="button button-outline button-small" type="button" disabled>Check MOOP balance</button>
+          <a class="moop-contract-link"
+             href="https://etherscan.io/token/0x75965be2a4c8ba0e9003a512c1914b71e4101ef0"
+             target="_blank"
+             rel="noopener noreferrer">View MOOP on Etherscan</a>
+        </div>
+      </div>
+      <!-- END: MOOP wallet eligibility -->
+      <div class="request-actions wallet-verification-actions">
+        <button id="settings-wallet-button" class="button button-outline button-small" type="button">Connect wallet</button>
+        <button id="copy-wallet-address" class="button button-outline button-small" type="button" hidden>Copy wallet address</button>
+        <a id="wallet-etherscan" class="moop-contract-link" target="_blank" rel="noopener noreferrer" hidden>View wallet on Etherscan</a>
+      </div>
+      <p id="wallet-action-message" class="form-message" role="status"></p>
+    </div>
+  </section>
+  <dialog id="app-settings" aria-labelledby="settings-heading">
+    <div class="dialog-header">
+      <h2 id="settings-heading">Settings</h2>
+      <form method="dialog"><button class="button button-outline icon-button" type="submit" aria-label="Close settings" autofocus>×</button></form>
+    </div>
+    <details class="request-import" name="settings-tools" data-settings-section="connection">
+      <summary>IPFS Desktop</summary>
+      <div id="settings-connection-mount"></div>
+      <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-troubleshoot">Connection troubleshooting</button>
+    </details>
+    <details class="request-import" name="settings-tools" data-settings-section="preferences">
+      <summary>Preferences</summary>
+      <button id="open-storage-preferences" class="button button-outline button-small" type="button">Open storage preferences</button>
+    </details>
+    <details id="settings-advanced" class="request-import" name="settings-tools" data-settings-section="advanced">
+      <summary>Advanced Tools</summary>
+      <details id="manual-pinning" class="request-import">
+        <summary>Manual pinning</summary>
+        <form id="pin-command-form" class="pin-command-form" novalidate>
+          <div class="form-field">
+            <label for="manual-pin-cid">CID or IPFS link</label>
+            <input id="manual-pin-cid" type="text" maxlength="4096" spellcheck="false" aria-describedby="pin-tool-message">
+          </div>
+          <button id="use-manual-root" class="button button-outline" type="button" hidden>Use root CID</button>
+          <button class="button button-primary" type="submit">Show pin commands</button>
+        </form>
+        <div id="pin-command-output" class="pin-command-output" hidden>
+          <div id="pin-content-view" class="pin-content-view"></div>
+          <ul id="pin-command-list" class="pin-command-list"></ul>
+          <form id="pin-tracking-form" aria-describedby="pin-tracking-description">
+            <div class="form-field">
+              <label for="pin-tracking-status">Personal pin status</label>
+              <select id="pin-tracking-status">
+                <option value="">No status</option>
+                <option value="interested">Interested</option>
+                <option value="planning">Planning to pin</option>
+                <option value="attempted">Pinning attempted</option>
+                <option value="pinned">Self-reported pinned</option>
+              </select>
+            </div>
+            <p id="pin-tracking-description" class="record-note muted-note">Saved in this browser. Replica verification is a separate network check.</p>
+            <button id="save-pin-status" class="button button-outline" type="submit">Save personal status</button>
+          </form>
+        </div>
+        <p id="pin-tool-message" class="form-message" role="status"></p>
+        <div class="help-steps">
+          <div><strong>IPFS Desktop</strong> Open Files, choose Import → From IPFS, and paste the CID. Open the item's menu and choose Pin.</div>
+          <div><strong>Kubo</strong> With your node running, copy the generated commands and run them in your own terminal.</div>
+        </div>
+
+        <div class="volunteer-links">
+          <a class="secondary-link" href="https://docs.ipfs.tech/quickstart/pin/#using-ipfs-desktop-self-hosted"
+             target="_blank" rel="noopener noreferrer">IPFS Desktop guide</a>
+          <a class="secondary-link" href="https://docs.ipfs.tech/reference/kubo/cli/#ipfs-pin-add"
+             target="_blank" rel="noopener noreferrer">Kubo pinning reference</a>
+        </div>
+
+        <p class="muted-note">Pinning can download the entire content. Check the result in IPFS Desktop.</p>
+
+      </details>
+      <details id="request-import-tools" class="request-import">
+        <summary>Import signed Pin Request JSON</summary>
+        <form id="request-import-form">
+          <div class="form-field">
+            <label for="request-import-json">Paste signed request JSON</label>
+            <textarea id="request-import-json" rows="5" spellcheck="false"></textarea>
+          </div>
+          <div class="form-field">
+            <label for="request-import-file">Or choose a JSON file (up to 8 KB)</label>
+            <input id="request-import-file" type="file" accept=".json,application/json">
+          </div>
+          <button id="import-request-button" class="button button-primary" type="submit" disabled>Verify and import</button>
+          <p id="request-import-message" class="form-message" role="status"></p>
+        </form>
+      </details>
+      <details id="feed-import-tools" class="request-import">
+        <summary>Import Pin Request Feed JSON</summary>
+        <form id="feed-import-form">
+          <div class="form-field">
+            <label for="feed-import-text">Paste Pin Request Feed JSON</label>
+            <textarea id="feed-import-text" rows="5" spellcheck="false"></textarea>
+          </div>
+          <div class="form-field">
+            <label for="feed-import-file">Or choose a JSON file (up to 256 KiB)</label>
+            <input id="feed-import-file" type="file" accept=".json,application/json">
+          </div>
+          <div class="form-field">
+            <label for="feed-import-cid">Expected publication CID or link (optional)</label>
+            <input id="feed-import-cid" type="text" maxlength="4096" autocomplete="off" spellcheck="false">
+            <p class="record-note muted-note">Use the original JSON file to verify exact bytes against a shared CID.</p>
+          </div>
+          <div id="feed-import-publisher-preference" class="form-field" hidden>
+            <label for="feed-import-publisher">Expected publisher wallet (optional)</label>
+            <input id="feed-import-publisher" type="text" maxlength="42" autocomplete="off" spellcheck="false" disabled>
+          </div>
+          <button class="button button-primary" type="submit">Verify and Import Pin Request Feed</button>
+        </form>
+        <p id="feed-import-message" class="form-message" role="status"></p>
+      </details>
+      <details id="json-export-tools" class="request-import">
+        <summary>JSON export and publication recovery</summary>
+        <p id="advanced-export-selection" class="record-note muted-note">Use the JSON tools on a request, feed, or publication to select it here.</p>
+        <div id="advanced-export-actions" class="request-actions" hidden>
+          <button id="advanced-copy-json" class="button button-outline button-small" type="button">Copy JSON</button>
+          <button id="advanced-download-json" class="button button-outline button-small" type="button">Export JSON</button>
+        </div>
+        <p id="advanced-feed-export-help" class="record-note muted-note" hidden>Download the exact JSON for manual Kubo publication. Keep those bytes intact and compare the published raw CID with the feed CID before sharing.</p>
+        <p id="advanced-export-message" class="form-message" role="status"></p>
+      </details>
+      <details id="feed-advanced" class="request-import">
+        <summary>Advanced Publishing Details</summary>
+        <label id="feed-manual-label" class="feed-choice" hidden><input form="feed-create-form" id="feed-manual-version" type="checkbox"> Set publication history manually</label>
+        <fieldset id="feed-signing-options" class="feed-selection" hidden disabled>
+          <legend>Pin Request Publisher Signature</legend>
+          <p class="record-note muted-note">For a separate history, use version 1 and leave both previous identifiers blank. To continue a history, use the exact preceding publication.</p>
+          <div class="form-field">
+            <label for="feed-sequence">Publication Version</label>
+            <input form="feed-create-form" id="feed-sequence" type="number" min="1" max="9007199254740991" step="1" value="1" required>
+          </div>
+          <div class="form-field">
+            <label for="feed-previous-cid">Previous Publication CID</label>
+            <input form="feed-create-form" id="feed-previous-cid" type="text" maxlength="512" spellcheck="false">
+          </div>
+        </fieldset>
+        <div class="form-field">
+          <label for="feed-previous">Previous Pin Request Feed ID (optional)</label>
+          <input form="feed-create-form" id="feed-previous" type="text" maxlength="71" placeholder="sha256:…" spellcheck="false">
+        </div>
+      </details>
+      <details id="kubo-storage" class="request-import">
+        <summary>Technical details · local storage</summary>
+        <p class="record-note muted-note">Repository usage includes all local content. Kubo uses StorageMax to calculate when to run automatic garbage collection if enabled.</p>
+        <p class="record-note muted-note">Physical disk availability · <strong>Not verified</strong></p>
+        <button class="button button-outline button-small" type="button" data-connect-companion>Connect IPFS Desktop</button>
+        <button id="refresh-kubo-metrics" class="button button-outline" type="button">Refresh storage metrics</button>
+        <p id="kubo-metrics-message" class="form-message" role="status"></p>
+        <div id="kubo-metrics-result" hidden></div>
+      </details>
+    </details>
+    <details id="help-guides" class="request-import" name="settings-tools" data-settings-section="help">
+      <summary>Help &amp; How-to Guides</summary>
+      <button id="open-manual-pinning" class="guide-link" type="button" data-open-settings="advanced" data-advanced-section="manual-pinning">Open manual pinning</button>
+      <details id="guide-start" class="request-import help-topic" name="help-topics">
+        <summary>Getting started</summary>
+        <p>IPFS is a network that finds content by its fingerprint, called a CID. Nodes can keep copies and share them with other nodes.</p>
+        <p>Use <strong>Pin to My Device</strong> to keep content on your own IPFS node. Holding at least 1 MOOP on Ethereum mainnet lets you request community preservation. PinHive charges no fee for submissions or ongoing use. Requests leave your MOOP balance unchanged. Volunteers choose what to preserve, and preservation is never guaranteed.</p>
+        <p>Browsing, local previews, personal pinning and volunteering are wallet-free. Acquiring MOOP may cost money. You cover your own internet, electricity and equipment expenses.</p>
+        <p>IPFS Desktop runs your node. PinHive’s local connection service (the companion) verifies the connection and relays approved local operations. Start IPFS Desktop, then run <code>winpty node.exe companion/start.mjs --dev</code> from Git Bash. Open the local address it prints, choose <strong>Connect IPFS Desktop</strong> and enter the phrase you set in the terminal.</p>
+      </details>
+      <details id="guide-storage" class="request-import help-topic" name="help-topics">
+        <summary>Managing your storage</summary>
+        <p><strong>Repository size</strong> is the space reported by your IPFS node. Kubo uses the <strong>repository target</strong> to decide when to clean up eligible cached data if automatic cleanup is enabled. The target applies no hard filesystem quota. The disk or volume can fill before the target is reached.</p>
+        <p>Pinned content is marked to be kept. Cached content can be reclaimed during cleanup. Your community contribution plan is an amount you choose to guide volunteering. It reserves no disk space, changes no Kubo settings and says nothing about the amount of network traffic.</p>
+      </details>
+      <details id="guide-bandwidth" class="request-import help-topic" name="help-topics">
+        <summary>Managing your bandwidth</summary>
+        <p>Incoming traffic is data your node receives. Outgoing traffic is data it sends. Transfer rates describe current speed. Live totals cover the current daemon session and can reset at restart.</p>
+        <p>Opt-in accounting stores measured intervals and displays daily and tracking-period totals using UTC. Coverage is the share of time measured. Downtime and counter resets can leave gaps. The ring compares measured IPFS traffic against the allowance you set. That allowance is a personal tracking preference. Alerts are advisory and leave your node running.</p>
+        <p>Even a small repository can generate traffic while the node discovers peers, looks up content and serves blocks. Use your internet provider’s meter to check usage under your data plan. PinHive shows estimates after at least seven days with 95% coverage in the current period and a recent reading.</p>
+      </details>
+      <details id="guide-metered" class="request-import help-topic" name="help-topics">
+        <summary>Metered internet and solar power</summary>
+        <p>Run IPFS when it suits your data plan and power supply. You can volunteer intermittently, pin to your own device, or browse without keeping a node online around the clock. When your node is off, other retained copies can still be served by their owners.</p>
+        <p>Peer discovery and serving content can use network, CPU and memory resources in the background. Use your internet provider’s meter and measure actual power at the device. Set a monthly data allowance in Storage to track the IPFS traffic PinHive measures.</p>
+        <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-pause">How to pause IPFS safely</button>
+      </details>
+      <details id="guide-configure" class="request-import help-topic" name="help-topics">
+        <summary>Configuring IPFS Desktop</summary>
+        <p>Connected peers are currently connected IPFS nodes. Kubo's connection manager thresholds guide when it trims connections. Peer counts can exceed those thresholds. Routing and provider settings can affect discovery and availability. PinHive offers read-only measurements and advisory alerts, with no network throttle.</p>
+        <p>Confirm your node version in <strong>Settings → IPFS Desktop → Technical details</strong>. For a future tuning trial, use a disposable repository first, keep a private backup of the configuration, change one setting and restart. Compare traffic and test retrieval from another node. Restore the backup and restart if results worsen.</p>
+        <p><a href="https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md" target="_blank" rel="noopener noreferrer">Official Kubo 0.36.0 settings</a></p>
+      </details>
+      <details id="guide-pause" class="request-import help-topic" name="help-topics">
+        <summary>Pausing and shutting down</summary>
+        <p>Closing this tab stops its live readings. The local connection service can keep accounting if you enabled it. Stopping that service pauses accounting. IPFS Desktop can still run and use data in both cases.</p>
+        <p>Closing the IPFS Desktop window can leave it running. On Windows, open the IPFS icon in the system tray, including hidden icons, and use <strong>Quit</strong>. On macOS use the menu bar, and on Linux check the tray or application menu for your desktop environment. Let ongoing writes finish first. Fully quitting the daemon or shutting down the computer takes your node offline. Pins normally stay on disk.</p>
+        <p>This read-only terminal check asks for the running daemon’s version on the default address. On macOS or Linux use <code>curl</code> in place of <code>curl.exe</code>.</p>
+        <p><code>curl.exe --noproxy "*" --fail --max-time 3 -X POST http://127.0.0.1:5001/api/v0/version</code></p>
+        <p>A response confirms the endpoint is reachable. A failure can also mean a custom port or local authentication. To resume, open IPFS Desktop, start PinHive’s connection service if needed, and choose <strong>Connect IPFS Desktop</strong>. Pair again if prompted.</p>
+        <p><a href="https://docs.ipfs.tech/how-to/desktop-app/" target="_blank" rel="noopener noreferrer">Official IPFS Desktop guide</a></p>
+      </details>
+      <details id="guide-security" class="request-import help-topic" name="help-topics">
+        <summary>Security and privacy</summary>
+        <p>The local connection service requires pairing and uses expiring sessions. Keep the Kubo administrative API on loopback, protected from other devices and websites. Keep pairing phrases, keys, seed phrases and private configuration private, including backups.</p>
+        <p>A Pin Request uses a wallet signature. Signing it sends no blockchain transaction. A signature identifies its signer, and a CID verifies bytes. Content can still be unsafe. The Content Viewer displays local text as data. Opening a gateway link leaves the viewer's protections.</p>
+        <p>Public IPFS content, CIDs and published metadata can be copied by others. Share only content and metadata you intend to make public.</p>
+      </details>
+      <details id="guide-troubleshoot" class="request-import help-topic" name="help-topics">
+        <summary>Troubleshooting</summary>
+        <p>If disconnected or pairing has expired, reconnect and enter the pairing phrase if asked. If the local connection service is unavailable, start it and check the local address. For stale or missing measurements, check IPFS Desktop and allow a fresh baseline and another sample. Gaps remain visible.</p>
+        <p>If a gateway fails, retry when your internet returns. A saved verified publication can still be read when its refresh fails. Data usage alerts report measured usage and leave your node running.</p>
+        <p>The Diagnostics panel lists recent failures, their stage and recovery. Read the status on each report before using its technical details.</p>
+        <button class="guide-link" type="button" data-open-settings="diagnostics">Open Diagnostics</button>
+      </details>
+    </details>
+    <details class="request-import" name="settings-tools" data-settings-section="about">
+      <summary>About PinHive</summary>
+      <p>PinHive is a community IPFS preservation tool. Volunteers choose what to keep, and community preservation is never guaranteed.</p>
+      <p>PinHive charges no recurring fees or request fees. Requesting preservation requires holding at least 1 MOOP on Ethereum mainnet. Founding Hive verifies eligibility independently before admission. Submitting a request leaves your tokens unchanged.</p>
+      <p>Personal pinning, browsing, local previews and volunteering are wallet-free. Acquiring MOOP may cost money. You cover your own internet, electricity and equipment expenses.</p>
+    </details>
+    <details id="diagnostics" class="request-import" name="settings-tools" data-settings-section="diagnostics">
+      <summary>Diagnostics</summary>
+      <p class="record-note muted-note">Recent technical issues are kept in this tab until you clear them or reload.</p>
+      <p id="diagnostics-empty" class="record-note">No technical issues recorded.</p>
+      <div class="request-actions">
+        <button id="copy-diagnostics" class="button button-outline button-small" type="button" disabled>Copy all reports</button>
+        <button id="clear-diagnostics" class="button button-outline button-small" type="button" disabled>Clear reports</button>
+      </div>
+      <p id="diagnostics-message" class="form-message" role="status"></p>
+      <ul id="diagnostics-reports" class="feed-report-list diagnostic-reports" aria-label="Diagnostic reports"></ul>
+    </details>
+  </dialog>
+  <template id="content-viewer-template">
+    <section id="content-viewer" class="content-viewer content-card-details" aria-labelledby="content-viewer-heading">
+      <div class="preview-heading">
+        <h3 id="content-viewer-heading">Content Viewer</h3>
+        <button id="close-content-viewer" class="button button-outline button-small" type="button" aria-label="Collapse Content Viewer">Hide preview</button>
+      </div>
+      <div class="preview-feedback">
+        <span class="loading-indicator" aria-hidden="true" hidden></span>
+        <p id="content-viewer-status" class="form-message" role="status"></p>
+      </div>
+      <div class="preview-format" hidden>
+        <span class="content-card-type-icon" aria-hidden="true"></span>
+        <dl id="content-viewer-metadata" class="content-card-metadata"></dl>
+      </div>
+      <pre id="content-viewer-text" tabindex="0" aria-label="File contents" hidden></pre>
+      <div class="preview-preservation"></div>
+      <div id="content-viewer-actions" class="request-actions"></div>
+      <p class="preview-note muted-note record-note">Previewing leaves pin status unchanged. View Content opens an external gateway. Unknown content may be unsafe.</p>
+    </section>
+  </template>
+  <dialog id="feed-publication-dialog" class="app-modal" aria-labelledby="feed-publication-heading" aria-describedby="feed-publication-warning">
+    <div class="dialog-header">
+      <h2 id="feed-publication-heading">Publish these Pin Requests to IPFS?</h2>
+      <form method="dialog"><button class="button button-outline icon-button" type="submit" aria-label="Close publication review">×</button></form>
+    </div>
+    <p id="feed-publication-review-step" class="record-note">Step 4 of 5 · Confirm and publish to IPFS</p>
+    <p id="feed-publication-warning">This publication is intended for public sharing. Anyone who retrieves it can read the request titles, CIDs, public wallet addresses, and signatures.</p>
+    <p id="feed-publication-records" class="record-note"></p>
+    <p class="record-note"><strong>Publication CID</strong> · identifies this collection of Pin Requests</p>
+    <code id="feed-publication-cid" class="cid-value"></code>
+    <button id="copy-feed-publication-cid" class="button button-outline button-small" type="button">Copy Publication CID</button>
+    <form id="feed-publication-form" class="request-actions">
+      <button id="confirm-feed-publication" class="button button-primary" type="button">Confirm publication</button>
+      <button class="button button-outline" type="submit" formmethod="dialog" value="cancel" autofocus>Cancel</button>
+    </form>
+  </dialog>
+  <!-- END: Settings -->
+</body>
+</html>
