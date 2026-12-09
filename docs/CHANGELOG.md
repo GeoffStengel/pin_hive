@@ -3,6 +3,20 @@
 
 All notable project changes are documented here.
 
+## [0.9.30] - 2026-12-08
+
+- Add a wallet-free Community Storage dashboard with signed Founding Hive request counts and visible limits for unverified storage metrics.
+- Keep local storage and bandwidth controls in Personal. Clarify setup, connection labels, and ways to participate.
+- Render the footer version from APP_VERSION and use plain Node stdout for the verified Windows publishing command.
+- Place the contribution plan in Node Activity and show its measured percentage. Add a signed request-date chart, a Preserve PinHive panel with a verified build size and pending CID, and an optional keyboard-accessible tour.
+- Add offline preservation evidence scoped to the paired node. Compact the contribution plan, correct the two Storage tour steps, add the Settings tooltip, and calculate the public build size in local development.
+- Accept manually shared, expiring preservation audits from a separately trusted verifier. Show wallet-free pilot counts with explicit scope and keep Verify Pin local.
+- Support automatic discovery from an approved audit source with gateway fallback and a reverified tab cache. Share the resulting verified figures between Community Storage and Explore.
+- Add the approved 24-hour signed audit policy, hourly visible discovery, historical pilot measurements, and an operator-owned 12-hour read-only renewal draft workflow.
+- Allow an explicit retry five minutes after an incomplete or interrupted sweep. Use a dedicated forced-command SSH key for the Pi check. Signing and publication remain separate operator approvals.
+- Verify automatic, wallet-free dashboard statistics locally using the signed two-node audit. The sample covers one 51-byte CID, two copies, and 102 replicated bytes. Local Kubo gateway access is opt-in for development. The production audit source remains disabled.
+- Record the Pi's verified systemd restart, the configured Windows renewal schedule awaiting its first verified run, and the completed encrypted backup and isolated recovery checks. The website IPNS identity remains unpublished. A separate physical backup and public release qualification are pending. [Operator verification](QUALITY_AUDIT.md#operator-verification-and-outstanding-checks)
+
 ## [0.9.29] - 2026-12-08
 
 - Retain up to 100 sanitized Diagnostics reports through same-tab reloads, with an in-memory fallback. Preserve copy and clear controls, timestamps, counts, and verified-publication fallback reports.

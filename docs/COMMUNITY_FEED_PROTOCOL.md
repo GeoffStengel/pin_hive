@@ -74,6 +74,295 @@ The preferred next option is to demonstrate a browser-readable raw-record endpoi
 
 A signed request, a snapshot containing it, a Kubo-local publication, a retrieval, and an independently retained remote copy are separate observations. Gateway retrieval alone gives evidence about the returned bytes. Volunteer reports and provider discovery do not establish remote retention.
 
+## Preservation audit pilot
+
+The pilot uses verifier-signed files with either a manually selected verifier or a source approved in the reviewed build. It uses the existing IPNS and immutable IPFS transport and leaves the Pin Request feed schema and Founding Hive trust role intact. A verifier witnesses a recursive pin check and matching offline raw block readback on each consenting node. The verifier checks that the enrolled hosts and repositories really are distinct. Different Peer IDs alone are insufficient. The MSI and Raspberry Pi can establish two separate local copies under one operator. A public audit can count those checked nodes while leaving independent administration unclaimed.
+
+The verifier signs the exact UTF-8 payload with a dedicated P-256 key. The envelope contains the Base64URL-encoded payload, DER SPKI public key and 64-byte P1363 signature. The payload binds `pinhive-preservation-audit-v1`, sequence, Unix issuance time, and up to 64 observations of an enrolled alias, canonical raw SHA-256 CID, byte size and Unix check time. The browser authenticates the key against a separately supplied SHA-256 fingerprint and verifies the signature. The 32 KiB import stays on the device. Signed self-reports do not qualify unless their claimed observations were independently witnessed. The signed audit authenticates the chosen verifier's account of the checks.
+
+| Statistic | Pilot definition |
+| --- | --- |
+| Contributing nodes | Enrolled aliases with at least one fresh, witnessed copy in the selected audit. |
+| Unique content preserved | Distinct CIDs with a fresh copy. The evidence note shows the byte sum once per CID. |
+| Verified storage | Logical content bytes across each distinct node and CID pair. It excludes physical disk usage. |
+| Redundancy | The fewest fresh verified copies of any CID represented by a fresh observation. |
+| Contributions | Unavailable in the audit. An existing pin or a repeat verification is not a contribution event. A public count requires a separate witnessed pin-write event and replay-safe event identity. |
+
+The newest observation for a node and CID takes precedence. Inconsistent sizes for the same CID reject the file. V1 audit and observation lifetimes stay at 15 minutes. V2 uses the signed schema `pinhive-preservation-audit-v2` with `freshnessSeconds: 86400` and a boolean `complete` indicating whether the verifier could check every enrolled node. Each lifetime starts at its own signed timestamp. A newer audit replaces the sample and can withdraw an observation early by omission. A fresh, complete empty audit provides a known zero for its scope. An incomplete empty audit provides no current measurement. Going offline leaves past observations subject to their original deadlines. Current availability remains unknown. Sequences and payload hashes reject older or conflicting snapshots, and a v2 source accepts only its configured policy.
+
+### Run the two-node pilot
+
+1. The verifier privately enrolls both hosts under stable random aliases. With each operator's consent, witness the [offline MSI and Pi readbacks](LOCAL_COMPANION.md#community-evidence-pilot-on-msi-and-raspberry-pi). Use the optional `AUDIT_ALIAS` and copy the two resulting JSON lines into `observations.jsonl` in a private folder. Keep Peer IDs, addresses, actual device names and operator information out of the JSON. Use the existing 51-byte fixture and leave pins and network settings alone.
+2. In Git Bash from the project checkout, set `VERIFIER_KEY` to the verifier's dedicated P-256 private key in access-controlled local storage outside Git. For a separate pilot key, the verifier can run this one-time command with a fresh path. It leaves existing keys intact.
+
+   ```bash
+   VERIFIER_KEY="$HOME/pinhive-pilot-verifier.pem"
+   node -e 'const { generateKeyPairSync } = require("node:crypto"); const { writeFileSync } = require("node:fs"); const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" }); writeFileSync(process.argv[1], privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 });' "$VERIFIER_KEY"
+   ```
+
+   Keep the key private. Set `AUDIT_DIR` to the private folder from step 1. Use a new output filename for each sequence and sign only personally witnessed and consented observations. Create the draft and sign it while the observations are fresh.
+
+   ```bash
+   AUDIT_DIR="$HOME/pinhive-pilot"
+   AUDIT_SEQUENCE=1
+   node --input-type=module - "$AUDIT_SEQUENCE" "$AUDIT_DIR/observations.jsonl" "$AUDIT_DIR/audit-draft-$AUDIT_SEQUENCE.json" <<'NODE'
+   import { readFileSync, writeFileSync } from "node:fs";
+   const [sequence, observations, output] = process.argv.slice(2);
+   const copies = readFileSync(observations, "utf8").split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+   const payload = { schema: "pinhive-preservation-audit-v1", sequence: Number(sequence), issuedAt: Math.floor(Date.now() / 1000), copies };
+   writeFileSync(output, JSON.stringify(payload), { flag: "wx", mode: 0o600 });
+   NODE
+   node tools/preservation-audit.mjs --witnessed "$AUDIT_DIR/audit-draft-$AUDIT_SEQUENCE.json" "$VERIFIER_KEY" "$AUDIT_DIR/signed-audit-$AUDIT_SEQUENCE.json"
+   ```
+
+3. Share the signed file only with consent. Communicate the verifier fingerprint over a separately authenticated channel. In a fresh wallet-free browser on PinHive's HTTPS or loopback site, open **Storage → Community → Import preservation audit**, enter that fingerprint, and import the file. Two fresh successful observations of the fixture should show **2 nodes, 1 CID, 102 replicated bytes, 2 copies** and **51 unique bytes** in the evidence note. Contributions should stay a dash. Reimport the same audit to confirm counts stay fixed. Use **Verify Pin** separately to compare the local node's evidence.
+4. After a node's observation expires, confirm its copy disappears. For an early withdrawal, sign a higher sequence without that node and import it. Then reimport the prior audit and confirm it is rejected. An older file opened in a new tab without a prior head is bounded by its signature and observation expiry. No audit import makes a node query, pins content or publishes anything.
+
+### Automatic discovery and trust
+
+`PRESERVATION_AUDIT_SOURCE` in `js/config.js` is unset until the owner approves a dedicated IPNS peer name, that stream's verifier fingerprint, the exact raw CID of an initial signed audit, its sequence, and its schema. Authenticate these values independently and ship them with the reviewed app. Use a dedicated verifier key for this audit stream. Keep the Founding Hive identity and revision-one checkpoint separate. Automatic discovery and configured manual recovery use the same approved fingerprint and checkpoint. Unconfigured builds keep manual import for testing.
+
+Community Storage and Explore share a single verified audit. Discovery runs when either view is open and the browser is visible and online, at most once per hour per tab, including across reloads. PinHive tries the already allowed `ipfs.io` and `gateway.pinata.cloud` paths. Each response is capped at 32 KiB, four seconds per request, with an 18-second overall deadline. Requests use ordinary TLS and CORS, omit credentials and reject redirects. Retries respect the existing per-host `Retry-After` handling. If no name route yields an authenticated audit and there is no retained head, PinHive tries the approved checkpoint by immutable CID. The raw checkpoint bytes must hash to the configured CID.
+
+Gateway IPNS responses are candidate bytes. The application authenticates the signed audit against the configured verifier, requires the approved sequence floor and exact CID at the floor, and rejects a sequence or time rollback against the accepted head. The verifier's dedicated public key binds the stream. The browser does not authenticate the underlying IPNS routing record. It stores at most the exact signed head and a separate last non-empty envelope when needed. Web Locks serialize persistent cache updates across tabs. When durable storage or locking is unavailable, the tab retains its own verified head. The reader re-verifies the signed bytes on load. Stale values stay visible as historical figures while the recent count shows dashes. A fresh browser has the configured checkpoint and time window as its rollback baseline. An intermediary may withhold an update or make it unavailable.
+
+Two routes provide software fallback. Their browser CORS, IPNS resolution, rate limits and availability for the approved audit name require independent live qualification. The bounded public checks did not deliver a verifiable audit, and the production audit source remains unset. The earlier Founding Hive `network-error` is an opaque browser failure. Its existing request-feed resolver still uses `ipfs.io` for IPNS and keeps verified revision one when the lookup fails. A future qualified alternate route for that feed needs its own check. A persistent signed mirror would add a separate publishing obligation and is outside this pilot. [IPFS gateway behavior](https://docs.ipfs.tech/concepts/ipfs-gateway/) · [Pinata public gateway limits](https://knowledge.pinata.cloud/en/articles/6297294-public-gateways-vs-dedicated-gateways)
+
+### V2 renewal and live activation
+
+Use a private directory outside Git. Keep the roster and journal private. The roster binds one canonical raw CID and byte count to each consented machine's verified Peer ID, stable 32-character random lowercase hex alias, and existing access route. Use `null` for the MSI's `127.0.0.1:5001` RPC, and the Pi's existing, host-key-verified SSH alias or `user@host`. Set up [restricted SSH verification](#restricted-ssh-verification) before the Pi sweep. Do not enroll the same host or identity under multiple aliases. Use the dedicated, separately authenticated P-256 verifier fingerprint.
+
+```json
+{
+  "fingerprint": "<64 lowercase hex characters from the approved verifier>",
+  "cid": "bafkreidycgro5yeylomleqkt3b7ybsnoyfbrncw443i3s2f3muodcay4mq",
+  "bytes": 51,
+  "nodes": [
+    {"participant": "<32 hex characters for MSI>", "peer": "<verified MSI Peer ID>", "ssh": null},
+    {"participant": "<32 different hex characters for Pi>", "peer": "<verified Pi Peer ID>", "ssh": "<existing SSH alias or user@host>"}
+  ]
+}
+```
+
+1. Save the filled roster as `roster.json` in the private directory. From the PinHive checkout in Git Bash, initialize a fresh journal and perform the one-shot read-only sweep. If this verifier has already issued an audit for this stream, pass its exact highest-issued signed file as the final argument to `init`. Do not initialize a new journal to recover a missing sequence for an existing stream.
+
+   ```bash
+   AUDIT_DIR="$HOME/pinhive-audit-pilot"
+   AUDIT_STATE="$AUDIT_DIR/renewal"
+   node tools/preservation-renewal.mjs init "$AUDIT_STATE" "$AUDIT_DIR/roster.json"
+   node tools/preservation-renewal.mjs check "$AUDIT_STATE"
+   node tools/preservation-renewal.mjs status "$AUDIT_STATE"
+   ```
+
+   A sweep performs only offline Kubo identity, targeted pin and raw block checks. The Pi check uses one SSH connection with strict host-key validation and a dedicated forced-command key. A confirmed absent or corrupt copy is withdrawn. A timeout, changed identity or unavailable host carries only eligible v2 observations with their original times. A sweep with only transport failures stops without preparing a new draft. A successful renewal advances the 24-hour deadline only for copies checked again.
+
+   After fixing connectivity or SSH authentication for an incomplete sweep, run the following from Git Bash. Use the existing journal. The retry requires five minutes since the last attempt, preserves the regular 12-hour schedule, and replaces only the unsigned draft. A pending signed audit blocks all sweeps. If it is too soon to retry, `nextRetry` gives the next eligible Unix timestamp in seconds.
+
+   ```bash
+   AUDIT_STATE="$HOME/pinhive-audit-pilot/renewal"
+   node tools/preservation-renewal.mjs retry "$AUDIT_STATE"
+   node tools/preservation-renewal.mjs status "$AUDIT_STATE"
+   ```
+
+2. The operator configured the Windows read-only task for 08:30 and 20:30 local time. It can start and continue on battery, leaves wake disabled, recovers missed starts, limits execution to five minutes, and ignores overlapping triggers. Its first scheduled run awaits verification. Use the example below only when creating a task on a new setup after qualifying the restricted SSH key as the task user. The tool reads the private journal directory's `ssh_config` and disables the agent. The task runs in the logged-in session and prepares drafts. Signing and publication stay under separate manual approval. The journal enforces the 12-hour interval in UTC. A late start can push the next eligible time past a trigger. A pending signed audit holds further sweeps until publication is confirmed or the expired audit is retired.
+
+   ```powershell
+   $repo = (Get-Location).Path
+   $state = Join-Path $env:USERPROFILE 'pinhive-audit-pilot\renewal'
+   $script = Join-Path $repo 'tools\preservation-renewal.mjs'
+   $action = New-ScheduledTaskAction -Execute (Get-Command node.exe).Source -Argument ('"{0}" check "{1}"' -f $script, $state) -WorkingDirectory $repo
+   $triggers = @((New-ScheduledTaskTrigger -Daily -At '08:30'), (New-ScheduledTaskTrigger -Daily -At '20:30'))
+   $principal = New-ScheduledTaskPrincipal -UserId ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive
+   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+   if (Get-ScheduledTask -TaskName 'PinHive read-only audit renewal' -ErrorAction SilentlyContinue) { throw 'Review the existing task first.' }
+   Register-ScheduledTask -TaskName 'PinHive read-only audit renewal' -Action $action -Trigger $triggers -Principal $principal -Settings $settings
+   ```
+
+3. To sign, run `status` again and review the outcomes, counts, draft digest and timestamps. Set `VERIFIER_KEY` to the approved dedicated key outside Git and `DRAFT_SHA` to the exact reviewed digest. Use a new output name that matches the displayed sequence. Signing records the exact envelope and CID in the durable journal before writing the export. The normal scheduler cannot sign.
+
+   ```bash
+   AUDIT="$AUDIT_DIR/signed-audit-1.json"
+   node tools/preservation-renewal.mjs sign "$AUDIT_STATE" --approve-sign "$DRAFT_SHA" "$VERIFIER_KEY" "$AUDIT"
+   ```
+
+   If signing was interrupted after the state commit or the export already exists, use `node tools/preservation-renewal.mjs export "$AUDIT_STATE" "$AUDIT_DIR/recovered-audit.json"` to obtain the exact pending bytes. Retire an expired unpublished pending envelope with `node tools/preservation-renewal.mjs retire "$AUDIT_STATE" "$CID"`. Its sequence stays used. If a process left `audit.lock`, stop the scheduler, confirm its recorded process and all journal writers have exited, and remove only that lock before using `status`. An interrupted verification sweep can use `retry` after the cooldown. If state is missing, corrupted, or restored from a backup, reconcile the highest issued exact signed envelope before proceeding.
+
+4. Only after publication approval, set `IPFS` to the MSI's existing Kubo executable, `CID` to the signed CID from step 3, and `VERIFIER_FINGERPRINT` to the approved roster fingerprint. Use the separately approved audit-only IPNS key alias and its canonical base36 public name in `AUDIT_KEY` and `AUDIT_NAME`. The following verifies the pending audit bytes and dedicated key mapping before storing the audit block, checking its offline readback and moving that name. [Kubo commands](https://docs.ipfs.tech/reference/kubo/cli/)
+
+   ```bash
+   (
+     set -euo pipefail
+     ipfs_local() { MSYS2_ARG_CONV_EXCL='*' "$IPFS" --api=/ip4/127.0.0.1/tcp/5001 "$@"; }
+     test "$AUDIT_KEY" != self
+     test "$AUDIT_KEY" != pinhive-founding-hive-pin-requests
+     key_name=$(ipfs_local --timeout=12s key list -l | awk -v alias="$AUDIT_KEY" '$2 == alias { print $1 }')
+     resolved_key=$(node --input-type=module -e '
+       import { parseIpnsName } from "./js/gateway.js";
+       console.log(parseIpnsName(process.argv[1]));
+     ' "$key_name")
+     test "$resolved_key" = "$AUDIT_NAME"
+     pending=$(node tools/preservation-renewal.mjs status "$AUDIT_STATE" | node --input-type=module -e '
+       import { readFileSync } from "node:fs";
+       const {head} = JSON.parse(readFileSync(0, "utf8"));
+       if (head?.status !== "pending") throw new Error("Expected a pending signed audit.");
+       console.log(head.cid);
+     ')
+     test "$pending" = "$CID"
+     calculated=$(node --input-type=module -e '
+       import { readFileSync } from "node:fs";
+       import { verifyPreservationAudit, RENEWED_AUDIT_SCHEMA, RENEWED_AUDIT_LIFETIME } from "./js/community-store.js";
+       import { feedBlockCid } from "./js/gateway.js";
+       const bytes = readFileSync(process.argv[1]);
+       const audit = await verifyPreservationAudit(bytes.toString("utf8"), process.argv[2]);
+       if (audit.schema !== RENEWED_AUDIT_SCHEMA ||
+           audit.copies.some(copy => copy.observedAt + RENEWED_AUDIT_LIFETIME <= Date.now() / 1000)) {
+         throw new Error("Expected fresh v2 observations.");
+       }
+       console.log(await feedBlockCid(bytes));
+     ' "$AUDIT" "$VERIFIER_FINGERPRINT")
+     test "$calculated" = "$CID"
+     test "$(ipfs_local --timeout=12s block put --cid-codec=raw --mhtype=sha2-256 --pin < "$AUDIT")" = "$CID"
+     test "$(ipfs_local --offline --timeout=12s pin ls --type=recursive --quiet "$CID")" = "$CID"
+     actual=$(ipfs_local --offline --timeout=12s block get "$CID" | sha256sum)
+     expected=$(sha256sum "$AUDIT")
+     test "${actual%% *}" = "${expected%% *}"
+     ipfs_local --timeout=30s name publish --key="$AUDIT_KEY" "/ipfs/$CID"
+     test "$(ipfs_local --timeout=15s name resolve --nocache "$AUDIT_NAME")" = "/ipfs/$CID"
+     node tools/preservation-renewal.mjs confirm-published "$AUDIT_STATE" "$CID"
+   )
+   ```
+
+   If publishing is interrupted, reconcile the name before confirming. Retry using the same signed envelope and CID. Renewing the IPNS record alone cannot extend evidence timestamps.
+
+5. Set `PINHIVE_DEV_AUDIT_SOURCE` to the reviewed JSON object with `name`, `fingerprint`, `checkpoint`, `sequence` and `schema`, then start the local site with `PINHIVE_FOUNDING_HIVE=0 npm run dev`. The override is served only by the loopback development server and leaves `js/config.js` unset. Use the first approved signed audit CID as `checkpoint` and `pinhive-preservation-audit-v2` as `schema`. Open **Storage → Community** and **Explore → The Living Hive** in a fresh wallet-free browser with IPFS Desktop disconnected from the browser. With both copies freshly observed, expect 2 nodes, 2 copies and 102 logical replicated bytes across one 51-byte CID. In DevTools Network, verify a readable `/ipns/<audit-name>` response and compare its returned audit to the journal head. A successful `/ipfs/<checkpoint>` response tests recovery by CID. To qualify fallback, use DevTools request blocking for just the primary audit IPNS URL in a fresh browser session and repeat once, leaving TLS, CORS and the expected verifier in place. Respect any reported cooldown. Return the browser to normal and use the same tab after a successful lookup to verify offline reload and eventual expiry. Keep the public source unset if a trusted verifier, audit name, or required route remains unqualified.
+
+The journal and browser do not prove physical or administrative independence. Existing SSH credentials and the approved verifier remain trust boundaries. A compromised host can forge a claimed local check. Protect the verifier key and the journal with operator-only filesystem permissions. Keep the verifier key outside the scheduled task and expose no Kubo RPC ports. A recent observation describes the state at its recorded check, so a node may now be offline or have removed the pin.
+
+For a local two-node pilot, also set `PINHIVE_DEV_AUDIT_LOCAL_GATEWAY=1`. This sends audit lookups to the existing Kubo HTTP gateway at `http://127.0.0.1:8080` from the browser. The loopback development server allows only the configured IPNS and checkpoint paths at that gateway. The normal audit verification and expiry rules still apply. Use a fresh guest window to avoid a saved gateway cooldown. The live signed audit populated both local dashboards without a wallet or file import. Public routes and automatic advancement remain unverified. The static release excludes the local gateway override and loopback access. [Operator verification](QUALITY_AUDIT.md#operator-verification-and-outstanding-checks)
+
+#### Restricted SSH verification
+
+The operator verified that the dedicated key can run the enrolled check and that arbitrary commands, shell access and the tested forwarding attempt are rejected. The following is the setup and rollback reference for an approved installation.
+
+1. Keep your existing admin SSH key and session. In Git Bash on the MSI, set `PI_TARGET` to the existing journal's Pi `ssh` value. Generate the dedicated key only when approved. The unattended verification key has an empty passphrase and must be kept in an operator-only Windows account. The upload uses existing admin access and copies just the helper and public key.
+
+   ```bash
+   (
+     set -euo pipefail
+     mkdir -p "$HOME/.ssh"
+     test ! -e "$HOME/.ssh/pinhive-audit-renewal"
+     test ! -e "$HOME/.ssh/pinhive-audit-renewal.pub"
+     ssh-keygen -t ed25519 -N "" -f "$HOME/.ssh/pinhive-audit-renewal" -C pinhive-audit-renewal
+     ssh "$PI_TARGET" 'umask 077; mkdir "$HOME/.pinhive-ssh-setup"'
+     scp tools/pinhive-verify-audit.sh "$HOME/.ssh/pinhive-audit-renewal.pub" "$PI_TARGET:.pinhive-ssh-setup/"
+   )
+   ```
+
+   In PowerShell as the task user, apply and inspect the private key ACL. Any other explicit access needs review before using the key.
+
+   ```powershell
+   $key = Join-Path $env:USERPROFILE '.ssh\pinhive-audit-renewal'
+   $owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+   icacls.exe $key /inheritance:r /grant:r "${owner}:(F)"
+   if ($LASTEXITCODE) { throw 'Fix the private key ACL before continuing.' }
+   icacls.exe $key
+   ```
+
+2. On the Pi in the existing admin session, set `CID` to the enrolled **preservation fixture** CID and `PI_PEER` to the Pi Peer ID already in the journal. Confirm the installed `ipfs` under `/usr/local/bin` or `/usr/bin` is administrator-owned. Run this Bash block as the existing non-root SSH user with sudo access. It leaves other authorized keys intact. Do not add the dedicated key to any other account or install it without its restrictions. [OpenSSH authorized key restrictions](https://man.openbsd.org/sshd#AUTHORIZED_KEYS_FILE_FORMAT)
+
+   ```bash
+   (
+     set -euo pipefail
+     umask 077
+     stage="$HOME/.pinhive-ssh-setup"
+     test "$(ipfs --offline --timeout=4s id -f='<id>')" = "$PI_PEER"
+     [[ $CID =~ ^bafkrei[a-z2-7]{52}$ ]]
+     IFS=' ' read -r type blob _ < "$stage/pinhive-audit-renewal.pub"
+     [[ $type == ssh-ed25519 && $blob =~ ^[A-Za-z0-9+/]+={0,2}$ ]]
+     mkdir -p "$HOME/.ssh"
+     auth="$HOME/.ssh/authorized_keys"
+     test ! -L "$auth"
+     touch "$auth"
+     chmod 700 "$HOME/.ssh"
+     chmod 600 "$auth"
+     if grep -Fq -- "$blob" "$auth"; then exit 1; fi
+     sudo test ! -e /etc/pinhive-renewal/enrollment
+     sudo test ! -e /usr/local/libexec/pinhive-verify-audit
+     sed 's/\r$//' "$stage/pinhive-verify-audit.sh" > "$stage/helper"
+     printf '%s\n' "$CID" "$PI_PEER" > "$stage/enrollment"
+     sh -n "$stage/helper"
+     sudo install -d -o root -g root -m 0755 /etc/pinhive-renewal
+     sudo install -o root -g root -m 0644 "$stage/enrollment" /etc/pinhive-renewal/enrollment
+     sudo install -D -o root -g root -m 0755 "$stage/helper" /usr/local/libexec/pinhive-verify-audit
+     printf '\nrestrict,command="/usr/local/libexec/pinhive-verify-audit" %s %s pinhive-audit-renewal\n' "$type" "$blob" >> "$auth"
+   )
+   ```
+
+3. On the MSI, create `ssh_config` beside the current journal's `state.json`. Substitute the host part of the enrolled SSH target, its verified hostname or IP, and the existing Pi account. Use the same already verified host-key entry as before. If your existing setup needs a specific `HostKeyAlias` or `UserKnownHostsFile`, carry the verified value into this file. Keep this file and the journal private. The renewal process uses only this SSH config, with agent and implicit identity files disabled.
+
+   ```sshconfig
+   Host <host-part-of-PI_TARGET>
+       HostName <existing-verified-hostname-or-IP>
+       User <existing-Pi-account>
+       IdentityFile ~/.ssh/pinhive-audit-renewal
+       IdentitiesOnly yes
+       IdentityAgent none
+       BatchMode yes
+       StrictHostKeyChecking yes
+   ```
+
+   Run the following from Git Bash with the same `CID` and `PI_PEER` used for enrollment. For the existing 51-byte fixture a successful frame is 59 bytes including its header. Verify that the client lists only the dedicated identity file and no agent. The three negative tests must fail, including the remote forwarding test with an otherwise valid request.
+
+   ```bash
+   (
+     set -euo pipefail
+     AUDIT_STATE="$HOME/pinhive-audit-pilot/renewal"
+     ssh_win="$(cygpath -u "$WINDIR")/System32/OpenSSH/ssh.exe"
+     cfg="$(cygpath -w "$AUDIT_STATE/ssh_config")"
+     audit_ssh() { "$ssh_win" -F "$cfg" -n -T -o IdentityFile=none "$@"; }
+     request="pinhive-audit-v1 $CID $PI_PEER"
+     audit_ssh -G "$PI_TARGET" | grep -E '^(identityfile|identityagent|identitiesonly|stricthostkeychecking) '
+     test "$(audit_ssh "$PI_TARGET" "$request" | wc -c)" -eq 59
+     if audit_ssh "$PI_TARGET" 'id'; then exit 1; fi
+     if audit_ssh "$PI_TARGET"; then exit 1; fi
+     if audit_ssh -o ExitOnForwardFailure=yes -R 127.0.0.1:0:127.0.0.1:9 "$PI_TARGET" "$request"; then exit 1; fi
+     node tools/preservation-renewal.mjs check "$AUDIT_STATE"
+     node tools/preservation-renewal.mjs status "$AUDIT_STATE"
+   )
+   ```
+
+   The next eligible sweep should report `verified` for the Pi. The original 12-hour schedule and explicit retry rules still apply. The helper checks the enrolled node before and after the offline reads. The MSI verifies the exact block length and CID. This credential restricts SSH requests. It does not provide an RPC access-control layer or protect against a compromised Pi or administrator. Anyone holding the dedicated key can repeat this one check while the key and network policy allow it.
+
+4. To roll back, disable the MSI schedule in PowerShell and revoke just the dedicated entry on the Pi through the existing admin session. Preserve the journal, regular SSH access and signed audits.
+
+   ```powershell
+   Disable-ScheduledTask -TaskName 'PinHive read-only audit renewal'
+   ```
+
+   ```bash
+   sed -i '\|^restrict,command="/usr/local/libexec/pinhive-verify-audit" ssh-ed25519 [^ ]* pinhive-audit-renewal$|d' "$HOME/.ssh/authorized_keys"
+   sudo rm -- /usr/local/libexec/pinhive-verify-audit /etc/pinhive-renewal/enrollment
+   ```
+
+### Operator manual-audit discovery check
+
+1. Use the two-node readback and signing steps above to issue the first fresh audit. From the checkout, calculate its public CID and sequence without importing anything into Kubo. Set `AUDIT` and `VERIFIER_FINGERPRINT` to the signed file and separately authenticated verifier fingerprint.
+
+   ```bash
+   node --input-type=module -e '
+   import { readFileSync } from "node:fs";
+   import { verifyPreservationAudit } from "./js/community-store.js";
+   import { feedBlockCid } from "./js/gateway.js";
+   const [file, fingerprint] = process.argv.slice(1);
+   const bytes = readFileSync(file);
+   const audit = await verifyPreservationAudit(bytes.toString("utf8"), fingerprint);
+   console.log(JSON.stringify({ checkpoint: await feedBlockCid(bytes), sequence: audit.sequence, fingerprint }));
+   ' "$AUDIT" "$VERIFIER_FINGERPRINT"
+   ```
+
+2. After separate approval, the operator makes those exact bytes available at the chosen dedicated audit IPNS name and configures `{ name, fingerprint, checkpoint, sequence }` for the local trial. Keep the dedicated name and checkpoint distinct from the request publication. Use a wallet-free browser with IPFS Desktop disconnected. Open Community Storage or Explore and compare the pilot sample in both views. No file import should be needed.
+3. In a fresh browser on an independent network, block one audit gateway at a time in DevTools and load the Storage workspace. Record whether the other name route supplies a fresh audit. Respect any `Retry-After`. After a successful check, block both audit hosts and reload the same tab. Verify that the cache is reauthenticated and that expiry clears the current counts. For a next-sequence withdrawal, verify that both views update and that the previous audit cannot replace it. Automatic issuance and renewal of fresh audits remain an operator responsibility.
+
 ## Publication and sharing
 
 From **My Hive → My Requests**, select **Publish Pin Requests**, review the snapshot, and choose **Publish Pin Requests to IPFS**. The compatible paired companion validates the exact UTF-8 JSON and rejects invalid, conflicting, or duplicate request records. Valid historical signatures remain eligible for publication in a personal collection and display their expiry. The Founding Hive selection includes only active requests. For format v2, the whole manifest also needs a valid publisher signature.

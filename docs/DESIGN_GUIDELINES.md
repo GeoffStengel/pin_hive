@@ -15,7 +15,7 @@ Use the current logo, dark teal and green palette, compact application frame, an
 | Pin | Preserve content on your device or request community preservation. |
 | Explore | Read the Living Hive overview, browse Pin Requests, and review content for voluntary preservation. **Manage Sources** opens discovery and followed publishers. Manual JSON import is under Settings → Advanced Tools. |
 | My Hive | Select **My Pins**, **My Requests**, or **Publications** from the three dashboard cards. The active subsection replaces the others. Publishing moves from request selection to publisher identification to review and approval. |
-| Storage | Adjust a personal contribution plan and see how recorded content relates to it. Open technical details for repository measurements. |
+| Storage | Community opens by default with the verified Founding Hive publication, a chart scoped to its signed requests, and dashes for unavailable measurements. Personal keeps local readings and preferences and places the contribution plan alongside the last row of node readings. |
 
 ### Remember data, reset the interface
 
@@ -40,6 +40,8 @@ Keep New Publication visible above the saved history. Use the same collapsed car
 In Explore, keep discovery and its result inline. Show the displayed verified revision and check time separately from live Founding Hive measurements. Distinguish an unavailable source from a verification failure and retain the last verified requests. Default to **Active requests** and keep **Expired** and **All requests** available. Keep repair and subscription controls under **Manage Sources**.
 
 Place temporary notifications in a compact overlay inside the workspace. Preserve the same workspace boundaries before, during and after a notice. Prefer a free spot near the top, avoid primary controls and keep essential outcomes inline. Reveal the skip link only when it has visible keyboard focus.
+
+The footer tour opens only on request. The Storage steps preview each tab without starting polling or changing browser history. Leaving those steps restores the prior workspace. On close, keyboard focus returns to the tour button.
 
 In Pin, put **Preview content** beside the shared CID field, an accessible clear control inside the field, and the viewer below it. Open the viewer by default and read preview bytes only on explicit request. Put pinning and CID health below it. Keep the CID, preview and scroll context during routine checks. Briefly confirm a verified pin on the initiating action and announce it to screen readers. Keep measured size and recovery details accessible. Leaving Pin clears temporary input and evidence displays. Explicit handoffs set the new CID. Preserve unfinished requests, a resumable pin confirmation and any approved write.
 

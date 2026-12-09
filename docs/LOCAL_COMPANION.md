@@ -10,7 +10,7 @@ Use the exact configured `http://127.0.0.1:<port>` site address. A website opene
 
 The startup script requires an interactive Node TTY to hide input. In Windows Git Bash, use `winpty node.exe companion/start.mjs`, optionally with `--dev` to serve the site in the same process. In a terminal where `node -p "Boolean(process.stdin.isTTY)"` returns true, use `npm run companion` or `npm run companion -- --dev`. On Windows, npm runs scripts through `cmd.exe` by default even when invoked from Git Bash. The direct `winpty` command gives Node an interactive terminal when MinTTY needs the bridge. [Git for Windows terminal FAQ](https://gitforwindows.org/faq#some-native-console-programs-dont-work-when-run-from-git-bash) · [Node.js TTY documentation](https://nodejs.org/api/tty.html) · [npm scripts](https://docs.npmjs.com/cli/v10/commands/npm-run-script/)
 
-With `--dev`, wait for the companion listening message and open the exact URL printed below it. A frontend-only preview or plain `npm run dev` without Founding Hive configuration may show the app while the submission API is unavailable. The companion is a separate connection even when both processes start together. If the browser already had a session before the companion restarted, use the connection controls to pair again when prompted. [Founding Hive startup](FOUNDING_HIVE.md#start-the-local-service)
+With `--dev`, the launcher also starts the local website on port 8000 by default. Stop any separate development server using that port before starting it. Open the exact URL printed after the companion is ready. A frontend-only preview or plain `npm run dev` without Founding Hive configuration may show the app while the submission API is unavailable. The companion is a separate connection even when both processes start together. Pair again if prompted after a restart. [Official IPFS Desktop installation](https://docs.ipfs.tech/install/ipfs-desktop/) · [Founding Hive startup](FOUNDING_HIVE.md#start-the-local-service)
 
 Manual commands are under **Settings → Advanced Tools → Manual pinning**. The field there is separate from the Pin workspace's CID and preserves its own unfinished input when Settings closes.
 
@@ -99,7 +99,7 @@ Rates use decimal kB/s. The bandwidth ring shows the incoming share of the sum o
 
 The authenticated GET route accepts a network sample, a size-only repository request, or a full repository request. It uses fixed loopback RPCs, a six-second overall deadline, a 512 KiB peer-list cap, and 32 KiB caps on other RPC replies. The server serializes reads through the existing diagnostics guard, rate-limits samples to one per three seconds and full scans to one per 30 seconds, and cancels its requests when the client disconnects. It checks node identity before and after measurement and rechecks the paired session before returning results.
 
-Node Activity and Resource Protection open when entering Storage. Either can be closed for the current visit. The browser checks live network activity after 15 seconds between completed measurements while Node Activity is open and the page is visible. It requests the lightweight repository measurement at most once a minute during continuous monitoring. Closing Node Activity pauses both live and historical browser reads. Closing Resource Protection pauses the browser's accounting reads in **Live rates**. A selected historical view still needs accounting reads for its chart. Hiding the page pauses both, and refreshes leave the disclosures where you set them. Only the explicit object scan counts all stored objects. **Live rates** keeps up to 40 samples across the last 10 minutes in tab memory. Missing samples, detected counter decreases, pauses, and node changes create gaps or clear the live series. **Settings → Diagnostics** reports sanitized failure, stale data, disconnection, and recovery events. [Diagnostic data policy](SECURITY.md#diagnostic-data)
+Node Activity and Resource Protection open under **Storage → Personal**. Either can be closed for the current visit. The browser checks live network activity after 15 seconds between completed measurements while Node Activity is open and the page is visible. It requests the lightweight repository measurement at most once a minute during continuous monitoring. Closing Node Activity pauses both live and historical browser reads. Closing Resource Protection pauses the browser's accounting reads in **Live rates**. A selected historical view still needs accounting reads for its chart. Hiding the page or leaving Personal pauses both, and refreshes leave the disclosures where you set them. Only the explicit object scan counts all stored objects. **Live rates** keeps up to 40 samples across the last 10 minutes in tab memory. Missing samples, detected counter decreases, pauses, and node changes create gaps or clear the live series. **Settings → Diagnostics** reports sanitized failure, stale data, disconnection, and recovery events. [Diagnostic data policy](SECURITY.md#diagnostic-data)
 
 ### Bandwidth accounting and advisory budgets
 
@@ -149,6 +149,41 @@ A future companion-side gateway probe could bypass browser visibility limits for
 2. If the older service is running, stop it in its terminal. From the current PinHive checkout, start `winpty node.exe companion/start.mjs --dev` in Git Bash and open the printed address. Pair again if prompted.
 3. Confirm **Direct and recursive pins advertised** in Technical details. Open **My Hive → My Pins** and wait for automatic loading. Use the refresh icon if needed and open **Inventory coverage** to confirm the search scope.
 4. Open the details of a root to see its observed pin type. A node with only recursive roots legitimately shows no direct entries. The inventory lists explicit roots only and deduplicates equivalent CIDs with recursive precedence.
+
+### Community evidence pilot on MSI and Raspberry Pi
+
+The operator verified automatic Kubo startup under systemd after a controlled Pi reboot. The node retained its identity and recursive pins. Both operator-controlled nodes passed recursive pin and exact offline readback checks on the same 51-byte fixture. [Pilot evidence and scope](QUALITY_AUDIT.md#operator-verification-and-outstanding-checks)
+
+On the MSI, pair the local PinHive site, open **Storage → Community**, and check the test CID under **Verify Pin**. The companion reads the offline pin status and, for a recursive pin, attempts a bounded offline DAG measurement. The browser checks only the requested root. Repeat the CID to confirm the unique count stays at one in a fresh evidence session. After a minute without a new check, the pin count and measured bytes expire. A retry refreshes the displayed check time. The recorded-contribution count describes browser-local history for the paired node.
+
+For independent operator readback, run the following on each node in Bash or Git Bash. Set `KUBO` to the installed executable. On the Pi, `KUBO=ipfs` typically works. On the MSI with a default per-user IPFS Desktop install, use `KUBO="$(cygpath -u "$LOCALAPPDATA")/Programs/IPFS Desktop/resources/app.asar.unpacked/node_modules/kubo/kubo/ipfs.exe"`. Use the node's existing loopback API address and stop on any failure. [Kubo offline CLI](https://docs.ipfs.tech/reference/kubo/cli/#ipfs) · [Pin record check](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-pin-ls) · [Raw block read](https://docs.ipfs.tech/reference/kubo/cli/#ipfs-block-get)
+
+```bash
+(
+  set -euo pipefail
+  export MSYS2_ARG_CONV_EXCL='--api='
+  CID=bafkreidycgro5yeylomleqkt3b7ybsnoyfbrncw443i3s2f3muodcay4mq
+  SHA=7811a2eee0985b98b24153d87f80c9aec143168adce6d1b968bb651c31031c64
+  rpc=( "$KUBO" --api=/ip4/127.0.0.1/tcp/5001 --offline --timeout=12s )
+  date -u +%FT%TZ
+  "$KUBO" version --number
+  test "$("${rpc[@]}" pin ls --type=recursive --quiet "$CID")" = "$CID"
+  observed=$("${rpc[@]}" block get "$CID" | sha256sum)
+  test "${observed%% *}" = "$SHA"
+  if [ -n "${AUDIT_ALIAS-}" ]; then
+    [[ "$AUDIT_ALIAS" =~ ^[0-9a-f]{32}$ ]]
+    bytes=$("${rpc[@]}" block stat "$CID" | awk '$1 == "Size:" { print $2 }')
+    [[ "$bytes" =~ ^[1-9][0-9]*$ ]]
+    test "$("${rpc[@]}" pin ls --type=recursive --quiet "$CID")" = "$CID"
+    printf '{"participant":"%s","cid":"%s","bytes":%s,"observedAt":%s}\n' "$AUDIT_ALIAS" "$CID" "$bytes" "$(date +%s)"
+  fi
+  printf 'Recursive pin and raw block SHA-256 verified\n'
+)
+```
+
+The reference SHA-256 is the digest embedded in this raw CID. Each passing read confirms the exact fixture in that node's local blockstore at the recorded time. Compare the two node identities privately and record that both nodes are under the pilot operator's control. A second repository provides another local copy. Independent administration, public discoverability, and continued retention require additional evidence. Keep the Pi's existing service and network settings in place.
+
+For a shareable audit, an independent verifier witnesses these checks on each consenting machine through a trusted console or authenticated session. Before running the block, set `AUDIT_ALIAS` to that host's verifier-assigned 32-character lowercase hex alias. Keep the mapping to the actual node and host private. Use a stable distinct alias for each enrolled node. The optional output is one JSON line for the verifier. [Create and verify a pilot audit](COMMUNITY_FEED_PROTOCOL.md#preservation-audit-pilot)
 
 ## Read-only MOOP checks
 

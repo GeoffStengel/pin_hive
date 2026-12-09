@@ -111,6 +111,7 @@ const fallbackGateway = { name: "gateway.pinata.cloud", origin: "https://gateway
 const publicCooldowns = new Map();
 const cooldownKey = (gateway) => `pinhive-gateway-cooldown-v1:${gateway.name}`;
 export const PUBLICATION_DEADLINE_MS = 40_000;
+export const PRESERVATION_AUDIT_MAX_BYTES = 32 * 1024;
 
 class RetrievalError extends Error {
   constructor(message, code, { retry = false, status, reason } = {}) {
@@ -136,21 +137,21 @@ function untilAborted(signal, pending) {
   });
 }
 
-async function collectResponse(response, signal) {
-  if (Number(response.headers.get("content-length")) > MAX_FEED_BYTES) {
-    throw new RetrievalError("The gateway response exceeds the 256 KiB feed limit.", "response-too-large");
+async function collectResponse(response, signal, limit) {
+  const tooLarge = () => new RetrievalError(`The gateway response exceeds the ${limit / 1024} KiB limit.`, "response-too-large");
+  if (Number(response.headers.get("content-length")) > limit) {
+    void response.body?.cancel().catch(() => {});
+    throw tooLarge();
   }
   if (!response.body) throw new RetrievalError("The gateway returned no feed content.", "invalid-publication");
   const reader = response.body.getReader();
-  const buffer = new Uint8Array(MAX_FEED_BYTES);
+  const buffer = new Uint8Array(limit);
   let length = 0;
   try {
     for (;;) {
       const { done, value } = await untilAborted(signal, reader.read());
       if (done) return buffer.subarray(0, length);
-      if (length + value.byteLength > MAX_FEED_BYTES) {
-        throw new RetrievalError("The gateway response exceeds the 256 KiB feed limit.", "response-too-large");
-      }
+      if (length + value.byteLength > limit) throw tooLarge();
       buffer.set(value, length);
       length += value.byteLength;
     }
@@ -183,7 +184,7 @@ function saveCooldown(gateway, cooldowns, until) {
   }
 }
 
-async function fetchPublication(gateway, kind, address, fetcher, cooldowns, signal, knownCid) {
+async function fetchPublication(gateway, kind, address, fetcher, cooldowns, signal, knownCid, limit = MAX_FEED_BYTES) {
   const url = new URL(`/${kind}/${address}`, gateway.origin);
   if (kind === "ipfs") url.searchParams.set("format", "raw");
   const response = await untilAborted(signal, fetcher(url.href, {
@@ -213,7 +214,42 @@ async function fetchPublication(gateway, kind, address, fetcher, cooldowns, sign
       return { unchangedCid: hintedCid };
     }
   }
-  return { bytes: await collectResponse(response, signal), hintedCid };
+  return { bytes: await collectResponse(response, signal, limit), hintedCid };
+}
+
+// IPNS responses are routing hints. The caller authenticates each signed audit
+// before using any fields. Both gateway hosts are already allowed by the release policy.
+export async function* preservationAuditCandidates(kind, address, {
+  fetcher = globalThis.fetch, cooldowns = publicCooldowns, signal = AbortSignal.timeout(18_000)
+} = {}) {
+  const target = kind === "ipns" ? parseIpnsName(address) : parseRawFeedCid(address);
+  const operation = kind === "ipns" ? "resolve-ipns" : "retrieve-publication";
+  for (const gateway of [primaryGateway, fallbackGateway]) {
+    signal.throwIfAborted();
+    if (cooldownUntil(gateway, cooldowns) > Date.now()) {
+      reportRetrieval(operation, "gateway-cooldown-active", { gateway: gateway.name });
+      continue;
+    }
+    const cleanup = new AbortController();
+    const attempt = AbortSignal.any([signal, cleanup.signal, AbortSignal.timeout(4_000)]);
+    let bytes;
+    try {
+      ({ bytes } = await fetchPublication(gateway, kind, target, fetcher, cooldowns, attempt, undefined, PRESERVATION_AUDIT_MAX_BYTES));
+      if (kind === "ipfs" && await feedBlockCid(bytes) !== target) {
+        throw new RetrievalError("Audit checkpoint bytes do not match the configured CID.", "publication-cid-mismatch");
+      }
+      attempt.throwIfAborted();
+    } catch (error) {
+      signal.throwIfAborted();
+      reportRetrieval(operation, error instanceof RetrievalError ? error.code :
+        attempt.aborted ? "gateway-timeout" : "gateway-failure", {
+        gateway: gateway.name, httpStatus: error.status, reason: attempt.aborted ? "timeout" :
+          error instanceof RetrievalError ? undefined : "network-error"
+      });
+      continue;
+    } finally { cleanup.abort(); }
+    yield { bytes, gateway: gateway.name };
+  }
 }
 
 async function verifyPublicationBytes(bytes, kind, address, hintedCid) {

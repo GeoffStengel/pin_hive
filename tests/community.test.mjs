@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { Wallet } from "ethers";
 import { CID } from "multiformats/basics";
 import { APP_CONFIG, FOUNDING_PUBLICATION_SOURCE } from "../js/config.js";
 import {
-  CONTENT_NAMES_KEY, createContentNameStore, createFeedStore, createPinContributionStore, createPinTrackingStore, createRemoteReportStore,
-  FEED_STORAGE_KEY, LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUTIONS_KEY, PIN_TRACKING_KEY, pinCommands, readFeedFile
+  assertPreservationAuditAdvance, configuredPreservationAudit, CONTENT_NAMES_KEY, createContentNameStore, createFeedStore,
+  createPinContributionStore, createPinTrackingStore, createRemoteReportStore, discoverConfiguredPreservationAudit,
+  FEED_STORAGE_KEY, LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUTIONS_KEY, PIN_TRACKING_KEY, pinCommands,
+  parsePreservationAudit, PRESERVATION_AUDIT_MAX_BYTES, readFeedFile, RENEWED_AUDIT_LIFETIME, RENEWED_AUDIT_SCHEMA,
+  summarizePreservationAudit, verifyConfiguredPreservationAudit, verifyPreservationAudit
 } from "../js/community-store.js";
 import { createFeed, decodeFeedBytes, identifyFeed, MAX_FEED_BYTES, MAX_FEED_REQUESTS, parseFeedJson } from "../js/feeds.js";
 import { checkGatewayHealth, discoverFeed, feedBlockCid, gatewayContentUrl, parseIpnsName } from "../js/gateway.js";
@@ -19,15 +25,284 @@ import { nextPublication } from "../js/publication-history.js";
 import { verifySavedPublication } from "../js/feed-publication.js";
 import { formatStorageSize } from "../js/storage-size.js";
 import { calculateStoragePlan, parsePlanMegabytes, planMegabytes, readStoragePreference } from "../js/storage-plan.js";
+import { createSignedAudit } from "../tools/preservation-audit.mjs";
+import {
+  CHECK_INTERVAL, observeRenewalNode, prepareRenewalDraft, renewalSshArgs, RETRY_COOLDOWN, runRenewal, validateRenewalRoster
+} from "../tools/preservation-renewal.mjs";
 import {
   createRequest, currentUnixTime, makeSignedEnvelope, parseRequestContent,
   REQUEST_DOMAIN, REQUEST_TYPES, requireValidSignature
 } from "../js/requests.js";
 
 const cid = "bafkreig6g5k5tu5k6vgwvwstzn6lzppjtoxzdzczb4fthrcfngetoz4klm";
+
+test("preservation audits bind signed observations to an explicitly trusted verifier and expire each distinct copy", async () => {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const now = Math.floor(Date.now() / 1000);
+  const content = await feedBlockCid(new Uint8Array(51));
+  const early = { participant: "a".repeat(32), cid: content, bytes: 51, observedAt: now - 100 };
+  const later = { ...early, participant: "b".repeat(32), observedAt: now - 10 };
+  const packet = { schema: "pinhive-preservation-audit-v1", sequence: 2, issuedAt: now, copies: [early, early, later] };
+  const { envelope, fingerprint } = createSignedAudit(JSON.stringify(packet), privateKey, now);
+  const audit = await verifyPreservationAudit(envelope, fingerprint);
+  assert.deepEqual(summarizePreservationAudit(audit, now), {
+    nodes: 2, roots: 1, replicatedBytes: 102, verifiedCopies: 2, uniqueBytes: 51, minimumCopies: 2,
+    lastCheck: now - 10, expiresAt: now + 800
+  });
+  assert.equal(summarizePreservationAudit(audit, now + 800).replicatedBytes, 51);
+  assert.equal(summarizePreservationAudit(audit, now + 890), null);
+  assert.equal(summarizePreservationAudit(audit, now - 1), null);
+  assert.doesNotThrow(() => assertPreservationAuditAdvance(audit, audit));
+  assert.throws(() => assertPreservationAuditAdvance(audit, { ...audit, sequence: 1 }), /older/);
+  assert.throws(() => assertPreservationAuditAdvance(audit, { ...audit, digest: "0".repeat(64) }), /conflicting/);
+  assert.throws(() => assertPreservationAuditAdvance(audit, { ...audit, fingerprint: "0".repeat(64) }), /different verifier/);
+  await assert.rejects(verifyPreservationAudit(envelope, "0".repeat(64)), /trusted verifier/);
+  const changed = JSON.parse(envelope);
+  changed.payload = Buffer.from(JSON.stringify({ ...packet, copies: [{ ...later, bytes: 61 }] })).toString("base64url");
+  await assert.rejects(verifyPreservationAudit(JSON.stringify(changed), fingerprint), /signature is invalid/);
+  assert.throws(() => createSignedAudit(JSON.stringify({ ...packet, copies: [early, { ...later, bytes: 52 }] }), privateKey, now), /disagrees/);
+  assert.throws(() => createSignedAudit(JSON.stringify({ ...packet, issuedAt: now - 900 }), privateKey, now), /expired/);
+  assert.throws(() => createSignedAudit(JSON.stringify({ ...packet, issuedAt: now + 1 }), privateKey, now), /Invalid/);
+  assert.throws(() => createSignedAudit(JSON.stringify(packet).replace('"sequence":2', '"sequence":1,"sequence":2'), privateKey, now), /duplicate/);
+  const withdrawal = createSignedAudit(JSON.stringify({ ...packet, sequence: 3, copies: [] }), privateKey, now);
+  const next = await verifyPreservationAudit(withdrawal.envelope, fingerprint);
+  assert.doesNotThrow(() => assertPreservationAuditAdvance(audit, next));
+  assert.equal(summarizePreservationAudit(next, now).nodes, 0);
+});
 const cidV0 = "QmRTV3h1jLcACW4FRfdisokkQAk4E4qDhUzGpgdrd4JAFy";
 const wallet = Wallet.createRandom();
 const encoder = new TextEncoder();
+
+function pilotRoster(cid, fingerprint = "f".repeat(64)) {
+  return { fingerprint, cid, bytes: 51, nodes: [
+    { participant: "a".repeat(32), peer: cidV0, ssh: null },
+    { participant: "b".repeat(32), peer: "QmZWmkZfpK4XGRwF6NsnMx8CCE1QEndheLK1Aps36d4Yaz", ssh: "pilot-pi" }
+  ] };
+}
+
+test("renewal SSH runs only a validated fixed request with isolated authentication and no forwarding", () => {
+  const remote = pilotRoster(cid).nodes[1];
+  const config = join(tmpdir(), "pinhive test", "ssh_config");
+  const args = renewalSshArgs(remote, cid, config);
+  assert.deepEqual(args.slice(0, 2), ["-F", config]);
+  assert.deepEqual(args.slice(-4), [remote.ssh, "pinhive-audit-v1", cid, remote.peer]);
+  for (const option of ["-n", "-T", "BatchMode=yes", "StrictHostKeyChecking=yes", "IdentityAgent=none",
+    "IdentityFile=none", "IdentitiesOnly=yes", "ClearAllForwardings=yes", "ControlPath=none"]) {
+    assert.ok(args.includes(option), option);
+  }
+  assert.throws(() => renewalSshArgs({ ...remote, ssh: "-F" }, cid, config), /Invalid SSH enrollment/);
+  assert.throws(() => renewalSshArgs({ ...remote, peer: remote.peer + "\n" }, cid, config), /Invalid SSH enrollment/);
+  assert.throws(() => renewalSshArgs(remote, cid + " extra", config));
+  assert.throws(() => renewalSshArgs(remote, cid), /Invalid SSH enrollment/);
+});
+
+test("renewed audits bind the signed 24-hour policy, expire copies separately and prevent a configured downgrade", async () => {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const now = Math.floor(Date.now() / 1000);
+  const roster = pilotRoster(cid);
+  const copy = (participant, observedAt) => ({ participant, cid, bytes: 51, observedAt });
+  const packet = { schema: RENEWED_AUDIT_SCHEMA, freshnessSeconds: RENEWED_AUDIT_LIFETIME, complete: false,
+    sequence: 1, issuedAt: now, copies: [copy(roster.nodes[0].participant, now - 30), copy(roster.nodes[1].participant, now)] };
+  const signed = createSignedAudit(JSON.stringify(packet), privateKey, now);
+  const accepted = await verifyPreservationAudit(signed.envelope, signed.fingerprint);
+  assert.equal(summarizePreservationAudit(accepted, now + 15 * 60).verifiedCopies, 2);
+  assert.equal(summarizePreservationAudit(accepted, now + RENEWED_AUDIT_LIFETIME - 30).verifiedCopies, 1);
+  assert.equal(summarizePreservationAudit(accepted, now + RENEWED_AUDIT_LIFETIME), null);
+  assert.equal(summarizePreservationAudit({ ...accepted, copies: [] }, now), null);
+  assert.equal(summarizePreservationAudit({ ...accepted, copies: [], complete: true }, now).nodes, 0);
+  assert.throws(() => parsePreservationAudit(JSON.stringify({ ...packet, freshnessSeconds: 172_800 }), now), /Invalid/);
+  const v1 = createSignedAudit(JSON.stringify({ schema: "pinhive-preservation-audit-v1", sequence: 2, issuedAt: now,
+    copies: packet.copies }), privateKey, now);
+  const source = configuredPreservationAudit({ name: cidV0, fingerprint: signed.fingerprint, sequence: 1,
+    schema: RENEWED_AUDIT_SCHEMA, checkpoint: await feedBlockCid(encoder.encode(signed.envelope)) });
+  await assert.rejects(verifyConfiguredPreservationAudit(v1.envelope, source), /checkpoint/);
+  assert.throws(() => assertPreservationAuditAdvance(accepted, { ...accepted, sequence: 2, schema: "pinhive-preservation-audit-v1" }), /older/);
+});
+
+test("renewal checks bind node identity to offline raw bytes and retain only unexpired evidence during a partial outage", async () => {
+  const block = Buffer.alloc(51, 3);
+  const roster = pilotRoster(await feedBlockCid(block));
+  const [local, remote] = roster.nodes;
+  assert.throws(() => validateRenewalRoster({ ...roster, nodes: [local, { ...remote, peer: local.peer }] }), /duplicate/);
+  const kubo = { peerId: async () => local.peer, pinState: async () => "pinned", readFeedBytes: async () => block };
+  assert.equal(await observeRenewalNode(local, roster, { kubo }), "verified");
+  assert.equal(await observeRenewalNode(local, roster, { kubo: { ...kubo, pinState: async () => "not-pinned" } }), "absent");
+  assert.equal(await observeRenewalNode(local, roster, { kubo: { ...kubo, peerId: async () => remote.peer } }), "unavailable");
+  assert.equal(await observeRenewalNode(remote, roster, { remote: async () => Buffer.concat([Buffer.from("present\n"), block]) }), "verified");
+  assert.equal(await observeRenewalNode(remote, roster, { remote: async () => Buffer.concat([Buffer.from("present\n"), Buffer.alloc(51)]) }), "integrity-failed");
+  assert.equal(await observeRenewalNode(remote, roster, { remote: async () => { throw new Error(); } }), "unavailable");
+  const at = Math.floor(Date.now() / 1000);
+  const initial = await prepareRenewalDraft(roster, null, async () => "verified", () => at);
+  const prior = parsePreservationAudit(initial.draft, at);
+  const renewed = await prepareRenewalDraft(roster, prior, async (node) => node === local ? "verified" : "unavailable", () => at + CHECK_INTERVAL);
+  assert.deepEqual(parsePreservationAudit(renewed.draft, at + CHECK_INTERVAL).copies.map(copy => copy.observedAt), [at + CHECK_INTERVAL, at]);
+  assert.equal((await prepareRenewalDraft(roster, prior, async () => "unavailable", () => at + CHECK_INTERVAL)).draft, null);
+  const withdrawal = await prepareRenewalDraft(roster, prior, async (node) => node === local ? "absent" : "unavailable", () => at + CHECK_INTERVAL);
+  assert.deepEqual(parsePreservationAudit(withdrawal.draft, at + CHECK_INTERVAL).copies.map(copy => copy.participant), [remote.participant]);
+  const unknown = await prepareRenewalDraft(roster, { ...prior, copies: [prior.copies[0]] },
+    async (node) => node === local ? "absent" : "unavailable", () => at + CHECK_INTERVAL);
+  assert.equal(summarizePreservationAudit(parsePreservationAudit(unknown.draft, at + CHECK_INTERVAL), at + CHECK_INTERVAL), null);
+});
+
+test("renewal journal persists the exact signed sequence before export and recovers without signing again", async (t) => {
+  const prefix = join(tmpdir(), "pinhive-renewal-test-");
+  const directory = await mkdtemp(prefix);
+  assert.ok(directory.startsWith(prefix));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const at = Math.floor(Date.now() / 1000);
+  const payload = { schema: "pinhive-preservation-audit-v1", sequence: 1, issuedAt: at, copies: [] };
+  const { fingerprint } = createSignedAudit(JSON.stringify(payload), privateKey, at);
+  const config = join(directory, "roster.json");
+  const key = join(directory, "test-key.pem");
+  const output = join(directory, "out.json");
+  const state = join(directory, "state");
+  await writeFile(config, JSON.stringify(pilotRoster(cid, fingerprint)));
+  await writeFile(key, privateKey.export({ type: "pkcs8", format: "pem" }));
+  await runRenewal("init", state, [config]);
+  await assert.rejects(runRenewal("init", state, [config]), { code: "EEXIST" });
+  const options = { now: () => at, observe: async () => "verified" };
+  const { draftSha256 } = await runRenewal("check", state, [], options);
+  assert.deepEqual(await runRenewal("check", state, [], options), { nextAttempt: at + CHECK_INTERVAL });
+  await assert.rejects(runRenewal("sign", state, ["0".repeat(64), key, output], options), /review/i);
+  await writeFile(output, "existing");
+  await assert.rejects(runRenewal("sign", state, [draftSha256, key, output], options), { code: "EEXIST" });
+  const { head } = await runRenewal("status", state, []);
+  assert.equal(head.status, "pending");
+  assert.equal(head.sequence, 1);
+  const recovery = join(directory, "recovered.json");
+  await runRenewal("export", state, [recovery]);
+  const recovered = await readFile(recovery);
+  assert.equal(await feedBlockCid(recovered), head.cid);
+  assert.equal((await verifyPreservationAudit(recovered.toString("utf8"), fingerprint)).sequence, 1);
+  assert.equal(await readFile(output, "utf8"), "existing");
+  assert.deepEqual(await runRenewal("check", state, [], options), { pending: head });
+  const journal = join(state, "state.json");
+  const pending = await readFile(journal, "utf8");
+  assert.deepEqual(await runRenewal("retry", state, [], {
+    now: () => at + RETRY_COOLDOWN, observe: () => assert.fail("A pending audit blocks retries")
+  }), { pending: head });
+  assert.equal(await readFile(journal, "utf8"), pending);
+  await assert.rejects(runRenewal("unknown", state, [head.cid]), /unknown renewal command/i);
+  await assert.rejects(runRenewal("confirm-published", state, [cid]), /exact pending/);
+  await runRenewal("confirm-published", state, [head.cid]);
+  await runRenewal("check", state, [], { ...options, now: () => at + CHECK_INTERVAL });
+  assert.equal((await runRenewal("status", state, [])).draft.sequence, 2);
+});
+
+test("manual retries recover a partial existing journal without moving the scheduled interval or advancing the unsigned sequence", async (t) => {
+  const prefix = join(tmpdir(), "pinhive-renewal-retry-");
+  const directory = await mkdtemp(prefix);
+  assert.ok(directory.startsWith(prefix));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const roster = pilotRoster(cid, "a".repeat(64));
+  const config = join(directory, "roster.json");
+  const state = join(directory, "state");
+  const journal = join(state, "state.json");
+  const at = Math.floor(Date.now() / 1000);
+  const unexpected = { now: () => at, observe: () => assert.fail("A blocked retry must not read a node") };
+  const partial = { now: () => at, observe: async (node) => node.ssh ? "unavailable" : "verified" };
+  await writeFile(config, JSON.stringify(roster));
+  await runRenewal("init", state, [config]);
+  await assert.rejects(runRenewal("retry", state, [], unexpected), /incomplete or interrupted/);
+  const first = await runRenewal("check", state, [], partial);
+  const saved = JSON.parse(await readFile(journal, "utf8"));
+  delete saved.lastScheduledAttempt;
+  await writeFile(journal, JSON.stringify(saved));
+  assert.deepEqual(await runRenewal("retry", state, [], unexpected), { nextRetry: at + RETRY_COOLDOWN });
+  assert.equal(await readFile(journal, "utf8"), JSON.stringify(saved));
+  assert.equal((await runRenewal("status", state, [])).draft.complete, false);
+
+  const retryAt = at + RETRY_COOLDOWN;
+  await runRenewal("retry", state, [], { ...partial, now: () => retryAt });
+  assert.deepEqual(await runRenewal("retry", state, [], { ...unexpected, now: () => retryAt + 1 }),
+    { nextRetry: retryAt + RETRY_COOLDOWN });
+  await assert.rejects(runRenewal("retry", state, [], { ...unexpected, now: () => at }), /clock moved backward/);
+  const successful = {
+    now: () => retryAt + RETRY_COOLDOWN,
+    observe: async () => {
+      await assert.rejects(runRenewal("retry", state, [], unexpected), /locked/);
+      return "verified";
+    }
+  };
+  const renewed = await runRenewal("retry", state, [], successful);
+  assert.notEqual(renewed.draftSha256, first.draftSha256);
+  const { head, draft } = await runRenewal("status", state, []);
+  assert.equal(head, null);
+  assert.equal(draft.sequence, 1);
+  assert.equal(draft.complete, true);
+  assert.equal(draft.copies.length, 2);
+  await assert.rejects(runRenewal("retry", state, [], { ...unexpected, now: successful.now }), /incomplete or interrupted/);
+  assert.deepEqual(await runRenewal("check", state, [], { ...unexpected, now: () => at + CHECK_INTERVAL - 1 }),
+    { nextAttempt: at + CHECK_INTERVAL });
+  await runRenewal("check", state, [], { now: () => at + CHECK_INTERVAL, observe: async () => "absent" });
+  await assert.rejects(runRenewal("retry", state, [], { ...unexpected, now: () => at + CHECK_INTERVAL + RETRY_COOLDOWN }),
+    /incomplete or interrupted/);
+});
+
+test("an interrupted verification remains eligible for retry after the persisted cooldown", async (t) => {
+  const prefix = join(tmpdir(), "pinhive-renewal-interrupted-");
+  const directory = await mkdtemp(prefix);
+  assert.ok(directory.startsWith(prefix));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const config = join(directory, "roster.json");
+  const state = join(directory, "state");
+  const at = Math.floor(Date.now() / 1000);
+  const interrupt = () => { throw new Error("Simulated interruption"); };
+  await writeFile(config, JSON.stringify(pilotRoster(cid, "a".repeat(64))));
+  await runRenewal("init", state, [config]);
+  await assert.rejects(runRenewal("check", state, [], { now: () => at, observe: interrupt }), /interruption/);
+  assert.deepEqual(await runRenewal("retry", state, [], { now: () => at + 1, observe: interrupt }),
+    { nextRetry: at + RETRY_COOLDOWN });
+  const retryAt = at + RETRY_COOLDOWN;
+  await assert.rejects(runRenewal("retry", state, [], { now: () => retryAt, observe: interrupt }), /interruption/);
+  assert.deepEqual(await runRenewal("retry", state, [], { now: () => retryAt + 1, observe: interrupt }),
+    { nextRetry: retryAt + RETRY_COOLDOWN });
+  const recovered = await runRenewal("retry", state, [], { now: () => retryAt + RETRY_COOLDOWN, observe: async () => "verified" });
+  assert.match(recovered.draftSha256, /^[a-f0-9]{64}$/);
+});
+
+test("automatic audit lookup uses the configured trust and bounded fallback, retaining an expired exact checkpoint only as history", async () => {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const other = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
+  const now = Math.floor(Date.now() / 1000);
+  const earlier = now - 901;
+  const copy = { participant: "a".repeat(32), cid, bytes: 51, observedAt: earlier };
+  const draft = { schema: "pinhive-preservation-audit-v1", sequence: 1, issuedAt: earlier, copies: [copy] };
+  const checkpoint = createSignedAudit(JSON.stringify(draft), privateKey, earlier);
+  const source = configuredPreservationAudit({ name: cidV0, fingerprint: checkpoint.fingerprint, sequence: 1,
+    checkpoint: await feedBlockCid(encoder.encode(checkpoint.envelope)) });
+  const payload = JSON.stringify({ ...draft, sequence: 2, issuedAt: now, copies: [{ ...copy, observedAt: now }] });
+  const next = createSignedAudit(payload, privateKey, now);
+  const stranger = createSignedAudit(payload, other, now);
+  const deliveries = [];
+  const result = await discoverConfiguredPreservationAudit(source, null, { cooldowns: new Map(), fetcher: async (url, options) => {
+    deliveries.push(url);
+    assert.equal(options.redirect, "error");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.mode, "cors");
+    return new Response(deliveries.length === 1 ? stranger.envelope : next.envelope);
+  } });
+  assert.equal(result.audit.sequence, 2);
+  assert.deepEqual(deliveries, [`https://ipfs.io/ipns/${source.name}`, `https://gateway.pinata.cloud/ipns/${source.name}`]);
+  await assert.rejects(discoverConfiguredPreservationAudit(source, result.audit, {
+    cooldowns: new Map(), fetcher: async (url) => {
+      assert.match(url, /\/ipns\//);
+      return new Response(checkpoint.envelope);
+    }
+  }), /No gateway returned a verified audit/);
+  const sameSequence = createSignedAudit(JSON.stringify({ ...draft, copies: [] }), privateKey, earlier);
+  await assert.rejects(verifyConfiguredPreservationAudit(sameSequence.envelope, source, { allowExpired: true }), /configured checkpoint/);
+  const cached = await discoverConfiguredPreservationAudit(source, null, {
+    cooldowns: new Map(), fetcher: async (url) => {
+      if (url.includes("/ipns/")) return new Response("x".repeat(PRESERVATION_AUDIT_MAX_BYTES + 1));
+      assert.match(url, new RegExp(`/ipfs/${source.checkpoint}\\?format=raw$`));
+      return new Response(url.startsWith("https://ipfs.io/") ? checkpoint.envelope + "\n" : checkpoint.envelope);
+    }
+  });
+  assert.equal(cached.audit.sequence, 1);
+  assert.equal(summarizePreservationAudit(cached.audit, now), null);
+});
 
 test("saved publication verification binds the exact bytes, signatures, and offline result", async () => {
   const text = new TextDecoder().decode(checkpointBytes);

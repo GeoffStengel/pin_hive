@@ -77,7 +77,12 @@ test("static and combined startup expose the Founding Hive only when configured"
           assert.equal(homepage.headers.get("content-security-policy"), "frame-ancestors 'none'");
           assert.equal(homepage.headers.get("referrer-policy"), "no-referrer");
           assert.match(homepage.headers.get("permissions-policy"), /camera=\(\)/);
-          assert.match(await homepage.text(), /script-src 'self'/);
+          const html = await homepage.text();
+          assert.match(html, /script-src 'self'/);
+          assert.match(html, /connect-src 'self' http:\/\/127\.0\.0\.1:8787/);
+          assert.ok(Number(html.match(/data-release-bytes="(\d{16})"/)?.[1]) > 0);
+          const head = await fetch(`${origin}/`, { method: "HEAD", signal: controller });
+          assert.equal(Number(head.headers.get("content-length")), Buffer.byteLength(html));
           assert.equal((await fetch(`${origin}/package-lock.json`, { signal: controller })).status, 404);
           continue;
         }

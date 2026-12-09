@@ -112,6 +112,7 @@ const metadataFile = "headers.json";
 const manifestFile = "manifest.json";
 const policyTag = /^  <meta http-equiv="Content-Security-Policy" content="[^"\r\n]+">(?=\r?$)/gm;
 const stagePolicyTag = `  <meta http-equiv="Content-Security-Policy" content="${htmlPolicy}">`;
+const releaseBytesAttribute = /data-release-bytes="(\d{16})"/;
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
 async function requireDirectory(path) {
@@ -155,17 +156,31 @@ function releaseVersion(version) {
   return version;
 }
 
-async function releaseContents(source, version) {
+function stampSize(html, bytes) {
+  return html.replace(releaseBytesAttribute, (_match, digits) =>
+    `data-release-bytes="${String(bytes).padStart(digits.length, "0")}"`);
+}
+
+async function releaseContents(source, version, developmentIndex) {
   releaseVersion(version);
   await requireDirectory(resolve(source));
   const contents = new Map();
   const allowed = filesForRelease(version);
   assertNoPrivateReleasePaths(allowed);
   for (const path of allowed) {
-    const bytes = canonicalFile(version, path, await readPublicFile(source, path));
+    const input = path === "index.html" && developmentIndex ? developmentIndex : await readPublicFile(source, path);
+    const bytes = canonicalFile(version, path, input);
     contents.set(path, path === "index.html" ? Buffer.from(siteDocument(bytes)) : bytes);
   }
+  const totalBytes = [...contents.values()].reduce((total, bytes) => total + bytes.length, 0);
+  const html = (developmentIndex ?? contents.get("index.html")).toString("utf8");
+  // A fixed-width marker records the final site size without changing it.
+  contents.set("index.html", Buffer.from(stampSize(html, totalBytes)));
   return contents;
+}
+
+export async function sizeDevelopmentIndex(source, version, html) {
+  return (await releaseContents(source, version, html)).get("index.html");
 }
 
 export async function verifyReleaseSource(source, { version, files }) {
@@ -223,17 +238,23 @@ export async function verifyRelease(output, version) {
   const headers = await readRegularFile(join(output, metadataFile));
   if (headers.toString("utf8") !== json(productionHeaders)) throw new Error("Release headers do not match the approved policy.");
   const files = [];
+  let displayedSize;
   for (const path of allowed) {
     const bytes = await readPublicFile(join(output, siteDirectory), path);
     if (!bytes.equals(canonicalFile(version, path, bytes))) throw new Error("Release text must use canonical LF line endings.");
-    if (path === "index.html" && !bytes.equals(Buffer.from(siteDocument(bytes)))) {
-      throw new Error("Release HTML does not enforce the read-only connection policy.");
+    if (path === "index.html") {
+      const html = siteDocument(bytes);
+      if (!bytes.equals(Buffer.from(html))) throw new Error("Release HTML does not enforce the read-only connection policy.");
+      displayedSize = html.match(releaseBytesAttribute)?.[1];
     }
     files.push(entry(path, bytes));
   }
   const record = manifest(version, files, entry(metadataFile, headers));
   if ((await readRegularFile(join(output, manifestFile))).toString("utf8") !== json(record)) {
     throw new Error("Release files do not match the manifest.");
+  }
+  if (displayedSize !== undefined && Number(displayedSize) !== files.reduce((total, file) => total + file.bytes, 0)) {
+    throw new Error("Displayed application size does not match the verified release files.");
   }
   return record;
 }

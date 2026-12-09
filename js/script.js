@@ -1,4 +1,4 @@
-import { APP_CONFIG } from "./config.js";
+import { APP_CONFIG, APP_VERSION } from "./config.js";
 import { cidIdentity, parseCidInput } from "./cid.js";
 import { initializeCommunityFeeds } from "./community.js";
 import { createPinContributionStore, LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUTIONS_KEY } from "./community-store.js";
@@ -15,7 +15,7 @@ import { initializeDiagnostics } from "./diagnostics.js";
 import { initializeContentViewer } from "./content-viewer.js";
 import { notify } from "./notifications.js";
 import { createWalletSession, discoverWalletProviders, formatMoopBalance } from "./wallet.js";
-import { initializeSettings, initializeWorkspaces, resetDisclosures } from "./workspaces.js";
+import { initializeSettings, initializeTour, initializeWorkspaces, resetDisclosures } from "./workspaces.js";
 import { createRequestStore } from "./request-store.js";
 import { createRequest, currentUnixTime, parseRequestTitle, requireValidSignature, signRequest } from "./requests.js";
 import {
@@ -24,6 +24,14 @@ import {
 } from "./dashboard.js";
 
 initializeDiagnostics();
+document.getElementById("app-version").textContent = "v" + APP_VERSION;
+document.getElementById("preserve-version").textContent = "v" + APP_VERSION;
+const releaseSize = document.getElementById("preserve-size");
+const releaseBytes = BigInt(releaseSize.dataset.releaseBytes);
+if (releaseBytes > 0n) {
+  releaseSize.textContent = formatStorageSize(releaseBytes);
+  releaseSize.title = formatStorageSize(releaseBytes, { exact: true });
+} else releaseSize.textContent = "Build size unavailable";
 
 /* START: Shared CID and Pin operations */
 const cidInput = document.querySelector("#cid-input");
@@ -82,6 +90,7 @@ const workspaces = initializeWorkspaces((mode) => {
   showPinMode(mode === "manual" ? "entry" : mode);
   if (mode === "manual") queueMicrotask(() => volunteer.openManual(cidInput.value));
 });
+initializeTour(workspaces.previewStorage);
 function openPin(mode, cid) {
   workspaces.show("pin");
   if (cid !== undefined) selectSharedCid(cid);
@@ -142,10 +151,10 @@ const preferencesMessage = document.querySelector("#preferences-message");
 const capacityValue = document.querySelector("#capacity-value");
 const pinCountValue = document.querySelector("#pin-count-value");
 const remainingStorageValue = document.querySelector("#remaining-storage-value");
-const remainingStorageLabel = document.querySelector("#storage-remaining-label");
 const storageMeasured = document.querySelector("#storage-measured");
 const storageMeasuredBytes = document.querySelector("#storage-measured-bytes");
 const planRing = document.querySelector("#storage-plan-ring");
+const planUsage = document.querySelector("#storage-plan-usage");
 const planDescription = document.querySelector("#storage-plan-description");
 const storageVerification = document.querySelector("#storage-verified-content");
 const storageOverage = document.querySelector("#storage-overage");
@@ -205,6 +214,18 @@ function renderPlanRing(plan, allUnknown) {
   }
   const fraction = plan?.capacity && !allUnknown ? Number(plan.withinPlan) / Number(plan.capacity) : 0;
   planRing.style.setProperty("--plan-used", `${fraction * 100}%`);
+  if (plan?.capacity && !allUnknown) {
+    const measured = plan.withinPlan + plan.overage;
+    const tenths = (measured * 1000n + plan.capacity / 2n) / plan.capacity;
+    const percentage = measured && !tenths ? "<0.1" : (Number(tenths) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    planUsage.textContent = tenths >= 10_000n ? "999%+" : percentage + "%";
+    planUsage.setAttribute("aria-label", percentage + "% of plan used by measured contributions");
+    planUsage.title = percentage + "% of plan used by measured contributions";
+  } else {
+    planUsage.textContent = "—";
+    planUsage.setAttribute("aria-label", "Usage unavailable");
+    planUsage.removeAttribute("title");
+  }
 }
 
 function updateStorageVerification() {
@@ -267,9 +288,9 @@ function updateStoragePreview() {
     renderPlanRing(plan, allUnknown);
     remainingStorageValue.textContent = plan && (capacity === 0n || !allUnknown) ? formatStorageSize(plan.remaining) : "—";
     planDescription.textContent = !plan ? "Plan unavailable" : capacity === 0n ? "No planned pin capacity" :
-      allUnknown ? "Contribution size unknown" : "";
-    remainingStorageLabel.textContent = plan && unknown && !allUnknown && capacity > 0n ? "Remaining before unmeasured pins" : "Remaining in your plan";
-    storageMeasured.textContent = `${allUnknown ? "—" : formatStorageSize(measuredBytes)}${unknown ? ` · ${unknown} unmeasured` : ""}`;
+      allUnknown ? "Contribution size unknown" : unknown ? `Remaining before ${unknown} unmeasured ${unknown === 1 ? "pin" : "pins"}.` : "";
+    planDescription.hidden = !planDescription.textContent;
+    storageMeasured.textContent = allUnknown ? "—" : formatStorageSize(measuredBytes);
     storageMeasuredBytes.textContent = allUnknown ? "—" : formatStorageSize(measuredBytes, { exact: true });
     const headerEntries = connectedNode ? allEntries.filter(({ nodeId }) => nodeId === connectedNode) : entries;
     const headerCount = headerEntries.length;
@@ -287,11 +308,11 @@ function updateStoragePreview() {
     pinLibrary.setContributions(selectedScope, entries, allEntries);
   } catch (error) {
     remainingStorageValue.textContent = "Unavailable";
-    remainingStorageLabel.textContent = "Remaining in your plan";
     frameContributions.textContent = "Contribution history unavailable";
     storageMeasured.textContent = "Unavailable";
     storageMeasuredBytes.textContent = "Unavailable";
     planDescription.textContent = "Contribution history unavailable";
+    planDescription.hidden = false;
     renderPlanRing(null, true);
     verificationEntries = [];
     storageVerification.textContent = "Unavailable";
@@ -393,7 +414,11 @@ function openExport(file) {
 
 const store = createRequestStore();
 const localPinning = initializeLocalPinning({
-  openConnection: () => settings.open("connection"), contributions, onContributionsChanged: updateStoragePreview,
+  openConnection: () => settings.open("connection"), contributions,
+  onContributionsChanged() {
+    updateStoragePreview();
+    community.refreshLocalEvidence();
+  },
   onNodeChanged, onPinCompleted: (node) => pinLibrary.inventoryChanged(node),
   onInventoryCapabilityChanged: () => pinLibrary.capabilityChanged(),
   onActivityCapabilityChanged: () => nodeActivity.capabilityChanged(),
@@ -409,9 +434,7 @@ const localPinning = initializeLocalPinning({
 });
 const pinLibrary = initializePinLibrary(localPinning, inspectHealth);
 const nodeActivity = initializeNodeActivity(localPinning);
-nodeActivity.setActive(!document.getElementById("volunteer").hidden);
 const bandwidthDashboard = initializeBandwidthDashboard(localPinning);
-bandwidthDashboard.setActive(!document.getElementById("volunteer").hidden);
 const contentViewer = initializeContentViewer(localPinning);
 const health = initializeCidHealth(localPinning, (cid) => {
   settings.navigate(() => {
@@ -466,8 +489,12 @@ const dashboard = initializeDashboard(store, openDraft, (views, readable) => {
 workspaces.onChange((workspace, subsection, previousWorkspace) => {
   settings?.dismiss();
   pinLibrary.setActive(workspace === "my-hive" && subsection === "pins");
-  nodeActivity.setActive(workspace === "storage");
-  bandwidthDashboard.setActive(workspace === "storage");
+  const personal = workspace === "storage" && subsection === "personal";
+  community.setAuditActive(workspace === "explore" || (workspace === "storage" && subsection === "community"));
+  nodeActivity.setActive(personal);
+  bandwidthDashboard.setActive(personal);
+  if (workspace === "storage" && subsection === "community") void community.enterCommunityStorage();
+  else community.leaveCommunityStorage();
   if (workspace === "my-hive" && subsection === "publications") community.resumePublicationReview();
   if (workspace === "explore") community.enterExplore();
   if (workspace !== "explore") community.leaveExplore();
@@ -486,9 +513,18 @@ workspaces.onChange((workspace, subsection, previousWorkspace) => {
     }
   }
 });
+community.setAuditActive(!document.getElementById("community-feeds").hidden ||
+  !document.getElementById("community-storage").closest("[hidden]"));
 if (!document.getElementById("community-feeds").hidden) community.enterExplore();
+if (!document.getElementById("volunteer").hidden) {
+  const personal = !document.getElementById("personal-storage").hidden;
+  nodeActivity.setActive(personal);
+  bandwidthDashboard.setActive(personal);
+  if (!personal) void community.enterCommunityStorage();
+}
 localPinning.onEvidence(() => {
   community.refreshSizeOrder();
+  community.refreshLocalEvidence();
   updateStorageVerification();
   pinLibrary.updateEvidence();
 });
@@ -894,10 +930,17 @@ function updateWalletDisplay({ status, connection, address, ens, balance, networ
   walletConnectionStatus.textContent = chooseWallet ? "Choose a wallet" : walletConnectionLabels[connection];
   walletConnectionStatus.dataset.tone = connected ? "success" :
     ["connectionFailed", "connectionDeclined"].includes(connection) ? "error" : "neutral";
-  walletButtonLabel.textContent = chooseWallet ? "Choose wallet" :
-    ens || shortAddress || (connection === "unavailable" ? "No wallet" : "Wallet");
-  connectWalletButton.title = ens ? `${ens} (${address})` : address ?? "";
-  connectWalletButton.setAttribute("aria-label", address ? `Wallet settings for ${ens ? `${ens}, ` : ""}${address}` : "Wallet settings");
+  walletButtonLabel.textContent = ens || shortAddress || "Connect";
+  const walletTip = document.getElementById("wallet-tip");
+  walletTip.hidden = Boolean(address);
+  if (address) {
+    connectWalletButton.title = ens ? `${ens} (${address})` : address;
+    connectWalletButton.removeAttribute("aria-describedby");
+  } else {
+    connectWalletButton.removeAttribute("title");
+    connectWalletButton.setAttribute("aria-describedby", walletTip.id);
+  }
+  connectWalletButton.setAttribute("aria-label", address ? `Wallet settings for ${ens ? `${ens}, ` : ""}${address}` : "Connect Web3 wallet");
   settingsWalletButton.disabled = connecting || connection === "checking" || !wallet.provider();
   settingsWalletButton.textContent = connecting ? "Connecting wallet…" : connected ? "Disconnect wallet" : "Connect wallet";
   checkBalanceButton.disabled = !connected || refreshing;
@@ -967,7 +1010,7 @@ function onNodeChanged(node) {
 
 settings = initializeSettings({
   openPreferences() {
-    workspaces.show("storage");
+    workspaces.show("storage", "personal");
     document.querySelector("#storage-preferences-heading").focus();
   }
 });

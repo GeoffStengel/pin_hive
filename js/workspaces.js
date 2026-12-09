@@ -16,15 +16,20 @@ export function initializeWorkspaces(onLegacyPin) {
   const main = document.getElementById("main-content");
   const mainTabs = [...document.querySelectorAll("[data-workspace]")];
   const hiveTabs = [...document.querySelectorAll("[data-hive]")];
+  const storageTabs = [...document.querySelectorAll("[data-storage-view]")];
   const routes = new Map([
     ["#pin", ["pin"]], ["#explore", ["explore"]], ["#my-hive", ["my-hive", "pins"]],
-    ["#my-hive/requests", ["my-hive", "requests"]], ["#my-hive/publications", ["my-hive", "publications"]], ["#storage", ["storage"]],
+    ["#my-hive/requests", ["my-hive", "requests"]], ["#my-hive/publications", ["my-hive", "publications"]],
+    ["#storage", ["storage", "community"]], ["#storage/personal", ["storage", "personal"]],
     ["#pin-workspace", ["pin"]], ["#help-panel", ["pin", null, "manual"]],
     ["#cid-health", ["pin", null, "health"]], ["#community-feeds", ["explore"]],
-    ["#community", ["my-hive", "requests"]], ["#volunteer", ["storage"]], ["#kubo-storage", ["storage"]]
+    ["#community", ["my-hive", "requests"]], ["#volunteer", ["storage", "personal"]],
+    ["#kubo-storage", ["storage", "personal"]]
   ]);
   let currentWorkspace;
   let currentHive = "pins";
+  let currentStorage = "community";
+  let restoreStoragePreview;
   const workspaceListeners = new Set();
 
   function selectTab(tabs, current, attribute) {
@@ -36,42 +41,70 @@ export function initializeWorkspaces(onLegacyPin) {
     }
   }
 
-  function render(workspace, hive) {
+  function render(workspace, section) {
+    restoreStoragePreview?.();
     const previousWorkspace = currentWorkspace;
-    const nextHive = hive ?? currentHive;
+    const nextHive = workspace === "my-hive" ? section ?? "pins" : currentHive;
+    const nextStorage = workspace === "storage" ? section ?? "community" : currentStorage;
     const primaryChanged = workspace !== currentWorkspace;
     const hiveChanged = workspace === "my-hive" && nextHive !== currentHive;
+    const storageChanged = workspace === "storage" && nextStorage !== currentStorage;
     const focused = document.activeElement;
-    if (currentWorkspace && (primaryChanged || hiveChanged)) {
-      const tabs = currentWorkspace === "my-hive" ? hiveTabs : mainTabs;
+    if (currentWorkspace && (primaryChanged || hiveChanged || storageChanged)) {
+      const tabs = currentWorkspace === "storage" ? storageTabs : currentWorkspace === "my-hive" ? hiveTabs : mainTabs;
       const outgoing = tabs.find((button) => button.getAttribute("aria-selected") === "true");
       resetDisclosures(document.getElementById(outgoing.getAttribute("aria-controls")));
     }
     currentWorkspace = workspace;
     currentHive = nextHive;
+    currentStorage = nextStorage;
     selectTab(mainTabs, workspace, "workspace");
     selectTab(hiveTabs, nextHive, "hive");
-    if (primaryChanged || hiveChanged) {
+    selectTab(storageTabs, nextStorage, "storageView");
+    if (primaryChanged || hiveChanged || storageChanged) {
       main.scrollTop = 0;
       if (main.contains(focused) && focused.closest("[hidden]")) {
         const tab = primaryChanged ? mainTabs.find((button) => button.dataset.workspace === workspace) :
-          hiveTabs.find((button) => button.dataset.hive === nextHive);
+          storageChanged ? storageTabs.find((button) => button.dataset.storageView === nextStorage) :
+            hiveTabs.find((button) => button.dataset.hive === nextHive);
         tab.focus({ preventScroll: true });
       }
-      for (const listener of workspaceListeners) listener(workspace, nextHive, previousWorkspace);
+      for (const listener of workspaceListeners) {
+        listener(workspace, workspace === "storage" ? nextStorage : nextHive, previousWorkspace);
+      }
     }
   }
 
-  function show(workspace, hive = workspace === "my-hive" && currentWorkspace !== workspace ? "pins" : currentHive) {
-    const hash = workspace === "my-hive" && hive !== "pins" ? `#my-hive/${hive}` : `#${workspace}`;
+  function previewStorage(section) {
+    const scrollTop = main.scrollTop;
+    selectTab(mainTabs, "storage", "workspace");
+    selectTab(storageTabs, section, "storageView");
+    main.scrollTop = 0;
+    // The modal previews the tabs without changing history, disclosures or polling.
+    const restore = () => {
+      if (restoreStoragePreview !== restore) return;
+      restoreStoragePreview = undefined;
+      selectTab(mainTabs, currentWorkspace, "workspace");
+      selectTab(storageTabs, currentStorage, "storageView");
+      main.scrollTop = scrollTop;
+    };
+    restoreStoragePreview = restore;
+    return restore;
+  }
+
+  function show(workspace, section) {
+    if (!section && workspace === currentWorkspace) section = workspace === "storage" ? currentStorage : currentHive;
+    let hash = "#" + workspace;
+    if (workspace === "my-hive" && section && section !== "pins") hash += "/" + section;
+    if (workspace === "storage" && section === "personal") hash += "/personal";
     if (location.hash !== hash) history.pushState(null, "", hash);
-    render(workspace, hive);
+    render(workspace, section);
   }
 
   function restoreHash() {
-    const [workspace, hive, pinMode] = routes.get(location.hash) ??
+    const [workspace, section, pinMode] = routes.get(location.hash) ??
       (location.hash.startsWith("#feed-request-") ? ["explore"] : ["pin"]);
-    render(workspace, hive);
+    render(workspace, section);
     if (pinMode) onLegacyPin(pinMode);
   }
 
@@ -92,6 +125,7 @@ export function initializeWorkspaces(onLegacyPin) {
 
   bindTabs(mainTabs, (button) => show(button.dataset.workspace));
   bindTabs(hiveTabs, (button) => show("my-hive", button.dataset.hive));
+  bindTabs(storageTabs, (button) => show("storage", button.dataset.storageView));
   document.addEventListener("click", (event) => {
     const href = event.target.closest("a")?.getAttribute("href");
     if (href === "#main-content") {
@@ -99,15 +133,15 @@ export function initializeWorkspaces(onLegacyPin) {
       main.focus();
     } else if (routes.has(href) && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
-      const [workspace, hive, pinMode] = routes.get(href);
-      show(workspace, hive);
+      const [workspace, section, pinMode] = routes.get(href);
+      show(workspace, section);
       if (pinMode) onLegacyPin(pinMode);
     }
   });
   window.addEventListener("popstate", restoreHash);
   window.addEventListener("hashchange", restoreHash);
   restoreHash();
-  return { show, onChange: (listener) => workspaceListeners.add(listener) };
+  return { show, previewStorage, onChange: (listener) => workspaceListeners.add(listener) };
 }
 /* END: Hash routing and accessible workspace tabs */
 
@@ -138,6 +172,84 @@ export function dismissibleDialog(dialog) {
   };
 }
 /* END: Modal dismissal and focus */
+
+/* START: Optional interface tour */
+export function initializeTour(previewStorage) {
+  const trigger = document.getElementById("take-tour");
+  const dialog = document.getElementById("guided-tour");
+  const heading = document.getElementById("tour-heading");
+  const description = document.getElementById("tour-description");
+  const progress = document.getElementById("tour-progress");
+  const back = document.getElementById("tour-back");
+  const next = document.getElementById("tour-next");
+  const show = dismissibleDialog(dialog);
+  const steps = [
+    ["Pin", "pin-tab", "Enter a CID to view its content or pin it to your IPFS node. Help preserve content for the community."],
+    ["Explore", "explore-tab", "Discover community content and read verified publications without connecting anything."],
+    ["My Hive", "my-hive-tab", "Find your pins, saved pin requests and publications."],
+    ["Community Storage", "storage-community-tab", "Storage opens to Community. See the verified Founding Hive publication and which community measurements are available.", "community"],
+    ["Personal Storage", "storage-personal-tab", "Choose Personal in Storage to view your contribution plan, node readings and preferences.", "personal"],
+    ["IPFS Desktop", "companion-indicator", "Use this status button on the local PinHive site to set up IPFS Desktop. Voluntary preservation is wallet-free."],
+    ["Wallet", "connect-wallet-button", "Connect your Web3 wallet to unlock preservation requests. Holding at least 1 MOOP allows you to request the community's help preserving content."]
+  ];
+  let step = 0;
+  let highlight;
+  let restoreStorage;
+
+  function position() {
+    if (!dialog.open) return;
+    const anchor = highlight.getBoundingClientRect();
+    const { width, height } = dialog.getBoundingClientRect();
+    const left = Math.max(8, Math.min(anchor.left, innerWidth - width - 8));
+    const below = anchor.bottom + 8;
+    const top = below + height <= innerHeight - 8 ? below : Math.max(8, anchor.top - height - 8);
+    dialog.style.setProperty("--tour-left", `${left}px`);
+    dialog.style.setProperty("--tour-top", `${top}px`);
+  }
+
+  function render() {
+    const [title, target, text, storage] = steps[step];
+    highlight?.removeAttribute("data-tour-highlight");
+    restoreStorage?.();
+    restoreStorage = storage ? previewStorage(storage) : undefined;
+    highlight = document.getElementById(target);
+    highlight.setAttribute("data-tour-highlight", "");
+    heading.textContent = title;
+    description.textContent = text;
+    progress.textContent = `Step ${step + 1} of ${steps.length}`;
+    back.disabled = step === 0;
+    next.textContent = step === steps.length - 1 ? "Finish" : "Next";
+  }
+
+  function showStep() {
+    render();
+    position();
+    heading.focus({ preventScroll: true });
+  }
+
+  trigger.addEventListener("click", () => {
+    step = 0;
+    render();
+    show(trigger);
+    position();
+    heading.focus({ preventScroll: true });
+  });
+  back.addEventListener("click", () => { step--; showStep(); });
+  next.addEventListener("click", () => {
+    if (step === steps.length - 1) dialog.close();
+    else { step++; showStep(); }
+  });
+  document.getElementById("tour-skip").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    highlight?.removeAttribute("data-tour-highlight");
+    restoreStorage?.();
+    restoreStorage = undefined;
+  });
+  window.addEventListener("popstate", () => { if (dialog.open) dialog.close(); });
+  window.addEventListener("resize", position);
+}
+/* END: Optional interface tour */
 
 /* START: Independent wallet controls and application settings */
 export function initializeSettings({ openPreferences }) {

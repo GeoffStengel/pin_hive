@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { loadApprovedSite, preparePages, verifyDevelopment, verifyGitSnapshot, verifyPagesWorktree,
   verifyParents, verifyLiveSite } from "../tools/pages.mjs";
 import { buildRelease, publicFiles } from "../tools/release.mjs";
+import { APP_VERSION } from "../js/config.js";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const blob = (bytes) => createHash("sha1").update("blob " + bytes.length + "\0").update(bytes).digest("hex");
@@ -14,7 +15,7 @@ const marker = ".nojekyll";
 const first = { head: null, remote: null, format: "sha1" };
 const priorCommit = "a".repeat(40);
 const source = new URL("../", import.meta.url);
-const packageVersion = "0.9.29";
+const packageVersion = APP_VERSION;
 const oldLogo = "images/pin_hive_logo_transparent_BKGD.png";
 
 function gitSnapshot(files, staged = false) {
@@ -63,7 +64,7 @@ test("Pages uses only the reviewed current artifact and requires explicit verifi
   assert.ok(rollback.has(oldLogo));
   await assert.rejects(loadApprovedSite(root, packageVersion, approved, { rollback: true }), /requires --rollback/);
   await assert.rejects(loadApprovedSite(root, "../0.9.27", approved), /exact release version/);
-  await assert.rejects(loadApprovedSite(root, "0.9.30", approved), /current master/);
+  await assert.rejects(loadApprovedSite(root, "99.0.0", approved), /current master/);
   await writeFile(join(root, "js", "config.js"), "changed source");
   await assert.rejects(loadApprovedSite(root, packageVersion, approved), /differs from the current public source/);
   await writeFile(join(root, "js", "config.js"), await readFile(new URL("js/config.js", source)));

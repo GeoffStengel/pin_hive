@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { APP_VERSION } from "../js/config.js";
-import { assertNoPrivateReleasePaths, buildRelease, productionHeaders, publicFiles, verifyRelease } from "../tools/release.mjs";
+import { assertNoPrivateReleasePaths, buildRelease, productionHeaders, publicFiles, sizeDevelopmentIndex, verifyRelease } from "../tools/release.mjs";
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const currentLogo = "images/pin_hive_logo_128.png";
@@ -57,6 +57,11 @@ test("the release allowlist excludes private fixtures and produces identical pub
     await writeFile(target, bytes);
   }
   const built = await buildRelease({ source, output: first, version: APP_VERSION });
+  const packageMetadata = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
+  const lockMetadata = JSON.parse(await readFile(join(project, "package-lock.json"), "utf8"));
+  assert.equal(packageMetadata.version, APP_VERSION);
+  assert.equal(lockMetadata.version, APP_VERSION);
+  assert.equal(lockMetadata.packages[""].version, APP_VERSION);
   for (const path of ["index.html", "css/style.css", "js/logger.js", "js/vendor/LICENSES.txt"]) {
     const current = await readFile(join(source, path), "utf8");
     await writeFile(join(source, path), current.replace(/\r?\n/g, "\r\n"));
@@ -84,6 +89,11 @@ test("the release allowlist excludes private fixtures and produces identical pub
   assert.match(policy, /form-action 'none'/);
   assert.doesNotMatch(policy, /127\.0\.0\.1|unsafe-inline|unsafe-eval/);
   const html = await readFile(join(first, "site", "index.html"), "utf8");
+  const displayBytes = html.match(/data-release-bytes="(\d{16})"/)?.[1];
+  assert.equal(Number(displayBytes), built.files.reduce((total, file) => total + file.bytes, 0));
+  const developmentHtml = (await sizeDevelopmentIndex(source, APP_VERSION, await readFile(join(source, "index.html")))).toString("utf8");
+  assert.equal(developmentHtml.match(/data-release-bytes="(\d{16})"/)?.[1], displayBytes);
+  assert.match(developmentHtml, /connect-src 'self' http:\/\/127\.0\.0\.1:8787/);
   const documentPolicy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
   assert.equal(documentPolicy, policy.replace("; frame-ancestors 'none'", ""));
   const prior = join(directory, "prior");

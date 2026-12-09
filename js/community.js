@@ -1,11 +1,16 @@
-import { createFeed, MAX_FEED_BYTES, MAX_FEED_REQUESTS, normalizePublisherAddress, parseFeedJson } from "./feeds.js";
-import { createFeedStore, FEED_STORAGE_KEY, readFeedFile } from "./community-store.js";
+import { createFeed, decodeFeedBytes, MAX_FEED_BYTES, MAX_FEED_REQUESTS, normalizePublisherAddress, parseFeedJson } from "./feeds.js";
+import {
+  assertPreservationAuditAdvance, configuredPreservationAudit, createFeedStore, discoverConfiguredPreservationAudit,
+  FEED_STORAGE_KEY, PRESERVATION_AUDIT_MAX_BYTES, readFeedFile, summarizePreservationAudit,
+  verifyConfiguredPreservationAudit, verifyPreservationAudit
+} from "./community-store.js";
 import { discoverFeed, feedBlockCid, parseRawFeedCid } from "./gateway.js";
-import { FOUNDING_PUBLICATION_SOURCE } from "./config.js";
-import { configuredPublisher } from "./followed-feed.js";
+import { FOUNDING_PUBLICATION_SOURCE, PRESERVATION_AUDIT_SOURCE } from "./config.js";
+import { configuredPublisher, publisherCheckpoint } from "./followed-feed.js";
 import { reportDiagnostic } from "./logger.js";
 import { notify } from "./notifications.js";
-import { cidIdentity, parseCidInput } from "./cid.js";
+import { cidIdentity, parseCid, parseCidInput } from "./cid.js";
+import { describeLocalPin } from "./local-pinning.js";
 import { currentUnixTime, signedRequestFingerprint } from "./requests.js";
 import { initializeFeedPublication, verifySavedPublication } from "./feed-publication.js";
 import { nextPublication } from "./publication-history.js";
@@ -20,6 +25,247 @@ import {
 
 const get = (id) => document.getElementById(id);
 const encoder = new TextEncoder();
+
+function initializePreservationAudits() {
+  const form = get("preservation-audit-form");
+  const fingerprint = get("preservation-audit-fingerprint");
+  const fileInput = get("preservation-audit-file");
+  const submit = get("preservation-audit-submit");
+  const status = get("preservation-audit-status");
+  const note = get("community-storage-evidence-note");
+  const hiveNote = get("hive-audit-scope");
+  const manualHeadKey = "pinhive-preservation-audit-head-v1";
+  const cacheKey = "pinhive-configured-audit-v1";
+  const attemptKey = "pinhive-configured-audit-attempt-v1";
+  const interval = 60 * 60_000;
+  let source;
+  if (PRESERVATION_AUDIT_SOURCE !== null) {
+    try { source = configuredPreservationAudit(PRESERVATION_AUDIT_SOURCE); }
+    catch { reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication",
+      stage: "compatibility", code: "invalid-publication" }); }
+  }
+  const scope = source && JSON.stringify({ ...source, schema: source.schema.endsWith("-v1") ? undefined : source.schema });
+  let accepted;
+  let head;
+  let lastGood;
+  let active = false;
+  let refreshFailed = false;
+  let pending;
+  let nextAttempt = 0;
+  let refreshTimer;
+  let expiryTimer;
+  if (source) {
+    fingerprint.value = source.fingerprint;
+    fingerprint.readOnly = true;
+    try {
+      const saved = sessionStorage.getItem(attemptKey);
+      if (saved?.length < 1024) {
+        const last = JSON.parse(saved);
+        if (last.scope === scope && Number.isSafeInteger(last.at) && last.at <= Date.now() &&
+            Date.now() - last.at < interval) nextAttempt = last.at + interval;
+      }
+    } catch { /* Rate limiting still works in memory. */ }
+  } else try {
+    const saved = sessionStorage.getItem(manualHeadKey);
+    if (saved?.length <= 512) {
+      const record = JSON.parse(saved);
+      if (Number.isSafeInteger(record.sequence) && record.sequence > 0 &&
+          Number.isSafeInteger(record.issuedAt) && record.issuedAt > 0 &&
+          /^[0-9a-f]{64}$/.test(record.fingerprint) && /^[0-9a-f]{64}$/.test(record.digest)) {
+        head = record;
+        fingerprint.value = head.fingerprint;
+      }
+    }
+  } catch { /* If session storage is unavailable, the current tab still guards updates in memory. */ }
+
+  function render() {
+    clearTimeout(expiryTimer);
+    const summary = summarizePreservationAudit(accepted);
+    const values = {
+      "audit-nodes": summary?.nodes, "audit-roots": summary?.roots,
+      "audit-bytes": summary && formatStorageSize(summary.replicatedBytes),
+      "audit-copies": summary?.minimumCopies == null ? null :
+        summary.minimumCopies + (summary.minimumCopies === 1 ? " copy" : " copies"),
+      "hive-audit-nodes": summary?.nodes, "hive-audit-copies": summary?.verifiedCopies
+    };
+    for (const [id, value] of Object.entries(values)) {
+      const field = get(id);
+      field.textContent = value ?? "—";
+      if (value == null) field.setAttribute("aria-label", "Unavailable");
+      else field.removeAttribute("aria-label");
+    }
+    const lastCheck = summary?.lastCheck || accepted?.copies.reduce((latest, copy) => Math.max(latest, copy.observedAt), 0);
+    const historical = (!summary?.verifiedCopies && lastGood) ?
+      summarizePreservationAudit(lastGood.audit, lastGood.audit.issuedAt) : null;
+    for (const target of [note, hiveNote]) {
+      if (!summary) target.textContent = accepted ? !accepted.copies.length && !accepted.complete ?
+        "The audit covered only part of the pilot and verified no recent copies." :
+        "The last verified audit is stale and has no fresh observations." :
+        source ? "Current preservation audit unavailable." : "Dashes mark measurements that still need verified evidence.";
+      else target.textContent = (refreshFailed ? "Refresh unavailable. " : "") + "Recently verified pilot sample. " +
+        (accepted.complete ? "" : "Some enrolled nodes could not be checked. ") + formatStorageSize(summary.uniqueBytes) + " of unique content. " + (target === note ?
+          "Storage sums copies and excludes physical disk usage. Redundancy shows the fewest verified copies per CID. Contributions are unverified." :
+          "Nodes and copies count only the verified sample.");
+      if (lastCheck && !historical) {
+        const date = new Date(lastCheck * 1000);
+        const time = element("time", date.toLocaleString());
+        time.dateTime = date.toISOString();
+        target.append(" Last observed ", time, ". Current availability is unknown.");
+      }
+      if (historical?.verifiedCopies) {
+        const date = new Date(historical.lastCheck * 1000);
+        const time = element("time", date.toLocaleString());
+        time.dateTime = date.toISOString();
+        target.append(` Historical only · ${historical.nodes} ${historical.nodes === 1 ? "node" : "nodes"} · ${historical.roots} ${historical.roots === 1 ? "CID" : "CIDs"} · ${historical.verifiedCopies} ${historical.verifiedCopies === 1 ? "copy" : "copies"} · ${formatStorageSize(historical.replicatedBytes)} replicated · last observed `, time, ". Current availability is unknown.");
+      }
+    }
+    if (summary) expiryTimer = setTimeout(render, Math.max(0, summary.expiresAt * 1000 - Date.now()));
+  }
+
+  function install(audit, text, historical) {
+    assertPreservationAuditAdvance(head, audit);
+    accepted = audit;
+    head = { fingerprint: audit.fingerprint, sequence: audit.sequence, issuedAt: audit.issuedAt, digest: audit.digest, schema: audit.schema };
+    if (audit.copies.length) lastGood = { audit, text };
+    else if (historical && (!lastGood || historical.audit.sequence > lastGood.audit.sequence)) lastGood = historical;
+    refreshFailed = false;
+    render();
+  }
+
+  async function readCache(storage) {
+    try {
+      const saved = storage.getItem(cacheKey);
+      if (saved?.length <= 4 * PRESERVATION_AUDIT_MAX_BYTES + 1024) {
+        const record = JSON.parse(saved);
+        if (record.scope === scope && typeof record.text === "string") {
+          const audit = await verifyConfiguredPreservationAudit(record.text, source, { allowExpired: true });
+          let historical;
+          if (!audit.copies.length && typeof record.historical === "string") {
+            try {
+              const prior = await verifyConfiguredPreservationAudit(record.historical, source, { allowExpired: true });
+              assertPreservationAuditAdvance(prior, audit);
+              if (prior.copies.length) historical = { audit: prior, text: record.historical };
+            } catch { /* A bad historical entry must not discard a valid head. */ }
+          }
+          return { audit, text: record.text, historical };
+        }
+      }
+    } catch { /* A cached file must be reauthenticated before display. */ }
+  }
+
+  async function restoreCache(storage) {
+    try {
+      const saved = await readCache(storage());
+      if (saved && (!head || saved.audit.sequence > head.sequence)) install(saved.audit, saved.text, saved.historical);
+    } catch { /* Storage may be blocked or the saved head may conflict. */ }
+  }
+
+  async function accept(audit, text, signal) {
+    async function commit(durable) {
+      if (durable) await restoreCache(() => localStorage);
+      signal?.throwIfAborted();
+      install(audit, text);
+      if (source) {
+        const record = JSON.stringify({ scope, text, historical: audit.copies.length ? undefined : lastGood?.text });
+        if (durable) try { localStorage.setItem(cacheKey, record); } catch { /* Fall back to the tab. */ }
+        try { sessionStorage.setItem(cacheKey, record); } catch { /* Keep the authenticated head in memory. */ }
+      } else try { sessionStorage.setItem(manualHeadKey, JSON.stringify(head)); }
+      catch { /* Keep the authenticated head in memory. */ }
+    }
+    if (source && navigator.locks) {
+      let acquired = false;
+      try {
+        return await navigator.locks.request(cacheKey, signal ? { signal } : {}, async () => {
+          acquired = true;
+          await commit(true);
+        });
+      } catch (error) {
+        if (acquired) throw error;
+      }
+    }
+    await commit(false);
+  }
+
+  const restored = source && (async () => {
+    if (navigator.locks) await restoreCache(() => localStorage);
+    await restoreCache(() => sessionStorage);
+  })();
+
+  async function refresh() {
+    const controller = new AbortController();
+    pending = controller;
+    await restored;
+    try {
+      controller.signal.throwIfAborted();
+      const at = Date.now();
+      nextAttempt = at + interval;
+      try { sessionStorage.setItem(attemptKey, JSON.stringify({ scope, at })); }
+      catch { /* Keep the next attempt in memory. */ }
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18_000)]);
+      const result = await discoverConfiguredPreservationAudit(source, head, { signal });
+      signal.throwIfAborted();
+      await accept(result.audit, result.text, signal);
+    } catch {
+      if (!controller.signal.aborted) {
+        refreshFailed = true;
+        if (accepted) reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication",
+          stage: "response", code: "verified-publication-retained" });
+        render();
+      }
+    } finally {
+      pending = undefined;
+      schedule();
+    }
+  }
+
+  function schedule() {
+    clearTimeout(refreshTimer);
+    if (!source || !active || document.hidden || !navigator.onLine) {
+      pending?.abort();
+      return;
+    }
+    if (pending) return;
+    const wait = nextAttempt - Date.now();
+    if (wait > 0) refreshTimer = setTimeout(schedule, Math.min(wait, interval));
+    else void refresh();
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const file = fileInput.files[0];
+    if (!file || file.size > PRESERVATION_AUDIT_MAX_BYTES) {
+      showMessage(status, "Choose a signed audit file of at most 32 KiB.", true);
+      return;
+    }
+    const expected = fingerprint.value.trim().toLowerCase();
+    submit.disabled = true;
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      await restored;
+      const audit = source ? await verifyConfiguredPreservationAudit(text, source) : await verifyPreservationAudit(text, expected);
+      await accept(audit, text);
+      fingerprint.value = audit.fingerprint;
+      showMessage(status, "Audit signature verified.");
+    } catch (error) {
+      showMessage(status, error.message, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) render();
+    schedule();
+  });
+  window.addEventListener("pageshow", render);
+  window.addEventListener("online", schedule);
+  window.addEventListener("offline", schedule);
+  render();
+  return (visible) => {
+    active = visible;
+    schedule();
+  };
+}
 const recordLabels = {
   verified: "Signature verified", expired: "Expired request", duplicate: "Duplicate request",
   conflict: "Identifier conflict", invalid: "Invalid request"
@@ -32,11 +278,15 @@ function publicationStatus(report) {
 }
 
 /* START: Feed preview and verification reports */
-function reportSummary(entries, { compact = false } = {}) {
-  const now = currentUnixTime();
+function publicationRequestCounts(entries, now = currentUnixTime()) {
   const active = entries.filter(({ status, envelope }) => status === "verified" && envelope.request.expiresAt > now).length;
   const expired = entries.filter(({ status, envelope }) => status === "expired" ||
     (status === "verified" && envelope.request.expiresAt <= now)).length;
+  return { active, expired };
+}
+
+function reportSummary(entries, { compact = false } = {}) {
+  const { active, expired } = publicationRequestCounts(entries);
   const issues = entries.length - active - expired;
   return `${active} ${compact ? "active" : "valid"} · ${expired} expired${issues || !compact ? ` · ${issues} with issues` : ""}`;
 }
@@ -329,6 +579,7 @@ export function initializeCommunityFeeds(
     openExport, openPublisherTools, inspectPublication
   }
 ) {
+  const setAuditActive = initializePreservationAudits();
   const store = createFeedStore();
   const createForm = get("feed-create-form");
   const composer = get("publication-composer");
@@ -407,6 +658,13 @@ export function initializeCommunityFeeds(
   let latestPublication;
   let historyReadable = true;
   let inspectedRequest;
+  let bundledCommunityReport;
+  let communityCheckpointChecked = false;
+  let communityExpirationTimer;
+  let localCheck;
+  const localCheckForm = get("community-local-check");
+  const localCheckButton = get("community-local-submit");
+  const localCheckMessage = get("community-local-message");
   try { publisherName.value = (localStorage.getItem("pinhive-publisher-display-name") ?? "").slice(0, 80); }
   catch { /* Publisher names can still be used without browser storage. */ }
   if (FOUNDING_PUBLICATION_SOURCE !== null) {
@@ -422,6 +680,157 @@ export function initializeCommunityFeeds(
     acceptedCount = accepted;
     updateExploreEmpty();
   });
+
+  function savedFoundingPublication() {
+    return foundingSource && reports.find(({ source }) => source?.kind === "publisher" &&
+      source.address === foundingSource.name && source.expectedPublisher === foundingSource.wallet &&
+      source.checkpoint === foundingSource.checkpoint);
+  }
+
+  function renderLocalEvidence() {
+    if (get("community-storage").closest("[hidden]")) return;
+    const evidence = companion.localPreservationSummary();
+    const status = get("community-local-status");
+    status.textContent = !evidence ? "Connect IPFS Desktop in your local PinHive session to see recent checks." : evidence.checked ?
+      `Checked ${evidence.checked} distinct ${evidence.checked === 1 ? "root" : "roots"} on this node in the past minute.` :
+      "No current checks on this node. Check a CID below or open My Pins.";
+    get("community-local-pins").textContent = evidence?.checked ? String(evidence.pinned) : "—";
+    get("community-local-size").textContent = evidence?.sized ? formatStorageSize(evidence.bytes) : "—";
+    get("community-local-contributions").textContent = evidence?.recorded ?? "—";
+    const checkedAt = get("community-local-time");
+    checkedAt.hidden = !evidence?.lastCheck;
+    if (!checkedAt.hidden) {
+      const date = new Date(evidence.lastCheck);
+      const time = element("time", date.toLocaleString());
+      time.dateTime = date.toISOString();
+      checkedAt.replaceChildren("Last verified pin check ", time);
+    }
+    const coverage = get("community-local-coverage");
+    coverage.hidden = !evidence?.pinned;
+    coverage.textContent = evidence?.pinned ?
+      `${evidence.sized} of ${evidence.pinned} recursive pins measured. Shared blocks may be counted for each root.` : "";
+    localCheckForm.hidden = !evidence;
+    localCheckButton.disabled = !evidence || Boolean(localCheck);
+  }
+
+  localCheckForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (localCheck || localCheckForm.hidden) return;
+    const input = get("community-local-cid");
+    let cid;
+    try { cid = parseCid(input.value).cid; }
+    catch (error) {
+      showMessage(localCheckMessage, error.message, true);
+      return;
+    }
+    const controller = new AbortController();
+    localCheck = controller;
+    renderLocalEvidence();
+    localCheckForm.setAttribute("aria-busy", "true");
+    showMessage(localCheckMessage, "Checking this node offline…");
+    try {
+      const state = await companion.checkLocalPreservation(cid, controller.signal);
+      if (!controller.signal.aborted) showMessage(localCheckMessage, `Last result · ${describeLocalPin(state)}`);
+    } catch (error) {
+      if (!controller.signal.aborted) showMessage(localCheckMessage, error.message, true);
+    } finally {
+      if (localCheck === controller) {
+        localCheck = undefined;
+        localCheckForm.removeAttribute("aria-busy");
+        renderLocalEvidence();
+      }
+    }
+  });
+
+  function renderCommunityRequestHistory(entries) {
+    const daySeconds = 86400;
+    const counts = new Map();
+    for (const { envelope, status } of entries) {
+      if (status !== "verified" && status !== "expired") continue;
+      const day = Math.floor(envelope.request.createdAt / daySeconds);
+      counts.set(day, (counts.get(day) ?? 0) + 1);
+    }
+    const history = get("community-request-history");
+    history.hidden = counts.size === 0;
+    if (history.hidden) return;
+    const last = Math.max(...counts.keys());
+    const days = Array.from({ length: 7 }, (_, index) => last - 6 + index);
+    const maximum = Math.max(...days.map((day) => counts.get(day) ?? 0));
+    const formatDay = new Intl.DateTimeFormat(undefined, { timeZone: "UTC", month: "short", day: "numeric" });
+    get("community-request-days").replaceChildren(...days.map((day) => {
+      const label = formatDay.format(day * daySeconds * 1000);
+      const count = counts.get(day) ?? 0;
+      const item = element("li");
+      const bar = element("span", "", "community-request-bar");
+      bar.setAttribute("aria-hidden", "true");
+      bar.style.setProperty("--request-share", (count / maximum * 100) + "%");
+      item.append(element("span", String(count), "community-request-count"), bar, element("span", label));
+      return item;
+    }));
+  }
+
+  function renderCommunityStorage() {
+    clearTimeout(communityExpirationTimer);
+    if (get("community-storage").closest("[hidden]")) return;
+    const report = savedFoundingPublication() ?? bundledCommunityReport;
+    const checked = get("community-storage-verified");
+    const mix = get("community-storage-request-mix");
+    const activeCount = get("community-storage-active");
+    if (!report) {
+      activeCount.textContent = "—";
+      activeCount.setAttribute("aria-label", "Unavailable");
+      get("community-storage-publication").textContent = "No verified Founding Hive publication available.";
+      checked.textContent = "—";
+      checked.setAttribute("aria-label", "Unavailable");
+      mix.hidden = true;
+      get("community-request-history").hidden = true;
+      return;
+    }
+    const now = currentUnixTime();
+    const { active, expired } = publicationRequestCounts(report.entries, now);
+    activeCount.textContent = String(active);
+    activeCount.removeAttribute("aria-label");
+    get("community-storage-publication").textContent = "Founding Hive · verified revision " + report.feed.sequence +
+      (report.source.lastNameCheckAt ? "" : " · trusted checkpoint");
+    const verifiedAt = new Date(report.source.lastRefreshAt);
+    const time = element("time", verifiedAt.toLocaleString());
+    time.dateTime = verifiedAt.toISOString();
+    checked.replaceChildren(time);
+    checked.removeAttribute("aria-label");
+    const total = active + expired;
+    mix.hidden = total === 0;
+    const share = get("community-storage-request-share");
+    share.max = Math.max(1, total);
+    share.value = active;
+    get("community-storage-request-counts").textContent = active + " active · " + expired + " expired";
+    renderCommunityRequestHistory(report.entries);
+    const expiry = report.entries.reduce((next, { envelope }) => envelope.request.expiresAt > now ?
+      Math.min(next, envelope.request.expiresAt) : next, Infinity);
+    if (Number.isFinite(expiry)) {
+      communityExpirationTimer = setTimeout(renderCommunityStorage, Math.min(2_147_483_647, expiry * 1000 - Date.now()));
+    }
+  }
+
+  async function enterCommunityStorage() {
+    renderLocalEvidence();
+    renderCommunityStorage();
+    if (!foundingSource || savedFoundingPublication() || communityCheckpointChecked) return;
+    communityCheckpointChecked = true;
+    try {
+      // Storage can verify the exact bundled checkpoint without saving a subscription or contacting a gateway.
+      const asset = await import("./founding-checkpoint.js");
+      if (asset.checkpointCid !== foundingSource.checkpoint) return;
+      const { name, wallet, checkpoint } = foundingSource;
+      const { report, source } = await publisherCheckpoint(name, wallet, checkpoint,
+        async () => ({ text: decodeFeedBytes(asset.checkpointBytes) }));
+      bundledCommunityReport = { ...report, source };
+      renderCommunityStorage();
+    } catch {
+      reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication",
+        stage: "compatibility", code: "invalid-publication" });
+    }
+  }
+
   const publication = initializeFeedPublication(companion, async (report, evidence) => {
     latestPublication = { text: report.text, evidence };
     if (previewReport?.text === report.text && previewContext.revision === composerRevision) {
@@ -746,6 +1155,7 @@ export function initializeCommunityFeeds(
     }
     if (expected !== revision) return;
     reports = loaded;
+    renderCommunityStorage();
     historyReadable = !readError;
     updatePublicationVersion();
     candidates = groupCommunityRequests(reports);
@@ -1376,6 +1786,16 @@ export function initializeCommunityFeeds(
 
   return {
     openComposer,
+    setAuditActive,
+    enterCommunityStorage,
+    leaveCommunityStorage() {
+      clearTimeout(communityExpirationTimer);
+      localCheck?.abort();
+      localCheck = undefined;
+      localCheckForm.removeAttribute("aria-busy");
+      showMessage(localCheckMessage, "");
+    },
+    refreshLocalEvidence: renderLocalEvidence,
     enterExplore: () => void discoverFoundingPublication(),
     resumePublicationReview: publication.resumeReview,
     leaveExplore() {

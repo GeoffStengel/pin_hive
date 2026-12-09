@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -16,6 +17,7 @@ import { feedBlockCid, healthGatewayTargets, parseIpnsName } from "../js/gateway
 import { startCompanion } from "../companion/server.mjs";
 import { createHivePolicy } from "../founding/policy.mjs";
 import { buildRelease, productionHeaders, releaseHandler } from "../tools/release.mjs";
+import { createSignedAudit } from "../tools/preservation-audit.mjs";
 import { DIAGNOSTIC_STORAGE_KEY } from "../js/logger.js";
 import { FEED_STORAGE_KEY, LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUTIONS_KEY } from "../js/community-store.js";
 import {
@@ -93,12 +95,16 @@ async function fixture(testContext, options = {}) {
   const external = [];
   await context.route("**/*", async (route) => {
     if (options.hive && route.request().url().startsWith(`${siteUrl}api/hive`)) return options.hive(route);
-    if (!options.production && route.request().url() === `${siteUrl}js/config.js`) {
-      const source = await readFile(new URL("../js/config.js", import.meta.url), "utf8");
-      const declaration = /^export const FOUNDING_PUBLICATION_SOURCE = (?:null|\{[\s\S]*?^\});/m;
-      assert.match(source, declaration);
-      return route.fulfill({ contentType: "text/javascript", body: source.replace(declaration,
-        `export const FOUNDING_PUBLICATION_SOURCE = ${JSON.stringify(options.foundingSource ?? null)};`) });
+    if ((!options.production || options.auditSource) && route.request().url() === `${appUrl}js/config.js`) {
+      let source = await readFile(new URL("../js/config.js", import.meta.url), "utf8");
+      if (!options.production) {
+        const declaration = /^export const FOUNDING_PUBLICATION_SOURCE = (?:null|\{[\s\S]*?^\});/m;
+        assert.match(source, declaration);
+        source = source.replace(declaration, `export const FOUNDING_PUBLICATION_SOURCE = ${JSON.stringify(options.foundingSource ?? null)};`);
+      }
+      if (options.auditSource) source = source.replace("export const PRESERVATION_AUDIT_SOURCE = null;",
+        `export const PRESERVATION_AUDIT_SOURCE = ${JSON.stringify(options.auditSource)};`);
+      return route.fulfill({ contentType: "text/javascript", body: source });
     }
     if (route.request().url().startsWith(appUrl)) return route.continue();
     if (options.companion && route.request().url().startsWith(`http://${COMPANION_HOST}:${COMPANION_PORT}/`)) {
@@ -284,6 +290,11 @@ async function verifyWorkspaceWidths(page) {
 async function openWorkspace(page, name) {
   await closeSettings(page);
   return page.getByRole("tablist", { name: "Main navigation" }).getByRole("tab", { name, exact: true }).click();
+}
+
+async function openPersonalStorage(page) {
+  await openWorkspace(page, "Storage");
+  await page.getByRole("tablist", { name: "Storage views" }).getByRole("tab", { name: "Personal", exact: true }).click();
 }
 
 async function openMyRequests(page) {
@@ -517,8 +528,7 @@ test("Living Hive keeps the last publisher figures scoped, retains them after fa
   await overview.getByText("20 bytes", { exact: true }).waitFor();
   const figures = overview.locator("#hive-publisher-stats");
   assert.deepEqual(await figures.locator(".stat-tile-highlight dd").allTextContents(), ["1", "20 bytes"]);
-  assert.deepEqual(await figures.locator(".stat-tile-unknown dd [aria-hidden]").allTextContents(), ["—", "—"]);
-  assert.equal(await figures.getByText(/Not yet verified/).count(), 2);
+  assert.deepEqual(await figures.locator('.stat-tile-unknown dd[aria-label="Unavailable"]').allTextContents(), ["—", "—"]);
   assert.equal(await overview.locator(".hive-art").getAttribute("aria-hidden"), "true");
   assert.equal(await overview.locator("progress").getAttribute("max"), "1000000000");
   await overview.getByText("1 GB remaining", { exact: true }).waitFor();
@@ -526,7 +536,7 @@ test("Living Hive keeps the last publisher figures scoped, retains them after fa
   await overview.getByText("Measurement details", { exact: true }).click();
   await overview.locator("#hive-local-stats").getByText("Not checked", { exact: true }).waitFor();
   assert.deepEqual((await overview.locator("#hive-founding-details dd").allTextContents()).slice(1), ["0", "1"]);
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await showExploreFeed(page);
   assert.equal(checks, 1);
   refreshed = true;
@@ -594,6 +604,7 @@ test("navigation resets disclosures and scrolling while preserving drafts, filte
   assert.equal(await skip.evaluate((link) => document.activeElement === link && getComputedStyle(link).clipPath === "none"), true);
   await page.keyboard.press("Enter");
   assert.equal(await page.locator("main").evaluate((main) => main === document.activeElement), true);
+  assert.notEqual(await skip.evaluate((link) => getComputedStyle(link).clipPath), "none");
 
   await page.locator("#cid-input").fill(cid);
   await openFeedTools(page);
@@ -618,7 +629,7 @@ test("navigation resets disclosures and scrolling while preserving drafts, filte
   assert.equal(await page.locator("#hive-pins-count").textContent(), "—");
   await waitForText(page, "#existing-pins-message", "Connect IPFS Desktop");
   await page.getByText("Inventory coverage", { exact: true }).click();
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   const storageDetails = page.locator("details").filter({ hasText: "Planning details" });
   await storageDetails.locator("summary").click();
   await page.getByText("PinHive cannot check free disk space before pinning", { exact: false }).first().waitFor();
@@ -626,9 +637,11 @@ test("navigation resets disclosures and scrolling while preserving drafts, filte
   await page.locator("#connect-wallet-button").click();
   await wallet.waitFor();
   await page.evaluate(() => history.back());
-  await page.waitForFunction(() => location.hash === "#my-hive");
+  await page.waitForFunction(() => location.hash === "#storage");
   await wallet.waitFor({ state: "hidden" });
   assert.equal(await storageDetails.getAttribute("open"), null);
+  await page.evaluate(() => history.back());
+  await page.waitForFunction(() => location.hash === "#my-hive");
   assert.equal(await page.locator(".pin-inventory-coverage details").getAttribute("open"), null);
   assert.equal(await page.locator("main").evaluate(({ scrollTop }) => scrollTop), 0);
   await page.getByRole("button", { name: /^Wallet settings for/ }).waitFor();
@@ -719,7 +732,7 @@ test("Settings Diagnostics reports service transitions, retains sanitized failur
   recovered = true;
   await refresh.click();
   await waitForText(page, "#hive-measured-value", "20 bytes");
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await trigger.click();
   assert.equal(await panel.getAttribute("open"), null);
   await disclosure.click();
@@ -782,11 +795,11 @@ test("zero-storage plans and My Hive subsections remain usable with keyboard and
     version: 2, records: [{ cid: contentCid, confirmedAt: Date.now(), nodeId: null, bytes: "20", label: "", title: "" }]
   })), { key: PIN_CONTRIBUTIONS_KEY, contentCid: cid });
   await page.reload();
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await page.getByLabel("Planned contribution storage").selectOption("custom");
   await page.getByLabel("Custom contribution storage (MB)").fill("1");
   await waitForText(page, "#capacity-value", "1 MB");
-  assert.equal(await page.locator("#storage-plan-ring").getByText("%", { exact: false }).count(), 0);
+  await waitForText(page, "#storage-plan-usage", "<0.1%");
   assert.equal(await page.locator("#storage-allocation-bar").count(), 0);
   assert.equal(await page.locator("#storage-plan-ring").evaluate((ring) => ring.style.getPropertyValue("--plan-used")), "0.002%");
   await page.getByLabel("Custom contribution storage (MB)").fill("0");
@@ -848,7 +861,7 @@ test("follows a signed publisher without a wallet, advances the snapshot and ret
 
 test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the exact signed envelope", { timeout: 30_000 }, async (testContext) => {
   const { page, mock } = await fixture(testContext, { ensName: "volunteer-test.eth" });
-  await page.getByRole("button", { name: "Wallet settings", exact: true }).click();
+  await page.locator("#connect-wallet-button").click();
   await page.getByRole("button", { name: "Connect wallet" }).click();
   await waitForText(page, "#moop-status-badge", "Eligible");
   await page.keyboard.press("Escape");
@@ -895,7 +908,7 @@ test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the 
   await page.getByRole("button", { name: /^Wallet settings for/ }).click();
   await page.getByRole("button", { name: "Disconnect wallet" }).click();
   await page.reload();
-  await page.getByRole("button", { name: "Wallet settings", exact: true }).click();
+  await page.locator("#connect-wallet-button").click();
   await page.getByRole("button", { name: "Connect wallet", exact: true }).waitFor();
   await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
   await waitForText(page, "#wallet-button-label", "volunteer-test.eth");
@@ -905,7 +918,7 @@ test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the 
 test("wallet choice and recheck use passive account access and coalesce an explicit authorization", { timeout: 30_000 }, async (testContext) => {
   const { page, mock } = await fixture(testContext, { multipleWallets: true });
   const header = page.locator("#connect-wallet-button");
-  await header.getByText("Choose wallet").waitFor();
+  await header.getByText("Connect", { exact: true }).waitFor();
   assert.equal(mock.history.length, 0);
   await header.click();
   const settings = page.getByRole("dialog", { name: "Wallet", exact: true });
@@ -1031,7 +1044,7 @@ test("wallet dropdown supports keyboard, clipboard and mobile dismissal independ
   await page.getByLabel("Planned contribution storage").selectOption("600");
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.reload();
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   assert.equal(await page.getByLabel("Planned contribution storage").inputValue(), "600");
   assert.ok(!mock.history.includes("eth_requestAccounts"));
 });
@@ -1066,7 +1079,7 @@ test("request eligibility uses the single wallet dropdown and keeps the draft ac
   await context.getByText("Eligible to submit a Pin Request.", { exact: true }).waitFor();
   assert.equal(await opener.isVisible(), false);
   assert.equal(await page.getByRole("button", { name: "Review request" }).isEnabled(), true);
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await openWorkspace(page, "Pin");
   assert.equal(await page.locator("#cid-title").inputValue(), "Contextual wallet draft");
   assert.equal(mock.history.filter((method) => method === "eth_requestAccounts").length, 1);
@@ -1074,14 +1087,16 @@ test("request eligibility uses the single wallet dropdown and keeps the draft ac
 
 test("the storage dashboard updates before saving, and only saved preferences survive a reload", { timeout: 30_000 }, async (testContext) => {
   const { page } = await fixture(testContext, { wallet: false });
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   const allowance = page.getByLabel("Planned contribution storage");
   const capacity = page.locator("#remaining-storage-value");
-  assert.ok((await page.locator("#storage-plan-ring").boundingBox()).width > 80);
+  const capacityRing = await page.locator("#storage-plan-ring").boundingBox();
+  const incomingRing = await page.locator("#node-bandwidth-ring").boundingBox();
+  assert.deepEqual([capacityRing.width, capacityRing.height], [incomingRing.width, incomingRing.height]);
   assert.equal(await capacity.textContent(), "250 MB");
   await allowance.selectOption("1000");
   assert.equal(await capacity.textContent(), "1 GB");
-  assert.match(await page.locator("#storage-plan-ring").textContent(), /Selected contribution.*1 GB/);
+  assert.equal(await page.locator("#capacity-value").textContent(), "1 GB");
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), APP_CONFIG.preferencesStorageKey), null);
   await page.reload();
   assert.equal(await allowance.inputValue(), "250");
@@ -1096,7 +1111,7 @@ test("legacy plans keep their exact allowance across reloads until explicitly re
   const { page } = await fixture(testContext, { wallet: false });
   const legacy = JSON.stringify({ storageMb: 501, spareCapacityPercent: 30 });
   await page.evaluate(({ key, data }) => localStorage.setItem(key, data), { key: APP_CONFIG.legacyPreferencesStorageKey, data: legacy });
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   for (let pass = 0; pass < 2; pass++) {
     await page.reload();
     await waitForText(page, "#frame-capacity", "350.7 MB planned");
@@ -1205,7 +1220,7 @@ test("the shipped logo and favicon decode with transparency on light and dark su
       size: [128, 128, 128, 128], scale, themeMatches: true, cssSize: [30, 30], transparent: true, opaque: true,
       background: theme === "dark" ? [11, 21, 23] : [244, 247, 246]
     });
-    await openWorkspace(page, "Storage");
+    await openPersonalStorage(page);
     await page.getByLabel("Planned contribution storage").waitFor();
     await waitForText(page, "#storage-plan-help", "repository target is separate");
     await waitForText(page, "#resource-protection", "Monitoring and alerts do not throttle network traffic");
@@ -1230,6 +1245,8 @@ test("the read-only release serves the real artifact with restrictive headers an
   const homepage = await page.request.head(productionSiteUrl);
   assert.equal(homepage.status(), 200);
   assert.ok(new URL(page.url()).pathname.startsWith(projectPath));
+  await waitForText(page, "#app-version", "v" + APP_VERSION);
+  assert.equal(await page.locator("#app-version").textContent(), "v" + APP_VERSION);
   assert.equal((await page.request.head(new URL("/", productionSiteUrl).href)).status(), 404);
   for (const [name, value] of Object.entries(productionHeaders)) assert.equal(homepage.headers()[name.toLowerCase()], value);
   assert.match((await page.request.head(`${productionSiteUrl}js/script.js`)).headers()["content-type"], /text\/javascript/);
@@ -1254,7 +1271,7 @@ test("the read-only release serves the real artifact with restrictive headers an
   await verifyWorkspaceWidths(page);
   await closeSettings(page);
 
-  await page.getByRole("button", { name: "Wallet settings", exact: true }).click();
+  await page.locator("#connect-wallet-button").click();
   await page.getByRole("button", { name: "Connect wallet" }).click();
   await waitForText(page, "#moop-status-badge", "Eligible");
   await review(page, "Release policy signing");
@@ -1597,10 +1614,323 @@ test("a wallet-free Founding Hive reader discovers its checkpoint and retains th
   await waitForCopyConfirmation(page, "Diagnostic report copied.");
   const [restored] = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
   assert.deepEqual(restored, diagnostics.find(({ code }) => code === "verified-publication-retained"));
+  await openWorkspace(page, "Storage");
+  await waitForText(page, "#community-storage-publication", "verified revision 2");
+  assert.equal(await page.locator("#community-storage-active").textContent(), "1");
+  assert.equal(await page.locator("#community-storage-request-counts").textContent(), "1 active · 1 expired");
+  const counts = await page.locator("#community-request-days .community-request-count").allTextContents();
+  assert.equal(counts.length, 7);
+  assert.equal(counts.reduce((total, count) => total + Number(count), 0), 2);
   const fresh = await fixture(testContext, { wallet: false, gatewayResponses, foundingSource: { name, wallet: publisher.address, checkpoint } });
   await openWorkspace(fresh.page, "Explore");
   await waitForText(fresh.page, "#founding-publication-evidence", "Displayed revision 2");
   await fresh.page.getByRole("heading", { name: "Newest Founding Hive request" }).waitFor();
+});
+
+test("Community Storage is the wallet-free default and Personal works while disconnected", { timeout: 30_000 }, async (testContext) => {
+  const { page } = await fixture(testContext, { production: true, wallet: false });
+  let discoveryCalls = 0;
+  await page.route("https://ipfs.io/ipns/*", (route) => {
+    discoveryCalls++;
+    return route.abort();
+  });
+  const views = page.getByRole("tablist", { name: "Storage views" });
+  const community = views.getByRole("tab", { name: "Community", exact: true });
+  const personal = views.getByRole("tab", { name: "Personal", exact: true });
+  const storage = page.getByRole("tab", { name: "Storage", exact: true });
+  await waitForText(page, "#wallet-button-label", "Connect");
+  await openWorkspace(page, "Storage");
+  await waitForText(page, "#community-storage-publication", "verified revision 1");
+  assert.equal(await community.getAttribute("aria-selected"), "true");
+  assert.match(await page.locator("#community-storage-active").textContent(), /^\d+$/);
+  assert.deepEqual(await page.locator(".community-storage-metrics dd").allTextContents(), Array(5).fill("—"));
+  assert.equal(await page.locator("#community-storage-verified time").count(), 1);
+  assert.equal(await page.locator("#preserve-version").textContent(), "v" + APP_VERSION);
+  assert.match(await page.locator("#preserve-size").textContent(), /^\d+(\.\d+)? MB$/);
+  await waitForText(page, "#preserve-status", "Verified release CID pending.");
+  assert.equal(await page.getByRole("button", { name: "Copy release CID" }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Preserve PinHive" }).isDisabled(), true);
+  assert.equal(await page.locator("#personal-storage").isHidden(), true);
+  assert.equal(await storage.getAttribute("aria-describedby"), "storage-tip");
+  for (const width of viewportWidths) {
+    await page.setViewportSize({ width, height: 850 });
+    await personal.click({ trial: true });
+    const before = await personal.boundingBox();
+    await community.press("ArrowRight");
+    assert.equal(await personal.getAttribute("aria-selected"), "true");
+    assert.ok(await page.getByLabel("Planned contribution storage").isVisible());
+    const after = await personal.boundingBox();
+    assert.deepEqual([after.width, after.height], [before.width, before.height]);
+    const capacity = await page.locator(".capacity-panel").boundingBox();
+    const uptime = await page.getByText("Node uptime", { exact: true }).locator("..").boundingBox();
+    if (width >= 640) {
+      assert.equal(capacity.y, uptime.y);
+      assert.ok(capacity.x >= uptime.x + uptime.width);
+      const incoming = await page.locator("#node-bandwidth-ring").locator("..").boundingBox();
+      assert.equal(capacity.height, incoming.height);
+      assert.ok(uptime.height < capacity.height);
+    } else assert.ok(capacity.y >= uptime.y + uptime.height);
+    assert.ok(await page.locator("main").evaluate((main) => main.scrollWidth <= main.clientWidth + 1));
+    await personal.press("ArrowLeft");
+    assert.equal(await community.getAttribute("aria-selected"), "true");
+    assert.ok(await page.locator("main").evaluate((main) => main.scrollWidth <= main.clientWidth + 1));
+  }
+  await storage.press("End");
+  assert.equal(await page.locator("#storage-tip").isVisible(), true);
+  await personal.click();
+  await page.reload();
+  assert.equal(await personal.getAttribute("aria-selected"), "true");
+  await page.locator("#personal-connect-guide").getByRole("button", { name: "Local setup" }).click();
+  await page.getByRole("link", { name: "Download and install IPFS Desktop" }).waitFor();
+  await waitForText(page, "#guide-start", "Stop any separate development server on that port first.");
+  assert.equal(discoveryCalls, 0);
+});
+
+test("wallet-free readers verify, deduplicate, expire and withdraw signed preservation audit copies", { timeout: 30_000 }, async (testContext) => {
+  const { page } = await fixture(testContext, { production: true, wallet: false });
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  await page.clock.install();
+  const now = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  const content = await feedBlockCid(new Uint8Array(51));
+  const first = { participant: "a".repeat(32), cid: content, bytes: 51, observedAt: now - 100 };
+  const second = { ...first, participant: "b".repeat(32), observedAt: now - 10 };
+  const draft = { schema: "pinhive-preservation-audit-v1", sequence: 2, issuedAt: now, copies: [first, first, second] };
+  const signed = createSignedAudit(JSON.stringify(draft), privateKey, now);
+  const older = createSignedAudit(JSON.stringify({ ...draft, sequence: 1, copies: [first] }), privateKey, now);
+  const counts = () => page.locator(".community-storage-metrics dd").allTextContents();
+  async function importAudit(packet, fingerprint = signed.fingerprint) {
+    await page.getByLabel("Trusted verifier fingerprint").fill(fingerprint);
+    await page.getByLabel("Signed audit file").setInputFiles({
+      name: "signed-test-audit.json", mimeType: "application/json", buffer: Buffer.from(packet.envelope)
+    });
+    await page.getByRole("button", { name: "Verify audit", exact: true }).click();
+  }
+  await openWorkspace(page, "Storage");
+  assert.deepEqual(await counts(), Array(5).fill("—"));
+  await page.getByText("Import preservation audit", { exact: true }).click();
+  await importAudit(signed, "0".repeat(64));
+  await waitForText(page, "#preservation-audit-status", "does not match the trusted verifier");
+  assert.deepEqual(await counts(), Array(5).fill("—"));
+  await importAudit(signed);
+  await waitForText(page, "#preservation-audit-status", "Audit signature verified.");
+  assert.deepEqual(await counts(), ["2", "1", "102 bytes", "2 copies", "—"]);
+  await waitForText(page, "#community-storage-evidence-note", "51 bytes of unique content");
+  await importAudit(older);
+  await waitForText(page, "#preservation-audit-status", "older, conflicting");
+  assert.deepEqual(await counts(), ["2", "1", "102 bytes", "2 copies", "—"]);
+  await page.reload();
+  await page.getByText("Import preservation audit", { exact: true }).click();
+  await importAudit(older);
+  await waitForText(page, "#preservation-audit-status", "older, conflicting");
+  assert.deepEqual(await counts(), Array(5).fill("—"));
+  await importAudit(signed);
+  await waitForText(page, "#audit-copies", "2 copies");
+  await page.clock.fastForward(801_000);
+  assert.deepEqual(await counts(), ["1", "1", "51 bytes", "1 copy", "—"]);
+  await page.clock.fastForward(90_000);
+  assert.deepEqual(await counts(), Array(5).fill("—"));
+  await waitForText(page, "#community-storage-evidence-note", "no fresh observations");
+  const withdrawnAt = await page.evaluate(() => Math.floor(Date.now() / 1000));
+  const withdrawn = createSignedAudit(JSON.stringify({ ...draft, sequence: 3, issuedAt: withdrawnAt, copies: [] }), privateKey, withdrawnAt);
+  await importAudit(withdrawn);
+  await waitForText(page, "#preservation-audit-status", "Audit signature verified.");
+  assert.deepEqual(await counts(), ["0", "0", "0 MB", "—", "—"]);
+  assert.equal(await page.getByText("Verify Pin", { exact: true }).isVisible(), true);
+});
+
+test("configured preservation audits discover automatically across both dashboards and retain a fresh cache offline", { timeout: 30_000 }, async (testContext) => {
+  const now = Math.floor(Date.now() / 1000) - 2;
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const content = await feedBlockCid(new Uint8Array(51));
+  const copies = ["a", "b", "b"].map((id) => ({ participant: id.repeat(32), cid: content, bytes: 51, observedAt: now }));
+  const draft = { schema: "pinhive-preservation-audit-v2", freshnessSeconds: 86_400, complete: true,
+    sequence: 1, issuedAt: now, copies: [copies[0]] };
+  const checkpoint = createSignedAudit(JSON.stringify(draft), privateKey, now);
+  const latest = createSignedAudit(JSON.stringify({ ...draft, sequence: 2, copies }), privateKey, now);
+  const name = parseIpnsName(secondFixtureNode);
+  const source = { name, sequence: 1, schema: draft.schema,
+    checkpoint: await feedBlockCid(Buffer.from(checkpoint.envelope)), fingerprint: latest.fingerprint };
+  const calls = [];
+  let available = true;
+  const primary = `https://ipfs.io/ipns/${name}`;
+  const fallback = `https://gateway.pinata.cloud/ipns/${name}`;
+  const gatewayResponses = new Map([
+    [primary, (route) => { calls.push("primary"); return route.abort("failed"); }],
+    [fallback, (route) => {
+      calls.push("fallback");
+      return available ? route.fulfill({ body: latest.envelope, headers: { "access-control-allow-origin": "*" } }) : route.abort("failed");
+    }]
+  ]);
+  const { page } = await fixture(testContext, { production: true, wallet: false, auditSource: source, gatewayResponses });
+  await page.clock.install({ time: now * 1000 + 2_000 });
+  await page.clock.pauseAt(now * 1000 + 3_000);
+  assert.deepEqual(calls, []);
+  await openWorkspace(page, "Storage");
+  await waitForText(page, "#audit-bytes", "102 bytes");
+  assert.deepEqual(calls, ["primary", "fallback"]);
+  await openWorkspace(page, "Explore");
+  assert.equal(await page.locator("#hive-audit-nodes").textContent(), "2");
+  assert.equal(await page.locator("#hive-audit-copies").textContent(), "2");
+  assert.equal(await page.locator("#hive-accepted-value .sr-only").textContent(), "Unavailable");
+  assert.deepEqual(calls, ["primary", "fallback"]);
+  await openWorkspace(page, "Storage");
+  available = false;
+  await page.clock.fastForward(3_599_000);
+  assert.deepEqual(calls, ["primary", "fallback"]);
+  await page.clock.fastForward(2_000);
+  await waitForText(page, "#community-storage-evidence-note", "Refresh unavailable.");
+  assert.equal(await page.locator("#audit-bytes").textContent(), "102 bytes");
+  assert.deepEqual(calls, ["primary", "fallback", "primary", "fallback"]);
+  await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { value: false, configurable: true }));
+  await page.evaluate(() => sessionStorage.removeItem("pinhive-configured-audit-v1"));
+  await page.reload();
+  await waitForText(page, "#audit-bytes", "102 bytes");
+  await page.clock.fastForward(82_801_000);
+  await waitForText(page, "#community-storage-evidence-note", "last verified audit is stale");
+  await waitForText(page, "#community-storage-evidence-note", "Historical only · 2 nodes · 1 CID · 2 copies · 102 bytes");
+  assert.equal(await page.locator("#community-storage-evidence-note time").count(), 1);
+  assert.equal(await page.locator("#audit-bytes").textContent(), "—");
+  assert.equal(await page.locator("#hive-audit-copies").textContent(), "—");
+  assert.deepEqual(calls, ["primary", "fallback", "primary", "fallback"]);
+});
+
+test("the tour is optional, anchored and keyboard accessible without activating the highlighted controls", { timeout: 25_000 }, async (testContext) => {
+  const { page, mock } = await fixture(testContext, { production: true, connected: true });
+  const trigger = page.getByRole("button", { name: "Take a tour" });
+  const dialog = page.locator("#guided-tour");
+  const headings = ["Pin", "Explore", "My Hive", "Community Storage", "Personal Storage", "IPFS Desktop", "Wallet"];
+  const targets = ["pin-tab", "explore-tab", "my-hive-tab", "storage-community-tab", "storage-personal-tab", "companion-indicator", "connect-wallet-button"];
+  const initialHash = await page.evaluate(() => location.hash);
+  let discoveryCalls = 0;
+  await page.route("https://ipfs.io/ipns/*", (route) => {
+    discoveryCalls++;
+    return route.abort();
+  });
+  assert.equal(await dialog.isHidden(), true);
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 650 });
+    await trigger.click({ trial: true });
+    const tab = page.locator("#storage-tab");
+    const initialSize = await tab.boundingBox();
+    await trigger.press("Enter");
+    assert.equal(await dialog.getByRole("button", { name: "Back" }).isDisabled(), true);
+    for (let index = 0; index < headings.length; index++) {
+      const title = dialog.getByRole("heading", { name: headings[index], exact: true });
+      assert.equal(await title.evaluate((element) => element === document.activeElement), true);
+      assert.equal(await page.locator("[data-tour-highlight]").getAttribute("id"), targets[index]);
+      if (index === 0) {
+        await waitForText(page, "#tour-description", "Enter a CID to view its content or pin it to your IPFS node. Help preserve content for the community.");
+      }
+      if (index === 3 || index === 4) {
+        assert.equal(await page.locator("[data-tour-highlight]").getAttribute("aria-selected"), "true");
+        assert.equal(await page.locator(index === 3 ? "#community-storage" : "#personal-storage").isVisible(), true);
+      }
+      if (index === 6) {
+        await waitForText(page, "#tour-description", "Holding at least 1 MOOP allows you to request the community's help preserving content.");
+      }
+      assert.deepEqual(await tab.boundingBox(), initialSize);
+      const box = await dialog.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= 650);
+      if (index === 1) {
+        await dialog.getByRole("button", { name: "Back" }).press("Enter");
+        await dialog.getByRole("heading", { name: "Pin", exact: true }).waitFor();
+        await dialog.getByRole("button", { name: "Next" }).press("Enter");
+      }
+      await dialog.getByRole("button", { name: index === headings.length - 1 ? "Finish" : "Next" }).press("Enter");
+    }
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
+    await page.locator("[data-tour-highlight]").waitFor({ state: "detached" });
+  }
+  await trigger.click();
+  await dialog.getByRole("button", { name: "Skip" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await trigger.click();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => location.hash), initialHash);
+  assert.equal(await page.locator("#pin-workspace").isVisible(), true);
+  const settings = page.locator("#settings-button");
+  assert.equal(await settings.getAttribute("aria-describedby"), "settings-tip");
+  await settings.hover();
+  assert.equal(await page.locator("#settings-tip").isVisible(), true);
+  await page.mouse.move(0, 0);
+  await page.locator("#connect-wallet-button").focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await settings.evaluate((button) => button === document.activeElement), true);
+  assert.equal(await page.locator("#settings-tip").isVisible(), true);
+  assert.equal(discoveryCalls, 0);
+  assert.ok(mock.history.every((method) => !/requestAccounts|sign|send/i.test(method)));
+});
+
+test("Community local evidence counts each CID once, expires checks and keeps the two paired nodes separate", { timeout: 30_000 }, async (testContext) => {
+  const pin = "QmT78zSuBmuS4z925WZfrqQ1qHaJ56DQaTfyMUF7F8ff5o";
+  const alias = cidIdentity(pin);
+  const calls = [];
+  let nodeId = fixtureNode;
+  let state = "pinned";
+  const { page } = await fixture(testContext, { wallet: false, companion: async (route) => {
+    const url = new URL(route.request().url());
+    const headers = { "access-control-allow-origin": new URL(siteUrl).origin, "access-control-allow-headers": "Authorization, Content-Type",
+      "access-control-allow-methods": "GET, POST" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const reply = (json) => route.fulfill({ headers, json });
+    if (url.pathname === "/health") return reply({ service: COMPANION_SERVICE, apiVersion: COMPANION_API_VERSION });
+    if (url.pathname === "/pair") return reply({ token: "e".repeat(64) });
+    if (url.pathname === "/node") return reply({ state: "kubo-connected", version: nodeId === fixtureNode ? "0.36.0" : "0.43.1", nodeId });
+    assert.equal(route.request().method(), "GET");
+    assert.equal(route.request().headers().authorization, `Bearer ${"e".repeat(64)}`);
+    assert.equal(cidIdentity(url.searchParams.get("cid")), alias);
+    calls.push(url.pathname);
+    if (url.pathname === "/pin-status") return reply({ state, nodeId });
+    assert.equal(url.pathname, "/cid-size");
+    return reply(nodeId === fixtureNode ? { nodeId, size: { bytes: "20", blocks: "1" } } :
+      { nodeId, state: "measurement-incomplete" });
+  } });
+  await page.clock.install();
+  await openWorkspace(page, "Storage");
+  const form = page.locator("#community-local-check");
+  assert.equal(await form.isHidden(), true);
+  const connect = async () => {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByLabel("IPFS Desktop connection phrase").fill("fixture phrase for community evidence");
+    await page.locator("#pair-local-companion").click();
+    await waitForText(page, "#local-companion-summary", "IPFS Desktop connected");
+    await closeSettings(page);
+    await form.waitFor();
+  };
+  const check = async (cid) => {
+    await form.getByLabel("CID to check offline").fill(cid);
+    await form.getByRole("button", { name: "Check local pin" }).click();
+    await waitForText(page, "#community-local-message", "Last result");
+  };
+  await connect();
+  assert.deepEqual(calls, []);
+  await check(pin);
+  await check(alias);
+  assert.equal(await page.locator("#community-local-pins").textContent(), "1");
+  assert.equal(await page.locator("#community-local-size").textContent(), "20 bytes");
+  assert.equal(await page.locator("#community-local-contributions").textContent(), "0");
+  await waitForText(page, "#community-local-status", "1 distinct root");
+  assert.equal(await page.locator("#community-local-time time").isVisible(), true);
+  await page.clock.fastForward(61_000);
+  await waitForText(page, "#community-local-pins", "—");
+  assert.equal(await page.locator("#community-local-size").textContent(), "—");
+  assert.equal(await page.locator("#community-local-time").isHidden(), true);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Disconnect IPFS Desktop" }).click();
+  await closeSettings(page);
+  nodeId = secondFixtureNode;
+  await connect();
+  await check(alias);
+  assert.equal(await page.locator("#community-local-pins").textContent(), "1");
+  assert.equal(await page.locator("#community-local-size").textContent(), "—");
+  await waitForText(page, "#community-local-coverage", "0 of 1 recursive pins measured");
+  state = "not-pinned";
+  await check(alias);
+  assert.equal(await page.locator("#community-local-pins").textContent(), "0");
+  assert.deepEqual(await page.locator(".community-storage-metrics dd").allTextContents(), Array(5).fill("—"));
+  assert.deepEqual(calls, ["/pin-status", "/cid-size", "/pin-status", "/cid-size", "/pin-status", "/cid-size", "/pin-status"]);
 });
 
 test("the bundled Founding Hive checkpoint works without a gateway copy and a failed name check does not start the success cooldown", { timeout: 30_000 }, async (testContext) => {
@@ -1662,7 +1992,7 @@ test("leaving Explore cancels an automatic Founding Hive lookup and a late respo
   await openWorkspace(page, "Explore");
   await hinted.promise;
   const cancelled = page.waitForEvent("requestfailed", (request) => request.url() === target);
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await cancelled;
   release.resolve();
   await openWorkspace(page, "Explore");
@@ -1708,7 +2038,7 @@ test("Node Activity measures only while visible, preserves stale data, and keeps
     }).catch((error) => { if (state !== "hold") throw error; });
   } });
   await page.clock.install();
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   const panel = page.locator("#node-activity");
   const summary = panel.locator(":scope > summary");
   const protection = page.locator("#resource-protection");
@@ -1765,7 +2095,7 @@ test("Node Activity measures only while visible, preserves stale data, and keeps
   assert.equal(calls.length, beforePause);
   mode = "traffic";
   await summary.press("Enter");
-  await waitForText(page, "#node-activity-status", "Showing the latest node readings");
+  await page.locator("#node-activity-status").waitFor({ state: "hidden" });
   assert.equal(await page.locator("#node-peers").textContent(), "0");
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { value: true, configurable: true });
@@ -1778,14 +2108,14 @@ test("Node Activity measures only while visible, preserves stale data, and keeps
     delete document.hidden;
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await waitForText(page, "#node-activity-status", "Showing the latest node readings");
+  await page.locator("#node-activity-status").waitFor({ state: "hidden" });
   const settings = page.getByRole("dialog", { name: "Settings" });
   await panel.getByRole("button", { name: "IPFS Desktop settings" }).click();
   await settings.getByRole("button", { name: "Disconnect IPFS Desktop" }).click();
   await closeSettings(page);
   await waitForText(page, "#node-activity-status", "Showing stale readings");
   await openWorkspace(page, "Pin");
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   assert.equal(await panel.getAttribute("open"), "");
   assert.equal(await protection.getAttribute("open"), "");
 });
@@ -1832,7 +2162,7 @@ test("bandwidth settings, history and persistent advisories work without a walle
   await page.locator("#pair-local-companion").click();
   await waitForText(page, "#local-companion-summary", "IPFS Desktop connected");
   await closeSettings(page);
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   const dashboard = page.locator("#node-activity");
   const protection = page.locator("#resource-protection");
   const ready = async () => {
@@ -1913,8 +2243,9 @@ test("bandwidth settings, history and persistent advisories work without a walle
 
 test("Help guides are wallet-free and contextual topics restore keyboard focus", { timeout: 30_000 }, async (testContext) => {
   const { page } = await fixture(testContext, { wallet: false });
-  await waitForText(page, "#local-companion-summary", "IPFS Desktop unavailable");
-  await openWorkspace(page, "Storage");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
+  await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "unavailable");
+  await openPersonalStorage(page);
   const trigger = page.getByRole("button", { name: "About contribution plans" });
   await trigger.press("Enter");
   const settings = page.getByRole("dialog", { name: "Settings" });
@@ -1990,9 +2321,10 @@ test("a paired offline node leaves coverage unknown and hides estimates until me
   await page.locator("#companion-indicator").click();
   await page.getByLabel("IPFS Desktop connection phrase").fill("fixture stream accounting pairing");
   await page.locator("#pair-local-companion").click();
-  await waitForText(page, "#local-companion-summary", "IPFS Desktop unavailable");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
+  await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "unavailable");
   await closeSettings(page);
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await waitForText(page, "#bandwidth-account-status", "Bandwidth accounting is unavailable");
   assert.equal(await page.locator("#bandwidth-billing").textContent(), "—");
   assert.equal(await page.locator("#bandwidth-projection").isHidden(), true);
@@ -2009,7 +2341,8 @@ test("a paired offline node leaves coverage unknown and hides estimates until me
   await waitForText(page, "#bandwidth-billing-coverage", "96% measured");
   online = false;
   await page.clock.fastForward(31_000);
-  await waitForText(page, "#local-companion-summary", "IPFS Desktop unavailable");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
+  await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "unavailable");
   await waitForText(page, "#bandwidth-account-status", "Showing stale accounting readings.");
   assert.equal(await page.locator("#bandwidth-billing").textContent(), "960 MB");
   assert.equal(await page.getByLabel("Monthly data allowance (GB)", { exact: true }).inputValue(), "5");
@@ -2237,7 +2570,7 @@ test("leaving Pin drops a stale read and lets an approved pin finish in the back
   await pin.click();
   await page.getByRole("button", { name: "Confirm pin", exact: true }).click();
   await writeStarted.promise;
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   releaseWrite.resolve();
   await waitForText(page, "#frame-contributions", "1 confirmed");
   await page.locator("#toast-stack .toast-success").getByText("Successfully pinned on this device.", { exact: false }).waitFor();
@@ -2262,7 +2595,7 @@ test("About and Help explain MOOP eligibility and advisory data allowances witho
   const bandwidth = page.locator("#guide-bandwidth");
   await bandwidth.getByText(/allowance is a personal tracking preference/).waitFor();
   assert.doesNotMatch(await bandwidth.textContent(), /billing|subscription|budget/i);
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   const protection = page.locator("#resource-protection > p").first();
   await waitForText(page, "#resource-protection", "Track your IPFS data use.");
   assert.doesNotMatch(await protection.textContent(), /afford|billable|billing/i);
@@ -2467,8 +2800,8 @@ test("all four workspaces start directly below navigation without an idle notifi
       const dimensions = await page.evaluate(() => {
         const tabs = document.querySelector("[aria-label='Main navigation']").getBoundingClientRect();
         const main = document.getElementById("main-content");
-        const heading = main.querySelector(".workspace:not([hidden]) h1").getBoundingClientRect();
-        return { rowGap: main.getBoundingClientRect().top - tabs.bottom, initialGap: heading.top - tabs.bottom,
+        const firstRow = main.querySelector(".workspace:not([hidden]) :is(.storage-tabs, h1)").getBoundingClientRect();
+        return { rowGap: main.getBoundingClientRect().top - tabs.bottom, initialGap: firstRow.top - tabs.bottom,
           overflow: main.scrollWidth - main.clientWidth, toast: document.getElementById("toast-stack").clientHeight };
       });
       assert.ok(Math.abs(dimensions.rowGap) <= 1, `${tab} reserved empty space at ${width}px`);
@@ -2607,7 +2940,7 @@ test("publishes only after explicit confirmation and keeps verified sharing acti
     } : undefined;
     return reply({ state: publicationState, cid: address, nodeId: fixtureNode, diagnostic });
   } });
-  await waitForText(page, "#local-companion-summary", "Connect IPFS Desktop");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
   await page.locator("#companion-indicator").click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByLabel("IPFS Desktop connection phrase").fill("fixture phrase for publishing snapshots");
@@ -2652,11 +2985,14 @@ test("publishes only after explicit confirmation and keeps verified sharing acti
   const review = page.getByRole("dialog", { name: "Publish these Pin Requests to IPFS?" });
   await publish.click();
   await prepareStarted.promise;
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   const response = page.waitForResponse((reply) => new URL(reply.url()).pathname === "/feed-publication-intent" &&
     reply.request().method() === "POST");
   allowPrepare.resolve();
   assert.equal((await response).ok(), true);
+  assert.equal(await review.isVisible(), false);
+  await page.evaluate(() => history.back());
+  await page.waitForFunction(() => location.hash === "#storage");
   assert.equal(await review.isVisible(), false);
   await page.evaluate(() => history.back());
   await page.waitForFunction(() => location.hash === "#my-hive/publications");
@@ -2723,7 +3059,7 @@ test("publishes only after explicit confirmation and keeps verified sharing acti
   await publish.click();
   await review.getByRole("button", { name: "Confirm publication" }).click();
   await waitForText(page, "#feed-create-message", "Publishing and verifying");
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   replyToPublication.resolve();
   await openPublications(page);
   await preview.getByText("Published to IPFS", { exact: true }).waitFor();
@@ -2989,7 +3325,8 @@ test("an absent companion stays quiet until an explicit reconnection", { timeout
       ...(oversized ? { extra: "x".repeat(257 * 1024) } : {}) },
       headers: { "access-control-allow-origin": new URL(siteUrl).origin } });
   } });
-  await waitForText(page, "#local-companion-summary", "IPFS Desktop unavailable");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
+  await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "unavailable");
   await page.clock.install();
   await page.clock.fastForward(180_000);
   await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
@@ -3002,7 +3339,8 @@ test("an absent companion stays quiet until an explicit reconnection", { timeout
   oversized = true;
   await page.locator("#companion-connection .peer-details summary").click();
   await page.getByRole("button", { name: "Run connection check", exact: true }).click();
-  await waitForText(page, "#local-companion-summary", "IPFS Desktop connection requires an update");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
+  await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "update");
   assert.equal(healthChecks, 3);
 });
 
@@ -3058,7 +3396,7 @@ test("checks the companion at startup, restores a same-tab pairing, and recovers
     await connected();
     await settings.getByRole("button", { name: "Close settings" }).click();
   }
-  await waitForText(page, "#local-companion-summary", "Connect IPFS Desktop");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
   assert.deepEqual(calls, ["/health"]);
   await pairTab();
   await page.clock.install();
@@ -3067,7 +3405,7 @@ test("checks the companion at startup, restores a same-tab pairing, and recovers
   const connectedTextColor = await textColor();
   await waitForDotColor("rgb(167, 228, 109)");
   assert.equal(calls.filter((path) => path === "/pair").length, 1);
-  assert.equal(await page.locator("#wallet-button-label").textContent(), "No wallet");
+  assert.equal(await page.locator("#wallet-button-label").textContent(), "Connect");
   await page.locator("#companion-indicator").click();
   assert.equal(await settings.locator("#ipfs-desktop-actions button:visible").count(), 1);
   assert.equal(await settings.locator("#companion-service-state").isVisible(), false);
@@ -3080,7 +3418,8 @@ test("checks the companion at startup, restores a same-tab pairing, and recovers
   };
   node = false;
   await backgroundCheck();
-  await waitForText(page, "#local-companion-summary", "IPFS Desktop unavailable");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
+  await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "unavailable");
   node = true;
   await backgroundCheck();
   await connected();
@@ -3102,7 +3441,8 @@ test("checks the companion at startup, restores a same-tab pairing, and recovers
   await connected();
   acceptedToken = false;
   await backgroundCheck();
-  await waitForText(page, "#local-companion-summary", "IPFS Desktop pairing expired");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
+  await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "expired");
   await waitForDotColor("rgb(241, 193, 111)");
   assert.equal(await textColor(), connectedTextColor);
   assert.equal(await page.locator("#companion-indicator").getAttribute("data-state"), "expired");
@@ -3277,7 +3617,7 @@ test("Edge pairs inline, verifies two mock Kubo pin writes, and separates existi
   await page.getByRole("button", { name: "Refresh local pins" }).click();
   await waitForText(page, "#existing-pins-message", "3 direct and recursive pins");
 
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   const diagnostics = await openAdvanced(page, "kubo-storage");
   await diagnostics.getByText("Not verified", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Refresh storage metrics" }).click();
@@ -3396,7 +3736,8 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   companionAvailable = true;
   apiVersion += 1;
   await checkConnection.click();
-  await waitForText(page, "#local-companion-summary", "IPFS Desktop connection requires an update");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
+  await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "update");
   assert.equal(await page.locator("#local-companion-pair-form").isHidden(), true);
   apiVersion = COMPANION_API_VERSION;
   await checkConnection.click();
@@ -3476,7 +3817,7 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   await openWorkspace(page, "Explore");
   await card.getByRole("button", { name: "Review and Pin" }).click();
   await review.waitFor();
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await openWorkspace(page, "Pin");
   assert.equal(await page.locator("#cid-input").inputValue(), "");
   await page.getByRole("button", { name: "Resume local pin review" }).press("Enter");
@@ -3500,9 +3841,9 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   assert.equal(await card.getByRole("button", { name: "Review and Pin" }).evaluate((node) => node === document.activeElement), true);
   await page.getByText("Measurement details", { exact: true }).click();
   await waitForText(page, "#explore-contribution-count", "1 confirmed contribution recorded for this node");
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await waitForText(page, "#storage-plan-description", "Contribution size unknown");
-  await waitForText(page, "#storage-measured", "— · 1 unmeasured");
+  assert.equal(await page.locator("#storage-measured").textContent(), "—");
   await openWorkspace(page, "Explore");
   await card.locator("[data-local-pin-evidence]").getByText("Pinned on this device", { exact: false }).waitFor();
   await openWorkspace(page, "Pin");
@@ -3522,7 +3863,8 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   await page.locator("#local-pin-result-technical summary").click();
   await page.locator("#recheck-pinned-cid").click();
   await waitForText(page, "#local-companion-connection", "Your IPFS Desktop connection expired or changed");
-  await waitForText(page, "#local-companion-summary", "IPFS Desktop pairing expired");
+  await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
+  await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "expired");
   assert.equal(await page.locator("#toast-stack .toast-error").filter({ hasText: /connection expired/i }).count(), 0);
   assert.equal(await phraseField.isVisible(), true);
   rejectSession = false;
@@ -3621,7 +3963,7 @@ test("CID health preserves the last gateway success, measures local evidence, an
   await section.getByRole("button", { name: "Save report" }).click();
   await section.getByText("Example operator", { exact: true }).waitFor();
   assert.match(await page.locator("#cid-health-result").textContent(), /Verified remote replicasUnavailable/);
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await openAdvanced(page, "kubo-storage");
   await page.getByRole("button", { name: "Refresh storage metrics" }).click();
   await waitForText(page, "#kubo-metrics-message", "Connect IPFS Desktop from Settings first");
@@ -3668,7 +4010,7 @@ test("signature decline and verified local save use distinct notifications with 
   await page.getByRole("button", { name: "Disconnect wallet" }).click();
   await page.keyboard.press("Escape");
   await page.evaluate((address) => window.mockWalletEvent("accountsChanged", [address]), firstAccount.address);
-  await page.getByRole("button", { name: "Wallet settings", exact: true }).click();
+  await page.locator("#connect-wallet-button").click();
   await page.getByRole("button", { name: "Connect wallet" }).waitFor();
 });
 
@@ -3730,7 +4072,9 @@ test("wallet account and network transitions block stale signing and clear stale
   mock.account = null;
   await page.evaluate(() => window.mockWalletEvent("disconnect"));
   await waitForText(page, "#request-wallet-status", "Connect a wallet to sign");
-  assert.equal(await page.locator("#connect-wallet-button").getAttribute("title"), "");
+  await waitForText(page, "#wallet-button-label", "Connect");
+  assert.equal(await page.locator("#connect-wallet-button").getAttribute("title"), null);
+  assert.equal(await page.locator("#connect-wallet-button").getAttribute("aria-describedby"), "wallet-tip");
   assert.equal(await page.locator("#moop-wallet-ens").isHidden(), true);
   assert.ok(mock.history.every((method) => allowedRpc.has(method)));
 });
@@ -3814,7 +4158,7 @@ test("migrates legacy drafts, edits a CID without a wallet, and preserves storag
   await page.locator("#cid-search").fill("");
   await page.locator("#request-filter").selectOption("signed");
   assert.equal(await oldCard.count(), 0);
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await page.locator("#storage-amount").selectOption("1000");
   await page.getByRole("button", { name: "Save Preferences" }).click();
   await page.reload();
@@ -3974,7 +4318,7 @@ test("shared card panels span their row, follow keyboard focus, and leave signed
   await waitForCopyConfirmation(page, "Request JSON copied");
   assert.deepEqual(JSON.parse(await page.evaluate(() => navigator.clipboard.readText())), envelope);
   await closeSettings(page);
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await openMyRequests(page);
   assert.equal(await search.inputValue(), envelope.request.requester);
   assert.equal(await filter.inputValue(), "signed");
@@ -4050,7 +4394,7 @@ test("My Hive auto-loads one inventory, combines canonical pins, and keeps names
   let namedDetails = await openCardDetails(namedCard);
   const input = namedDetails.getByLabel("Content name", { exact: true });
   await input.fill("New brochure");
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   await openWorkspace(page, "My Hive");
   assert.equal(await search.inputValue(), alias);
   assert.equal(await filter.inputValue(), "other");
@@ -4171,7 +4515,7 @@ test("unassigned contribution history preserves V10 storage math and reports cap
       JSON.stringify({ version: 1, records: [{ cid, confirmedAt: 1_700_000_000_000, bytes: "6650023" }] }));
   }, { key: LEGACY_PIN_CONTRIBUTIONS_KEY, cid: legacyCid });
   await page.reload();
-  await openWorkspace(page, "Storage");
+  await openPersonalStorage(page);
   for (const [id, value] of [["capacity-value", "250 MB"], ["remaining-storage-value", "243.35 MB"], ["storage-measured", "6.65 MB"]]) {
     assert.equal(await page.locator(`#${id}`).textContent(), value);
   }
@@ -4182,6 +4526,7 @@ test("unassigned contribution history preserves V10 storage math and reports cap
   await page.locator("#storage-amount").selectOption("custom");
   await page.getByLabel("Custom contribution storage (MB)").fill("5");
   await waitForText(page, "#storage-overage", "1.65 MB above planned capacity");
+  await waitForText(page, "#storage-plan-usage", "133%");
   assert.equal(await page.locator("#remaining-storage-value").textContent(), "0 MB");
   assert.equal(await page.locator("#storage-plan-ring").evaluate((ring) => ring.style.getPropertyValue("--plan-used")), "100%");
   await openWorkspace(page, "My Hive");

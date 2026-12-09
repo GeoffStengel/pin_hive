@@ -2,10 +2,15 @@
 
 PinHive explores community preservation of IPFS content. Requesters hold at least 1 MOOP on Ethereum mainnet. Volunteers choose what to pin and can participate without a wallet. The project targets three independent replicas per CID and plans to add independent disk headroom checks.
 
-## Delivered through v0.9.29
+## Delivered through v0.9.30
+
+- [x] Community and Personal Storage views with scoped publication metrics and first-time contributor guidance. [Metric definitions](QUALITY_AUDIT.md#community-storage-evidence)
+- [x] Verify automatic local dashboard statistics from the signed two-node audit. Confirm Pi startup and pin retention after reboot, and qualify the dedicated forced-command SSH credential. [Operator verification](QUALITY_AUDIT.md#operator-verification-and-outstanding-checks)
+- [x] Create a separate, unpublished website IPNS identity. Verify encrypted publisher and verifier backups in isolation, including recovery state and Founding Hive ledger snapshots.
+- [ ] Verify the first scheduled Windows read-only sweep and complete a separate physical backup. Continue approving signing and publication manually.
 
 - [x] Tab-session Diagnostics with revalidated reports, memory fallback, and voluntary sharing.
-- [x] Release path checks and local verification of the approved artifact under the GitHub Pages project path. The owner switch and deployment remain pending. [Release procedure](RELEASE.md#github-pages-test-host)
+- [x] Release path checks and verified v0.9.29 deployment on the dedicated publishing branch. Production origin and headers remain open. [Release procedure](RELEASE.md#github-pages-test-host)
 
 - [x] Bring the public candidate below 1 MB with a transparent logo derivative and clarify advisory resource readings and storage planning.
 - [x] Resolve the ws advisory, build an allowlisted public artifact and add a reproducible manifest, a hardened host policy and a release and rollback procedure.
@@ -89,7 +94,7 @@ Keep the exact loopback Host and Origin checks, short-lived in-memory sessions, 
 
 The operator completed nine of twelve live pilot checks, including publication and recursive pinning of revision two and local resolution of the existing IPNS name to that exact CID. The remaining checks are independent public resolution, automatic advancement by a wallet-free reader, and retention of revision two after a subsequent gateway failure. Resume with the read-only reader checks. [Operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
 
-Validate a fixed public resolver and an authenticated IPNS record implementation before enabling a new path. Repeat the remaining reader checks from a separate network while the pilot request is active, or record any later expiry separately from revision discovery. Work through the encrypted IPNS backup and offline recovery rehearsal under separate approval. The public submission milestone follows successful discovery and needs authorization, admission controls, moderation and recovery review. Consider signed empty snapshots as a future protocol change. The current manifest requires at least one request. [Resolver compatibility](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility) · [Key recovery](FOUNDING_HIVE.md#publisher-key-recovery)
+Validate a fixed public resolver and an authenticated IPNS record implementation before enabling a new path. Repeat the remaining reader checks from a separate network while the pilot request is active, or record any later expiry separately from revision discovery. The encrypted publisher backup and isolated recovery rehearsal passed. A separate physical backup remains pending. The public submission milestone follows successful discovery and needs authorization, admission controls, moderation and recovery review. Consider signed empty snapshots as a future protocol change. The current manifest requires at least one request. [Resolver compatibility](COMMUNITY_FEED_PROTOCOL.md#resolver-compatibility) · [Key recovery](FOUNDING_HIVE.md#publisher-key-recovery)
 
 | Approach | How discovery works | Main trade-off |
 | --- | --- | --- |
@@ -113,7 +118,7 @@ Keep scope to reliability, security, onboarding and release checks. The public d
 | --- | --- | --- |
 | 1 | Any limited beta | Review static-host exposure, origins, pairing, clipboard, logs, stored data and signed-content handling. Reproduce the release artifact and record a previous known-good build. Exercise a rollback that retains the trusted identity, saved browser data and local storage. Keep static hosting separate from the private ledger, credentials and local RPC. |
 | 2 | Read-only discovery | Repeat public name resolution, automatic wallet-free revision advancement and retention from a separate network. Exercise the cooldown, trust-chain verification and immutable recovery. Confirm availability claims from an independent node before reporting an independent copy. |
-| 3 | Publishing continuity | Make the approved encrypted publisher backup and rehearse restoration on a disposable offline repository. Verify the original public identity and preserve publishing sequence state. |
+| 3 | Publishing continuity | Encrypted identity and state backups and isolated recovery checks passed. Complete the separate physical copy and keep sequence continuity checks as part of any future migration. |
 | 4 | Local-pinning beta | Pilot companion install, pairing, restart, update and rollback with non-operator users and independent nodes. Verify clear onboarding and local-only API permissions. Test metered use, interrupted sampling and pin recovery while keeping Resource Protection advisory. Confirm real repository volume headroom, concurrent write behavior and disk-full recovery before promising physical storage protection. |
 | 5 | Public Founding Hive submissions | Review a bounded intake service separate from private publishing and operator routes. Require recovered-signer MOOP verification, expiry, deduplication, storage limits, rate and queue limits, moderation, privacy procedures and an abuse response. Validate resource use under load and rehearse disabling intake and rolling back without losing accepted records. |
 
@@ -125,13 +130,13 @@ Keep each beta limited to the behavior covered by its gate. Run checks on the in
 
 | Release stage | Required exit evidence |
 | --- | --- |
-| Limited read-only beta | Validate an isolated HTTPS origin, response headers, static artifact allowlist and rollback. Keep public intake disabled. Verify signed publication and immutable recovery. The independent public discovery pilot remains 9 of 12. Complete it before promoting automatic public discovery. |
+| Limited read-only beta | Validate the selected artifact on an isolated HTTPS origin, including response headers, static file allowlist and same-origin rollback. GitHub Pages remains a test host. Keep public intake disabled. Founding Hive independent discovery remains 9 of 12. Qualify public preservation audit discovery separately before enabling its production source. |
 | Local-pinning beta | Pass the read-only gate and pilot the installed companion from the supported local origin. Exercise pairing, restart and revocation, Kubo privacy, explicit approval, metered and disk-full recovery, and rollback on an independent setup. |
 | Community volunteer participation | Pass relevant local-pinning and public discovery gates. Verify voluntary onboarding, independent node retrieval of benign fixtures, resource and metered recovery, and the CID reporting and listing-review procedures. Preserve the distinction between self-report, observed retrieval and independent preservation. |
 | Public Founding Hive request intake | Keep disabled until network-separated admission and publishing, independent MOOP verification, bounded queued retrieval, rate and disk limits, blocklist and review, privacy and abuse response, shutdown and ledger rollback are demonstrated. Complete approved publisher backup and recovery. Remediate affected dependencies before adding any runtime that uses the vulnerable code. |
 | Future active content viewing | Require separate approval and demonstrate isolated origins, sandbox and network controls, platform and wallet boundaries, bounded resources, and adversarial browser testing. Keep the existing offline inert viewer through the beta. |
 
-The original checkpoint, verified revision chain and last-verified recovery remain in place. Isolated discovery tests establish application behavior under fixtures. Independent availability requires a live operator-approved pilot. [Release stages and rollback](RELEASE.md) · [Threat model and mitigations](THREAT_MODEL.md) · [Independent reader procedure](FOUNDING_HIVE.md#read-only-verification-after-the-update)
+The original checkpoint, verified revision chain and last-verified recovery remain in place. The two-node audit demonstrates local preservation under one operator. Independent public availability, independently operated replicas, and automatic browser advancement still require live evidence. [Release stages and rollback](RELEASE.md#independent-reader-and-beta-stages) · [Threat model and mitigations](THREAT_MODEL.md) · [Independent reader procedure](FOUNDING_HIVE.md#read-only-verification-after-the-update)
 
 ## Storage and node verification
 
@@ -180,7 +185,7 @@ Evaluate **Metered / Solar** for intermittent, manual operation and lower backgr
 2. Measure comparable startup, idle, retrieval and serving windows at baseline and after changing one control. Restart for Kubo configuration changes. Record IPFS counters, WAN bytes in both directions, CPU and memory, and watt-hours from a meter if energy is in scope. Run long enough to capture periodic events. An isolated short test can show functionality but cannot establish a monthly billing bound.
 3. Test local pin retention, retrieval from a separate node, provider discovery and IPNS lookup. Check throughput above and below any proposed limit, restart behavior and recovery after loss of connectivity. If unavailable or degraded, restore the exact backup or policy, restart where required, and repeat the baseline checks. Never trigger unpinning or deletion when a budget is crossed.
 
-Before adding active protection, require an independently verified limit for the intended traffic scope and explicit user authorization with a tested rollback. The original Founding Hive request expired. The two-revision public pilot, secure key backup and publication discovery work remain separate milestones. [Founding Hive operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
+Before adding active protection, require an independently verified limit for the intended traffic scope and explicit user authorization with a tested rollback. The original Founding Hive request expired. Independent two-revision public discovery remains a separate milestone. [Founding Hive operator checklist](FOUNDING_HIVE.md#operator-checklist-for-the-two-revision-milestone)
 
 ## Raspberry Pi 400 Eco Node experiment
 

@@ -125,8 +125,9 @@ export function initializeNodeActivity(companion) {
     else if (pending && (!hasMeasurements || pending.full)) message = "Measuring node activity…";
     else if (lastOutcome === "activity-unavailable") message = "Node activity is unavailable.";
     else if (lastOutcome === "activity-stale") message = "Some readings are stale or unavailable.";
-    else if (hasMeasurements) message = "Showing the latest node readings.";
+    else if (hasMeasurements) message = "";
     if (status.textContent !== message) status.textContent = message;
+    status.hidden = !message;
     status.dataset.state = lastOutcome === "activity-unavailable" || lastOutcome === "activity-disconnected" ? "unavailable" : "";
     countObjects.disabled = !monitoring() || Boolean(pending) || performance.now() - countedAt < OBJECT_INTERVAL_MS;
 

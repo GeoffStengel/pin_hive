@@ -1,7 +1,11 @@
 import { cidIdentity, isKuboPeerId, parseCid } from "./cid.js";
 import { decodeFeedBytes, isFeedId, MAX_FEED_BYTES, normalizePublisherAddress, parseFeedJson } from "./feeds.js";
-import { feedBlockCid, parseIpnsName, parseRawFeedCid } from "./gateway.js";
+import {
+  feedBlockCid, parseIpnsName, parseRawFeedCid, preservationAuditCandidates, PRESERVATION_AUDIT_MAX_BYTES
+} from "./gateway.js";
 import { discoverPublisherUpdate, publisherCheckpoint, verifyPublisherSnapshot } from "./followed-feed.js";
+import { parseUniqueJson } from "./json-input.js";
+import { reportDiagnostic } from "./logger.js";
 
 export const FEED_STORAGE_KEY = "pinhive-feeds-v1";
 export const PIN_TRACKING_KEY = "pinhive-pin-tracking-v1";
@@ -13,6 +17,184 @@ export const TRACKING_STATUSES = Object.freeze({
   interested: "Interested", planning: "Planning to pin", attempted: "Pinning attempted", pinned: "Self-reported pinned"
 });
 const encoder = new TextEncoder();
+
+/* START: Manually shared, verifier-signed preservation audits */
+export { PRESERVATION_AUDIT_MAX_BYTES };
+const legacyAuditLifetime = 15 * 60;
+export const RENEWED_AUDIT_LIFETIME = 24 * 60 * 60;
+const auditFingerprint = /^[0-9a-f]{64}$/;
+const auditParticipant = /^[0-9a-f]{32}$/;
+const auditSchema = "pinhive-preservation-audit-v1";
+export const RENEWED_AUDIT_SCHEMA = "pinhive-preservation-audit-v2";
+
+function exactAuditFields(value, fields) {
+  return value && typeof value === "object" && Object.keys(value).length === fields.length &&
+    fields.every((field) => Object.hasOwn(value, field));
+}
+
+export function parsePreservationAudit(text, now = Math.floor(Date.now() / 1000), { allowExpired = false } = {}) {
+  if (typeof text !== "string" || text.length > PRESERVATION_AUDIT_MAX_BYTES ||
+      encoder.encode(text).length > PRESERVATION_AUDIT_MAX_BYTES) throw new Error("The audit exceeds the 32 KiB limit.");
+  const packet = parseUniqueJson(text, "Preservation audit data is not valid JSON.");
+  const renewed = packet?.schema === RENEWED_AUDIT_SCHEMA;
+  const fields = ["schema", "sequence", "issuedAt", "copies"];
+  if (renewed) fields.push("freshnessSeconds", "complete");
+  if (!exactAuditFields(packet, fields) || (!renewed && packet.schema !== auditSchema) ||
+      (renewed && (packet.freshnessSeconds !== RENEWED_AUDIT_LIFETIME || typeof packet.complete !== "boolean")) ||
+      !Number.isSafeInteger(packet.sequence) || packet.sequence < 1 ||
+      !Number.isSafeInteger(packet.issuedAt) || packet.issuedAt < 1 || packet.issuedAt > now ||
+      !Array.isArray(packet.copies) || packet.copies.length > 64) throw new Error("Invalid preservation audit fields.");
+  const lifetime = renewed ? RENEWED_AUDIT_LIFETIME : legacyAuditLifetime;
+  if (!allowExpired && packet.issuedAt + lifetime <= now) throw new Error("This preservation audit expired.");
+  const sizes = new Map();
+  const distinct = new Map();
+  for (const copy of packet.copies) {
+    if (!exactAuditFields(copy, ["participant", "cid", "bytes", "observedAt"]) ||
+        typeof copy.participant !== "string" || !auditParticipant.test(copy.participant) ||
+        !Number.isSafeInteger(copy.bytes) || copy.bytes < 0 || copy.bytes > 256 * 1024 ||
+        !Number.isSafeInteger(copy.observedAt) || copy.observedAt < 1 ||
+        copy.observedAt > packet.issuedAt || copy.observedAt + lifetime <= packet.issuedAt) {
+      throw new Error("Invalid audited replica observation.");
+    }
+    let cid;
+    try { cid = parseRawFeedCid(copy.cid); }
+    catch { throw new Error("Audited replicas must use raw SHA-256 CIDs."); }
+    if (cid !== copy.cid) throw new Error("Use the canonical raw CID in the audit.");
+    if (sizes.has(cid) && sizes.get(cid) !== copy.bytes) throw new Error("The audit disagrees on the size of one CID.");
+    sizes.set(cid, copy.bytes);
+    const identity = copy.participant + "/" + cid;
+    if (!distinct.has(identity) || copy.observedAt > distinct.get(identity).observedAt) distinct.set(identity, copy);
+  }
+  return { sequence: packet.sequence, issuedAt: packet.issuedAt, copies: [...distinct.values()],
+    schema: packet.schema, complete: !renewed || packet.complete };
+}
+
+function auditBinary(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("Invalid preservation audit encoding.");
+  let binary;
+  try { binary = atob(value.replaceAll("-", "+").replaceAll("_", "/")); }
+  catch { throw new Error("Invalid preservation audit encoding."); }
+  if (btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "") !== value) {
+    throw new Error("Invalid preservation audit encoding.");
+  }
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+async function auditHash(bytes) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) =>
+    byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function verifyPreservationAudit(text, expectedFingerprint, { allowExpired = false } = {}) {
+  if (typeof expectedFingerprint !== "string" || !auditFingerprint.test(expectedFingerprint)) {
+    throw new Error("Enter the verifier's 64-character fingerprint from a separate trusted source.");
+  }
+  if (typeof text !== "string" || text.length > PRESERVATION_AUDIT_MAX_BYTES ||
+      encoder.encode(text).length > PRESERVATION_AUDIT_MAX_BYTES) throw new Error("The audit exceeds the 32 KiB limit.");
+  const envelope = parseUniqueJson(text, "The signed preservation audit is not valid JSON.");
+  if (!exactAuditFields(envelope, ["payload", "key", "signature"])) throw new Error("Expected a signed preservation audit.");
+  const publicKey = auditBinary(envelope.key);
+  const signature = auditBinary(envelope.signature);
+  const payload = auditBinary(envelope.payload);
+  if (publicKey.length !== 91 || signature.length !== 64 || await auditHash(publicKey) !== expectedFingerprint) {
+    throw new Error("The audit does not match the trusted verifier fingerprint.");
+  }
+  let valid = false;
+  try {
+    const key = await crypto.subtle.importKey("spki", publicKey, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, signature, payload);
+  } catch { /* Unsupported keys and invalid signatures are rejected below. */ }
+  if (!valid) throw new Error("The preservation audit signature is invalid.");
+  const data = parsePreservationAudit(new TextDecoder("utf-8", { fatal: true }).decode(payload), undefined, { allowExpired });
+  return { ...data, fingerprint: expectedFingerprint, digest: await auditHash(payload) };
+}
+
+export function assertPreservationAuditAdvance(previous, next) {
+  if (previous && (previous.fingerprint !== next.fingerprint || next.sequence < previous.sequence ||
+      (previous.schema === RENEWED_AUDIT_SCHEMA && next.schema !== RENEWED_AUDIT_SCHEMA) ||
+      (next.sequence === previous.sequence && next.digest !== previous.digest) || next.issuedAt < previous.issuedAt)) {
+    throw new Error("This audit is older, conflicting, or signed by a different verifier than the audit already accepted in this tab.");
+  }
+}
+
+export function summarizePreservationAudit(packet, now = Math.floor(Date.now() / 1000)) {
+  const lifetime = packet?.schema === RENEWED_AUDIT_SCHEMA ? RENEWED_AUDIT_LIFETIME : legacyAuditLifetime;
+  if (!packet || now < packet.issuedAt || now >= packet.issuedAt + lifetime) return null;
+  const participants = new Set();
+  const roots = new Map();
+  let replicatedBytes = 0;
+  let lastCheck = 0;
+  let expiresAt = packet.issuedAt + lifetime;
+  for (const copy of packet.copies) {
+    const expires = copy.observedAt + lifetime;
+    if (expires <= now) continue;
+    participants.add(copy.participant);
+    const root = roots.get(copy.cid) ?? { bytes: copy.bytes, replicas: 0 };
+    root.replicas++;
+    roots.set(copy.cid, root);
+    replicatedBytes += copy.bytes;
+    lastCheck = Math.max(lastCheck, copy.observedAt);
+    expiresAt = Math.min(expiresAt, expires);
+  }
+  // An explicit empty audit withdraws the cohort. Expired observations supply no known zero.
+  if (!roots.size && (packet.copies.length || packet.complete === false)) return null;
+  const values = [...roots.values()];
+  return { nodes: participants.size, roots: roots.size, replicatedBytes, verifiedCopies: values.reduce((sum, root) => sum + root.replicas, 0),
+    uniqueBytes: values.reduce((sum, root) => sum + root.bytes, 0),
+    minimumCopies: values.length ? Math.min(...values.map((root) => root.replicas)) : null, lastCheck, expiresAt };
+}
+
+export function configuredPreservationAudit({ name, fingerprint, checkpoint, sequence, schema = auditSchema }) {
+  if (typeof fingerprint !== "string" || !auditFingerprint.test(fingerprint) || !Number.isSafeInteger(sequence) || sequence < 1) {
+    throw new Error("The preservation audit verifier and checkpoint sequence are invalid.");
+  }
+  if (![auditSchema, RENEWED_AUDIT_SCHEMA].includes(schema)) throw new Error("Unsupported audit freshness policy.");
+  const canonicalName = parseIpnsName(name);
+  if (canonicalName.includes(".")) throw new Error("Configure a dedicated IPNS peer key for preservation audits.");
+  return { name: canonicalName, fingerprint, checkpoint: parseRawFeedCid(checkpoint), sequence, schema };
+}
+
+export async function verifyConfiguredPreservationAudit(text, source, options) {
+  const audit = await verifyPreservationAudit(text, source.fingerprint, options);
+  if (audit.schema !== source.schema || audit.sequence < source.sequence ||
+      (audit.sequence === source.sequence && await feedBlockCid(encoder.encode(text)) !== source.checkpoint)) {
+    throw new Error("The audit is older than or conflicts with the configured checkpoint.");
+  }
+  return audit;
+}
+
+export async function discoverConfiguredPreservationAudit(source, previous, options = {}) {
+  const signal = options.signal ?? AbortSignal.timeout(18_000);
+  let best;
+  for (const kind of ["ipns", "ipfs"]) {
+    if (kind === "ipfs" && (previous || best)) break;
+    for await (const { bytes, gateway } of preservationAuditCandidates(kind,
+      kind === "ipns" ? source.name : source.checkpoint, { ...options, signal })) {
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+        const audit = await verifyConfiguredPreservationAudit(text, source, { allowExpired: true });
+        assertPreservationAuditAdvance(previous, audit);
+        assertPreservationAuditAdvance(best?.audit, audit);
+        if (kind === "ipfs" && audit.sequence !== source.sequence) throw new Error("The audit checkpoint sequence differs.");
+        signal.throwIfAborted();
+        best = { text, audit };
+        if (gateway !== "ipfs.io") reportDiagnostic({ severity: "information", component: "discovery",
+          operation: "retrieve-publication", stage: "response", code: "gateway-fallback-succeeded", gateway });
+        if (kind === "ipfs" || (audit.sequence > (previous?.sequence ?? source.sequence) && summarizePreservationAudit(audit))) {
+          return best;
+        }
+      } catch (error) {
+        signal.throwIfAborted();
+        reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication",
+          stage: "response", code: /signature|trusted verifier/.test(error.message) ?
+            "signature-verification-failed" : "invalid-publication", gateway });
+      }
+    }
+  }
+  if (!best) throw new Error("No gateway returned a verified audit.");
+  return best;
+}
+/* END: Manually shared, verifier-signed preservation audits */
 
 /* START: Versioned, bounded browser collections */
 function localCollection(key, label, maxItems, maxBytes, getStorage, locks, { version = 1, readPrevious } = {}) {
