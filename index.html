@@ -14,7 +14,7 @@
 </head>
 <body>
   <div class="app-frame">
-    <a class="skip-link" href="#main-content">Skip to content</a>
+    <a class="button button-primary skip-link" href="#main-content">Skip to content</a>
     <!-- START: Persistent application frame -->
     <header class="app-header">
       <a class="brand" href="#pin" aria-label="PinHive home">
@@ -22,20 +22,22 @@
         <span>Pin<span class="brand-accent">Hive</span></span>
       </a>
       <div class="app-header-actions">
-        <button id="connect-wallet-button" class="button button-outline wallet-button" type="button" aria-label="Wallet settings"
-                aria-haspopup="dialog" aria-expanded="false" popovertarget="wallet-dropdown">
-          <span class="wallet-icon" aria-hidden="true"></span><span id="wallet-button-label">Wallet</span>
+        <button id="connect-wallet-button" class="button button-outline wallet-button" type="button" aria-label="Connect Web3 wallet"
+                aria-describedby="wallet-tip" aria-haspopup="dialog" aria-expanded="false" popovertarget="wallet-dropdown">
+          <span class="wallet-icon" aria-hidden="true"></span><span id="wallet-button-label">Connect</span>
+          <span id="wallet-tip" class="control-tip" aria-hidden="true">Connect your Web3 wallet</span>
         </button>
-        <button id="settings-button" class="button button-outline icon-button" type="button" aria-label="Settings" data-open-settings="connection">
+        <button id="settings-button" class="button button-outline icon-button" type="button" aria-label="Settings" aria-describedby="settings-tip" data-open-settings="connection">
           <span aria-hidden="true">⚙</span>
+          <span id="settings-tip" class="control-tip" aria-hidden="true">Settings</span>
         </button>
       </div>
       <div class="app-status">
         <button id="companion-indicator" class="connection-indicator" type="button" data-open-settings="connection">
           <span class="connection-dot" aria-hidden="true"></span>
-          <span id="local-companion-summary" aria-live="polite">Connect IPFS Desktop</span>
+          <span id="local-companion-summary" aria-live="polite">IPFS Desktop disconnected</span>
         </button>
-        <a class="storage-indicator" href="#storage">
+        <a class="storage-indicator" href="#storage/personal">
           <span id="frame-contributions">— confirmed · — measured</span>
           <span id="frame-capacity">250 MB of 500 MB planned</span>
           <span class="sr-only">Open storage planner</span>
@@ -43,17 +45,21 @@
       </div>
     </header>
     <div class="app-tabs" role="tablist" aria-label="Main navigation">
-      <button id="pin-tab" type="button" role="tab" aria-controls="pin-workspace" aria-selected="true" data-workspace="pin">
+      <button id="pin-tab" type="button" role="tab" aria-controls="pin-workspace" aria-selected="true" aria-describedby="pin-tip" data-workspace="pin">
         <span class="tab-icon" aria-hidden="true">⌖</span><span>Pin</span>
+        <span id="pin-tip" class="control-tip" aria-hidden="true">Preserve content on IPFS</span>
       </button>
-      <button id="explore-tab" type="button" role="tab" aria-controls="community-feeds" aria-selected="false" tabindex="-1" data-workspace="explore">
+      <button id="explore-tab" type="button" role="tab" aria-controls="community-feeds" aria-selected="false" aria-describedby="explore-tip" tabindex="-1" data-workspace="explore">
         <span class="tab-icon" aria-hidden="true">⌕</span><span>Explore</span>
+        <span id="explore-tip" class="control-tip" aria-hidden="true">Discover community content</span>
       </button>
-      <button id="my-hive-tab" type="button" role="tab" aria-controls="my-hive-workspace" aria-selected="false" tabindex="-1" data-workspace="my-hive">
+      <button id="my-hive-tab" type="button" role="tab" aria-controls="my-hive-workspace" aria-selected="false" aria-describedby="my-hive-tip" tabindex="-1" data-workspace="my-hive">
         <span class="tab-icon" aria-hidden="true">⬡</span><span>My Hive</span>
+        <span id="my-hive-tip" class="control-tip" aria-hidden="true">Manage your pins and requests</span>
       </button>
-      <button id="storage-tab" type="button" role="tab" aria-controls="volunteer" aria-selected="false" tabindex="-1" data-workspace="storage">
+      <button id="storage-tab" type="button" role="tab" aria-controls="volunteer" aria-selected="false" aria-describedby="storage-tip" tabindex="-1" data-workspace="storage">
         <span class="tab-icon" aria-hidden="true">▤</span><span>Storage</span>
+        <span id="storage-tip" class="control-tip" aria-hidden="true">View community and personal storage</span>
       </button>
     </div>
     <!-- END: Persistent application frame -->
@@ -65,7 +71,7 @@
     <main id="main-content" class="site-scroll-area" tabindex="-1">
       <!-- START: Pin workspace -->
       <section id="pin-workspace" class="workspace" role="tabpanel" aria-labelledby="pin-tab">
-        <h1 id="pin-entry-heading">Explore &amp; preserve content</h1>
+        <h1 id="pin-entry-heading">Explore &amp; preserve IPFS content</h1>
         <p id="pin-entry-intro" class="muted-note">Inspect an IPFS file, save it to your device, or ask the Hive to preserve it.</p>
         <form id="pin-cid-form">
           <button id="back-to-pin" class="button button-outline button-small" type="button" hidden>Back to Pin</button>
@@ -404,11 +410,11 @@
               </div>
               <div class="stat-tile stat-tile-unknown">
                 <dt>Community nodes <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 8v4m-5 4 5-4 5 4"/><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/></svg></dt>
-                <dd><span aria-hidden="true">—</span><span class="sr-only">Not yet verified. No verified participant registry is available.</span></dd>
+                <dd id="hive-audit-nodes" aria-describedby="hive-audit-scope" aria-label="Unavailable">—</dd>
               </div>
               <div class="stat-tile stat-tile-unknown">
-                <dt>Independently verified copies <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6zM8.5 12l2.5 2.5 4.5-5"/></svg></dt>
-                <dd><span aria-hidden="true">—</span><span class="sr-only">Not yet verified. Independent preservation evidence is unavailable.</span></dd>
+                <dt>Verified copies <svg class="stat-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6zM8.5 12l2.5 2.5 4.5-5"/></svg></dt>
+                <dd id="hive-audit-copies" aria-describedby="hive-audit-scope" aria-label="Unavailable">—</dd>
               </div>
             </dl>
           </div>
@@ -424,7 +430,8 @@
               <h3>Founding Hive</h3>
               <dl id="hive-founding-details" class="request-metadata"></dl>
             </div>
-            <p id="hive-figure-scope" class="record-note muted-note">Accepted requests and measured content cover the Founding Hive publisher. Reservations are planned commitments. Community nodes and independent copies are not yet verified.</p>
+            <p id="hive-figure-scope" class="record-note muted-note">Accepted requests and measured content cover the Founding Hive publisher. Reservations are planned commitments.</p>
+            <p id="hive-audit-scope" class="record-note muted-note"></p>
             <h3>This browser and connected node</h3>
             <dl id="hive-local-stats" class="request-metadata"></dl>
             <p class="record-note muted-note"><span id="active-discovered-count">0</span> discovered · <span id="explore-contribution-count">No IPFS node connected</span></p>
@@ -636,28 +643,111 @@
 
       <!-- START: Storage workspace -->
       <section id="volunteer" class="workspace" role="tabpanel" aria-labelledby="storage-tab" hidden>
-        <h1>Storage planning</h1>
-        <p class="muted-note">Set a storage target for your contributions. PinHive cannot check free disk space before pinning.</p>
-        <div class="capacity-panel">
-          <div class="storage-plan-summary">
-            <div id="storage-plan-ring" class="storage-plan-ring"><span><span class="sr-only">Selected contribution </span><strong id="capacity-value">250 MB</strong></span></div>
-            <div>
-              <h2>Contribution plan</h2>
-              <p id="storage-plan-description" class="record-note muted-note"></p>
-            </div>
-          </div>
-          <p id="storage-overage" class="record-note" hidden></p>
-          <dl class="storage-metrics">
-            <div><dt class="storage-key storage-key-measured">Measured contributions</dt><dd id="storage-measured">—</dd></div>
-            <div><dt id="storage-remaining-label" class="storage-key">Remaining in your plan</dt><dd id="remaining-storage-value">—</dd></div>
-          </dl>
-          <p class="small-disclaimer">Content sizes can count shared data more than once. Actual disk usage can differ.
-            <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-storage">About contribution plans</button>
-          </p>
+        <div class="storage-tabs" role="tablist" aria-label="Storage views">
+          <button id="storage-community-tab" type="button" role="tab" aria-controls="community-storage" aria-selected="true" data-storage-view="community">Community</button>
+          <button id="storage-personal-tab" type="button" role="tab" aria-controls="personal-storage" aria-selected="false" tabindex="-1" data-storage-view="personal">Personal</button>
         </div>
+        <section id="community-storage" role="tabpanel" aria-labelledby="storage-community-tab" tabindex="0">
+          <div class="community-storage-overview">
+            <div>
+              <h1>Community storage</h1>
+              <p class="record-note muted-note">Browse requests and community evidence without a wallet or IPFS Desktop.</p>
+            </div>
+            <dl class="community-storage-primary">
+              <dt>Active preservation requests</dt>
+              <dd id="community-storage-active"><span aria-hidden="true">—</span><span class="sr-only">Unavailable</span></dd>
+            </dl>
+            <p class="record-note muted-note">Founding Hive publication only</p>
+          </div>
+          <dl class="community-storage-metrics" aria-describedby="community-storage-evidence-note">
+            <div><dt>Contributing nodes</dt><dd id="audit-nodes" aria-label="Unavailable">—</dd></div>
+            <div><dt>Unique content preserved</dt><dd id="audit-roots" aria-label="Unavailable">—</dd></div>
+            <div><dt>Verified storage</dt><dd id="audit-bytes" aria-label="Unavailable">—</dd></div>
+            <div><dt>Redundancy</dt><dd id="audit-copies" aria-label="Unavailable">—</dd></div>
+            <div><dt>Contributions</dt><dd aria-label="Unavailable">—</dd></div>
+          </dl>
+          <p id="community-storage-evidence-note" class="record-note muted-note">Dashes mark measurements or history that still need verified evidence.</p>
+          <details class="request-import">
+            <summary>Import preservation audit</summary>
+            <form id="preservation-audit-form">
+              <p class="record-note muted-note">Use an audit from your chosen verifier. Confirm their fingerprint separately before importing.</p>
+              <div class="form-field">
+                <label for="preservation-audit-fingerprint">Trusted verifier fingerprint</label>
+                <input id="preservation-audit-fingerprint" type="text" maxlength="64" autocomplete="off" spellcheck="false" required>
+              </div>
+              <div class="form-field">
+                <label for="preservation-audit-file">Signed audit file</label>
+                <input id="preservation-audit-file" type="file" accept=".json,application/json" required>
+              </div>
+              <button id="preservation-audit-submit" class="button button-outline button-small" type="submit">Verify audit</button>
+            </form>
+            <p id="preservation-audit-status" class="form-message" role="status"></p>
+          </details>
+          <details class="request-import community-local-evidence" data-default-open open>
+            <summary>Verify Pin</summary>
+            <p id="community-local-status" class="record-note muted-note">Connect IPFS Desktop in your local PinHive session to see recent checks.</p>
+            <dl class="preserve-facts">
+              <div><dt>Recursive pins checked</dt><dd id="community-local-pins">—</dd></div>
+              <div><dt>Measured content size</dt><dd id="community-local-size">—</dd></div>
+              <div><dt>Recorded contributions</dt><dd id="community-local-contributions">—</dd></div>
+            </dl>
+            <p id="community-local-time" class="record-note muted-note" hidden></p>
+            <p id="community-local-coverage" class="record-note muted-note" hidden></p>
+            <form id="community-local-check" class="community-local-check" hidden>
+              <label for="community-local-cid">CID to check offline</label>
+              <div>
+                <input id="community-local-cid" type="text" maxlength="512" autocomplete="off" spellcheck="false" required>
+                <button id="community-local-submit" class="button button-outline button-small" type="submit">Check local pin</button>
+              </div>
+            </form>
+            <p id="community-local-message" class="form-message" role="status"></p>
+            <a href="#my-hive">View My Pins</a>
+          </details>
+          <section class="community-storage-activity" aria-labelledby="community-activity-heading">
+            <h2 id="community-activity-heading">Recent activity</h2>
+            <p id="community-storage-publication" class="record-note" aria-live="polite">No verified Founding Hive publication available.</p>
+            <div id="community-storage-request-mix" hidden>
+              <meter id="community-storage-request-share" min="0" max="1" value="0" aria-label="Active share of signed requests in this publication"></meter>
+              <p id="community-storage-request-counts" class="record-note muted-note"></p>
+            </div>
+            <figure id="community-request-history" class="community-request-history" hidden>
+              <figcaption>Signed requests by creation date <span class="muted-note">· this publication · UTC</span></figcaption>
+              <ol id="community-request-days"></ol>
+            </figure>
+            <p class="record-note muted-note">Last verified on this device <span id="community-storage-verified"><span aria-hidden="true">—</span><span class="sr-only">Unavailable</span></span></p>
+            <p class="record-note muted-note">Preservation and node history <span aria-label="Unavailable">—</span></p>
+            <a href="#explore">Check publications in Explore</a>
+          </section>
+          <section class="community-preserve" aria-labelledby="community-preserve-heading">
+            <img src="images/pin_hive_logo_128.png" alt="" width="32" height="32">
+            <div>
+              <h2 id="community-preserve-heading">Preserve PinHive</h2>
+              <p class="record-note muted-note">Keep a copy of PinHive on your IPFS node to help others find it. Volunteering is wallet-free.</p>
+              <dl class="preserve-facts">
+                <div><dt>Release</dt><dd id="preserve-version"></dd></div>
+                <div><dt>App size</dt><dd id="preserve-size" data-release-bytes="0000000000931746">—</dd></div>
+                <div><dt>Independent copies</dt><dd aria-label="Unavailable">—</dd></div>
+              </dl>
+              <p id="preserve-status" class="record-note muted-note">Verified release CID pending.</p>
+              <div class="preserve-actions" role="group" aria-label="Release preservation actions" aria-describedby="preserve-status">
+                <button class="button button-outline button-small" type="button" disabled>Copy release CID</button>
+                <button class="button button-primary button-small" type="button" disabled>Preserve PinHive</button>
+              </div>
+            </div>
+          </section>
+          <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-start">How to participate</button>
+        </section>
+        <section id="personal-storage" role="tabpanel" aria-labelledby="storage-personal-tab" tabindex="0" hidden>
+        <h1>Storage planning</h1>
+        <p class="muted-note">Set a storage target for your contributions. PinHive cannot check free disk space before pinning.
+          <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-storage">About contribution plans</button>
+        </p>
+        <p id="personal-connect-guide" class="record-note muted-note">Use PinHive’s local site with IPFS Desktop for node readings and voluntary contributions.
+          <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-start">Local setup</button>
+        </p>
         <details id="node-activity" class="request-import node-activity" data-default-open open>
           <summary>Node Activity</summary>
-          <p class="record-note muted-note">Activity on your IPFS node, separate from your Hive contributions.</p>
+          <p class="record-note muted-note">Activity on your IPFS node.</p>
           <p id="node-activity-status" class="record-note node-activity-status" role="status">Connect IPFS Desktop to measure activity.</p>
           <div class="node-rings">
             <div class="node-ratio">
@@ -678,9 +768,24 @@
             <div class="node-outgoing"><dt>Total outgoing</dt><dd id="node-total-out">—</dd></div>
             <div class="node-incoming"><dt>Incoming rate</dt><dd id="node-rate-in">—</dd></div>
             <div class="node-outgoing"><dt>Outgoing rate</dt><dd id="node-rate-out">—</dd></div>
-            <div><dt>Physical free space</dt><dd data-state="unknown">—</dd></div>
-            <div><dt>Node uptime</dt><dd data-state="unknown">—</dd></div>
+            <div class="node-reading-compact"><dt>Physical free space</dt><dd data-state="unknown">—</dd></div>
+            <div class="node-reading-compact"><dt>Node uptime</dt><dd data-state="unknown">—</dd></div>
+            <div class="capacity-panel">
+              <dt class="capacity-panel-heading">Contribution plan</dt>
+              <dd class="capacity-panel-content">
+                <span id="storage-plan-ring" class="node-ratio-ring storage-plan-ring">
+                  <strong id="storage-plan-usage" aria-label="Usage unavailable">—</strong>
+                  <span class="sr-only"><span id="capacity-value">250 MB</span> planned</span>
+                </span>
+                <dl class="storage-metrics">
+                  <div><dt class="storage-key storage-key-measured">Used</dt><dd id="storage-measured">—</dd></div>
+                  <div><dt id="storage-remaining-label" class="storage-key">Remaining</dt><dd id="remaining-storage-value">—</dd></div>
+                </dl>
+              </dd>
+            </div>
           </dl>
+          <p id="storage-plan-description" class="record-note muted-note" role="status" hidden></p>
+          <p id="storage-overage" class="record-note muted-note" hidden></p>
           <button id="count-node-objects" class="button button-outline button-small" type="button" disabled>Count stored objects</button>
           <p class="record-note muted-note">The object count requires a local scan. Free space needs a verified blockstore volume. Uptime is unavailable from this connection.
             <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-configure">About targets and peers</button>
@@ -818,6 +923,7 @@
         </div>
         <details class="request-import">
           <summary>Planning details</summary>
+          <p class="record-note muted-note">Content sizes can count shared data more than once. Actual disk usage can differ.</p>
           <div class="form-field" data-scope-field hidden>
             <label for="storage-node-scope">Contribution history</label>
             <select id="storage-node-scope" data-contribution-scope></select>
@@ -829,19 +935,31 @@
           <a href="#my-hive">View existing IPFS pins</a>
           <button class="button button-outline button-small" type="button" data-open-settings="advanced" data-advanced-section="kubo-storage">Open local storage details</button>
         </details>
-
+        </section>
       </section>
       <!-- END: Storage workspace -->
     </main>
 
     <!-- START: Footer -->
     <footer class="app-footer">
-      <small>v0.9.28</small>
+      <small id="app-version"></small>
+      <button id="take-tour" type="button" aria-haspopup="dialog">Take a tour</button>
       <button type="button" data-open-settings="about">About</button>
       <button type="button" data-open-settings="help">Help</button>
     </footer>
     <!-- END: Footer -->
   </div>
+
+  <dialog id="guided-tour" class="app-modal" aria-labelledby="tour-heading" aria-describedby="tour-description">
+    <p id="tour-progress" class="record-note muted-note"></p>
+    <h2 id="tour-heading" tabindex="-1" aria-describedby="tour-progress tour-description"></h2>
+    <p id="tour-description" class="record-note"></p>
+    <div class="tour-actions">
+      <button id="tour-skip" class="button button-outline button-small" type="button">Skip</button>
+      <button id="tour-back" class="button button-outline button-small" type="button">Back</button>
+      <button id="tour-next" class="button button-primary button-small" type="button">Next</button>
+    </div>
+  </dialog>
 
   <!-- START: Settings -->
   <section id="wallet-dropdown" popover="auto" role="dialog" aria-labelledby="wallet-dropdown-heading">
@@ -1049,7 +1167,13 @@
         <p>IPFS is a network that finds content by its fingerprint, called a CID. Nodes can keep copies and share them with other nodes.</p>
         <p>Use <strong>Pin to My Device</strong> to keep content on your own IPFS node. Holding at least 1 MOOP on Ethereum mainnet lets you request community preservation. PinHive charges no fee for submissions or ongoing use. Requests leave your MOOP balance unchanged. Volunteers choose what to preserve, and preservation is never guaranteed.</p>
         <p>Browsing, local previews, personal pinning and volunteering are wallet-free. Acquiring MOOP may cost money. You cover your own internet, electricity and equipment expenses.</p>
-        <p>IPFS Desktop runs your node. PinHive’s local connection service (the companion) verifies the connection and relays approved local operations. Start IPFS Desktop, then run <code>winpty node.exe companion/start.mjs --dev</code> from Git Bash. Open the local address it prints, choose <strong>Connect IPFS Desktop</strong> and enter the phrase you set in the terminal.</p>
+        <p>Start with <strong>Explore</strong> or <strong>Storage → Community</strong>. Connect a wallet only when you want to check MOOP eligibility or sign a preservation request.</p>
+        <ol>
+          <li><a href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer">Download and install IPFS Desktop</a>, then open it.</li>
+          <li>Open a terminal in your local PinHive checkout. See the <a href="https://github.com/GeoffStengel/pin_hive/blob/master/docs/LOCAL_COMPANION.md#startup-and-pairing" target="_blank" rel="noopener noreferrer">local setup guide</a> for prerequisites. In Windows Git Bash, run <code>winpty node.exe companion/start.mjs --dev</code>.</li>
+          <li>The launcher starts the local website on port <strong>8000</strong> by default. Stop any separate development server on that port first. Open the exact address printed in the terminal.</li>
+          <li>On that local site, choose <strong>Connect IPFS Desktop</strong> and enter your private connection phrase. Personal storage and voluntary pinning work without a wallet.</li>
+        </ol>
       </details>
       <details id="guide-storage" class="request-import help-topic" name="help-topics">
         <summary>Managing your storage</summary>

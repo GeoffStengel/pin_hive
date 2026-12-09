@@ -301,13 +301,45 @@ export function initializeLocalPinning({
     }
   }
 
-  function observedPin(cid) {
+  function freshObservation(checkedAt, now) {
+    const age = now - checkedAt;
+    return age >= 0 && age < PIN_EVIDENCE_MAX_AGE_MS;
+  }
+
+  function observedPin(cid, now = Date.now()) {
     if (!nodeId) return;
     const key = cidIdentity(cid);
     const targeted = evidence.get(key);
     const inventoried = inventoryEvidence.get(key);
     const latest = (targeted?.checkedAt ?? 0) >= (inventoried?.checkedAt ?? 0) ? targeted : inventoried;
-    if (latest?.nodeId === nodeId && Date.now() - latest.checkedAt < PIN_EVIDENCE_MAX_AGE_MS) return latest;
+    if (latest?.nodeId === nodeId && freshObservation(latest.checkedAt, now)) return latest;
+  }
+
+  function localPreservationSummary() {
+    if (!nodeId) return;
+    const now = Date.now();
+    let checked = 0;
+    let pinned = 0;
+    let sized = 0;
+    let bytes = 0n;
+    let lastCheck = 0;
+    for (const cid of new Set([...evidence.keys(), ...inventoryEvidence.keys()])) {
+      const pin = observedPin(cid, now);
+      if (!pin || !["pinned", "direct", "indirect", "not-pinned"].includes(pin.state)) continue;
+      checked++;
+      lastCheck = Math.max(lastCheck, pin.checkedAt);
+      if (pin.state !== "pinned") continue;
+      pinned++;
+      const size = sizeObservations.get(cid);
+      if (size && freshObservation(size.checkedAt, now)) {
+        bytes += BigInt(size.bytes);
+        sized++;
+      }
+    }
+    let recorded;
+    try { recorded = contributions.list().filter(({ nodeId: owner }) => owner === nodeId).length; }
+    catch { /* An unreadable history stays unavailable. */ }
+    return { checked, pinned, sized, bytes, lastCheck, recorded };
   }
 
   function evidenceText(cid) {
@@ -340,7 +372,7 @@ export function initializeLocalPinning({
   function publishEvidence() {
     clearTimeout(evidenceTimer);
     const now = Date.now();
-    const next = Math.min(...[...evidence.values(), ...inventoryEvidence.values()]
+    const next = Math.min(...[...evidence.values(), ...inventoryEvidence.values(), ...sizeObservations.values()]
       .map(({ checkedAt }) => checkedAt + PIN_EVIDENCE_MAX_AGE_MS).filter((expiry) => expiry > now));
     if (Number.isFinite(next)) evidenceTimer = setTimeout(publishEvidence, next - now);
     for (const badge of document.querySelectorAll("[data-local-pin-evidence]")) {
@@ -468,8 +500,9 @@ export function initializeLocalPinning({
     if (state === "unavailable" || (state === "disconnected" && startup)) {
       reportServiceState("ipfs-desktop", "connect", companionAvailable ? "kubo-unavailable" : "companion-unavailable", "warning");
     }
-    const label = connectionLabels[state];
+    const label = connectionLabels[nodeId ? "connected" : "disconnected"];
     if (connectionSummary.textContent !== label) connectionSummary.textContent = label;
+    get("personal-connect-guide").hidden = Boolean(nodeId);
     connectionIndicator.dataset.connected = String(Boolean(nodeId));
     connectionIndicator.dataset.state = state;
     companionServiceState.textContent = companionAvailable ? (token ? "Paired" : "Pairing required") :
@@ -1092,14 +1125,14 @@ export function initializeLocalPinning({
     if (bytes == null && nodeId === confirmedNode) await measureContent(cid, { record: true }).catch(() => {});
   }
 
-  async function measureContent(cid, { record = false, cancellation } = {}) {
-    const result = await readDiagnostic(`/cid-size?${new URLSearchParams({ cid })}`, false, { cancellation });
+  async function measureContent(cid, { record = false, stableNode = false, cancellation } = {}) {
+    const result = await readDiagnostic(`/cid-size?${new URLSearchParams({ cid })}`, stableNode, { cancellation });
     const size = result?.size;
     if (nodeId && result.nodeId === nodeId && typeof size?.bytes === "string" && /^\d{1,20}$/.test(size.bytes) &&
         typeof size.blocks === "string" && /^\d{1,20}$/.test(size.blocks)) {
       const key = cidIdentity(cid);
       sizeObservations.delete(key);
-      sizeObservations.set(key, size);
+      sizeObservations.set(key, { ...size, checkedAt: Date.now() });
       if (sizeObservations.size > 50) sizeObservations.delete(sizeObservations.keys().next().value);
       publishEvidence();
       updateControls();
@@ -1241,6 +1274,19 @@ export function initializeLocalPinning({
       return measured;
     },
     measuredSize,
+    localPreservationSummary,
+    async checkLocalPreservation(cid, cancellation) {
+      if (!nodeId) throw new Error("Connect IPFS Desktop to check a local pin.");
+      const revision = nodeRevision;
+      const result = await readDiagnostic(statusPath(cid), true, { cancellation });
+      if (nodeRevision !== revision || result?.nodeId !== nodeId) throw new Error("The IPFS Desktop connection changed. Check again.");
+      rememberEvidence(cid, result);
+      if (result.state === "pinned") {
+        const measurement = await measureContent(cid, { stableNode: true, cancellation });
+        if (nodeRevision !== revision || measurement?.nodeId !== nodeId) throw new Error("The IPFS Desktop connection changed. Check again.");
+      }
+      return result.state;
+    },
     onEvidence: (listener) => listeners.add(listener),
     async checkHealthPin(cid, cancellation) {
       const result = await readDiagnostic(statusPath(cid), false, { cancellation });

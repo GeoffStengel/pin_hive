@@ -15,7 +15,7 @@ function positionWorkspaceNotifications(stack) {
       const rail = stack.getBoundingClientRect();
       const focused = document.activeElement;
       const controls = [...workspace.querySelectorAll(
-        "h1, .button-primary, .preview-controls, .preview-heading, [data-hive], input:not([type=hidden]), select, textarea"
+        "h1, .button-primary, .preview-controls, .preview-heading, [data-hive], [data-storage-view], input:not([type=hidden]), select, textarea"
       )];
       if (workspace.contains(focused) && focused.matches("button, a, summary")) controls.push(focused);
       const obstacles = controls.map((control) => control.getBoundingClientRect())
