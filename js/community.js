@@ -2,10 +2,10 @@ import { createFeed, decodeFeedBytes, MAX_FEED_BYTES, MAX_FEED_REQUESTS, normali
 import {
   assertPreservationAuditAdvance, configuredPreservationAudit, createFeedStore, discoverConfiguredPreservationAudit,
   FEED_STORAGE_KEY, PRESERVATION_AUDIT_MAX_BYTES, readFeedFile, summarizePreservationAudit,
-  verifyConfiguredPreservationAudit, verifyPreservationAudit
+  verifyBundledPreservationAudit, verifyConfiguredPreservationAudit, verifyPreservationAudit
 } from "./community-store.js";
-import { discoverFeed, feedBlockCid, parseRawFeedCid } from "./gateway.js";
-import { FOUNDING_PUBLICATION_SOURCE, PRESERVATION_AUDIT_SOURCE } from "./config.js";
+import { discoverFeed, feedBlockCid, parseIpnsName, parseRawFeedCid } from "./gateway.js";
+import { FOUNDING_PUBLICATION_SOURCE, PRESERVATION_AUDIT_SNAPSHOT, PRESERVATION_AUDIT_SOURCE } from "./config.js";
 import { configuredPublisher, publisherCheckpoint } from "./followed-feed.js";
 import { reportDiagnostic } from "./logger.js";
 import { notify } from "./notifications.js";
@@ -16,6 +16,7 @@ import { initializeFeedPublication, verifySavedPublication } from "./feed-public
 import { nextPublication } from "./publication-history.js";
 import { formatStorageSize } from "./storage-size.js";
 import { resetDisclosures } from "./workspaces.js";
+import { browserRequestBudget, cooldownMessage, reservePublicationDiscovery } from "./resource-protection.js";
 import { bindSearchToolbar, contentPreviewButton } from "./ui.js";
 import { cardIconButton, compactAction, createContentCard, createContentCardGrid } from "./content-cards.js";
 import {
@@ -25,6 +26,7 @@ import {
 
 const get = (id) => document.getElementById(id);
 const encoder = new TextEncoder();
+const reserveVerifyPin = browserRequestBudget("verify-pin", { cooldown: 15_000, limit: 20 });
 
 function initializePreservationAudits() {
   const form = get("preservation-audit-form");
@@ -39,12 +41,23 @@ function initializePreservationAudits() {
   const attemptKey = "pinhive-configured-audit-attempt-v1";
   const interval = 60 * 60_000;
   let source;
-  if (PRESERVATION_AUDIT_SOURCE !== null) {
-    try { source = configuredPreservationAudit(PRESERVATION_AUDIT_SOURCE); }
+  const liveDiscovery = PRESERVATION_AUDIT_SOURCE !== null;
+  const configured = PRESERVATION_AUDIT_SOURCE ?? PRESERVATION_AUDIT_SNAPSHOT;
+  if (configured !== null) {
+    try { source = configuredPreservationAudit(configured); }
     catch { reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication",
       stage: "compatibility", code: "invalid-publication" }); }
   }
-  const scope = source && JSON.stringify({ ...source, schema: source.schema.endsWith("-v1") ? undefined : source.schema });
+  const scope = source && JSON.stringify({ name: source.name, fingerprint: source.fingerprint, schema: source.schema });
+  function matchesScope(saved) {
+    if (saved === scope) return true;
+    if (typeof saved !== "string" || saved.length > 1024) return false;
+    try {
+      const prior = JSON.parse(saved);
+      return prior.name === source.name && prior.fingerprint === source.fingerprint &&
+        (prior.schema ?? "pinhive-preservation-audit-v1") === source.schema;
+    } catch { return false; }
+  }
   let accepted;
   let head;
   let lastGood;
@@ -61,7 +74,7 @@ function initializePreservationAudits() {
       const saved = sessionStorage.getItem(attemptKey);
       if (saved?.length < 1024) {
         const last = JSON.parse(saved);
-        if (last.scope === scope && Number.isSafeInteger(last.at) && last.at <= Date.now() &&
+        if (matchesScope(last.scope) && Number.isSafeInteger(last.at) && last.at <= Date.now() &&
             Date.now() - last.at < interval) nextAttempt = last.at + interval;
       }
     } catch { /* Rate limiting still works in memory. */ }
@@ -101,7 +114,7 @@ function initializePreservationAudits() {
       if (!summary) target.textContent = accepted ? !accepted.copies.length && !accepted.complete ?
         "The audit covered only part of the pilot and verified no recent copies." :
         "The last verified audit is stale and has no fresh observations." :
-        source ? "Current preservation audit unavailable." : "Dashes mark measurements that still need verified evidence.";
+        source ? "Current preservation audit unavailable." : "No public preservation audit is configured. Dashes mark unverified measurements.";
       else target.textContent = (refreshFailed ? "Refresh unavailable. " : "") + "Recently verified pilot sample. " +
         (accepted.complete ? "" : "Some enrolled nodes could not be checked. ") + formatStorageSize(summary.uniqueBytes) + " of unique content. " + (target === note ?
           "Storage sums copies and excludes physical disk usage. Redundancy shows the fewest verified copies per CID. Contributions are unverified." :
@@ -137,7 +150,7 @@ function initializePreservationAudits() {
       const saved = storage.getItem(cacheKey);
       if (saved?.length <= 4 * PRESERVATION_AUDIT_MAX_BYTES + 1024) {
         const record = JSON.parse(saved);
-        if (record.scope === scope && typeof record.text === "string") {
+        if (matchesScope(record.scope) && typeof record.text === "string") {
           const audit = await verifyConfiguredPreservationAudit(record.text, source, { allowExpired: true });
           let historical;
           if (!audit.copies.length && typeof record.historical === "string") {
@@ -189,6 +202,16 @@ function initializePreservationAudits() {
   const restored = source && (async () => {
     if (navigator.locks) await restoreCache(() => localStorage);
     await restoreCache(() => sessionStorage);
+    if (!head && PRESERVATION_AUDIT_SNAPSHOT !== null) {
+      try {
+        const text = PRESERVATION_AUDIT_SNAPSHOT.text;
+        const audit = await verifyBundledPreservationAudit(text, source);
+        await accept(audit, text);
+      } catch {
+        reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication",
+          stage: "compatibility", code: "invalid-publication" });
+      }
+    }
   })();
 
   async function refresh() {
@@ -220,7 +243,7 @@ function initializePreservationAudits() {
 
   function schedule() {
     clearTimeout(refreshTimer);
-    if (!source || !active || document.hidden || !navigator.onLine) {
+    if (!liveDiscovery || !source || !active || document.hidden || !navigator.onLine) {
       pending?.abort();
       return;
     }
@@ -729,6 +752,11 @@ export function initializeCommunityFeeds(
     localCheckForm.setAttribute("aria-busy", "true");
     showMessage(localCheckMessage, "Checking this node offline…");
     try {
+      const nextAt = await reserveVerifyPin({ scope: cidIdentity(cid) }, controller.signal);
+      if (nextAt) {
+        showMessage(localCheckMessage, cooldownMessage(nextAt));
+        return;
+      }
       const state = await companion.checkLocalPreservation(cid, controller.signal);
       if (!controller.signal.aborted) showMessage(localCheckMessage, `Last result · ${describeLocalPin(state)}`);
     } catch (error) {
@@ -1233,6 +1261,8 @@ export function initializeCommunityFeeds(
       } : companion.canReadOffline ? companion.readPublication : undefined,
       onProgress: (message) => showMessage(retrievalProgress, message) });
     try {
+      const nextAt = await reservePublicationDiscovery({ automatic }, signal);
+      if (nextAt) throw Object.assign(new Error(cooldownMessage(nextAt)), { code: "resource-cooldown" });
       return await perform(lookup, signal);
     } catch (error) {
       if (controller.signal.aborted) throw new DOMException("Publication lookup cancelled.", "AbortError");
@@ -1256,24 +1286,35 @@ export function initializeCommunityFeeds(
   }
   cancelLookup.addEventListener("click", () => gatewayOperation?.abort());
 
+  function showVerifiedFoundingStatus(report) {
+    const active = report.entries.some(({ envelope }) => envelope.request.expiresAt > currentUnixTime());
+    showMessage(foundingStatus, `Founding Hive publication verified · version ${report.feed.sequence}.${active ? "" : " No active Founding Hive requests."}`);
+  }
+
   async function discoverFoundingPublication(force = false) {
     if (!foundingSource || gatewayOperation || (!force && (automaticLookupAttempted || document.hidden))) return;
     automaticLookupAttempted = true;
     const { name, wallet, checkpoint } = foundingSource;
-    let trusted;
-    showMessage(foundingStatus, "Discovering community publications…");
+    let trusted = savedFoundingPublication();
     try {
+      trusted ??= (await store.list()).find(({ source }) => source?.kind === "publisher" &&
+        source.address === name && source.expectedPublisher === wallet && source.checkpoint === checkpoint);
+      if (!force && trusted) {
+        const elapsed = Date.now() - trusted.source.lastNameCheckAt;
+        if (elapsed >= 0 && elapsed < 15 * 60_000) {
+          showFoundingEvidence(trusted);
+          showVerifiedFoundingStatus(trusted);
+          return;
+        }
+      }
+      if (!force && document.hidden) return;
+      showMessage(foundingStatus, "Discovering community publications…");
       await gatewayLookup(async (lookup, signal) => {
-        trusted = (await store.list()).find(({ source }) => source?.kind === "publisher" &&
-          source.address === name && source.expectedPublisher === wallet && source.checkpoint === checkpoint);
         showFoundingEvidence(trusted);
         if (!trusted) {
           trusted = await store.follow(name, wallet, checkpoint, lookup, { configured: true, signal });
           showFoundingEvidence(trusted);
           await reload();
-        } else if (!force) {
-          const sinceNameCheck = Date.now() - trusted.source.lastNameCheckAt;
-          if (sinceNameCheck >= 0 && sinceNameCheck < 15 * 60_000) return;
         }
         showMessage(foundingStatus, `Loading the latest publication. Showing verified version ${trusted.feed.sequence} meanwhile.`);
         trusted = await store.refreshPublisher(trusted, lookup, { signal });
@@ -1285,9 +1326,12 @@ export function initializeCommunityFeeds(
             stage: "verified-result", code: "publisher-refresh-recovered" });
         }
       }, { automatic: !force });
-      const active = trusted.entries.some(({ envelope }) => envelope.request.expiresAt > currentUnixTime());
-      showMessage(foundingStatus, `Founding Hive publication verified · version ${trusted.feed.sequence}.${active ? "" : " No active Founding Hive requests."}`);
+      showVerifiedFoundingStatus(trusted);
     } catch (error) {
+      if (error.code === "resource-cooldown") {
+        showMessage(foundingStatus, trusted ? `Showing the last verified Founding Hive publication. ${error.message}` : error.message);
+        return;
+      }
       if (trusted && error.name !== "AbortError") {
         foundingRefreshFailed = true;
         reportDiagnostic({ severity: "warning", component: "discovery", operation: "refresh-publisher",
@@ -1691,11 +1735,13 @@ export function initializeCommunityFeeds(
 
   submit(get("feed-discover-form"), discoverStatus, async () => {
     const kind = discoveryKind.value;
+    const input = get("feed-discover-address").value;
+    const target = kind === "ipfs" ? parseRawFeedCid(input) : parseIpnsName(input);
     const expected = kind === "ipfs" ? get("feed-expected-publisher").value.trim() : "";
     const expectedPublisher = expected ? normalizePublisherAddress(expected) : null;
     await gatewayLookup(async (lookup, signal) => {
       showMessage(discoverStatus, "Looking for the publication…");
-      const { text, source } = await lookup(kind, get("feed-discover-address").value);
+      const { text, source } = await lookup(kind, target);
       if (source.kind === "ipfs") {
         source.lastRefreshAt = source.subscribedAt = Date.now();
         if (expectedPublisher) source.expectedPublisher = expectedPublisher;
@@ -1709,10 +1755,11 @@ export function initializeCommunityFeeds(
   const followForm = get("feed-follow-form");
   const followStatus = get("feed-follow-message");
   submit(followForm, followStatus, async () => {
+    const { name, wallet, checkpoint } = configuredPublisher({ name: get("feed-follow-name").value,
+      wallet: get("feed-follow-wallet").value, checkpoint: get("feed-follow-checkpoint").value });
     await gatewayLookup(async (lookup, signal) => {
       showMessage(followStatus, "Verifying your publisher checkpoint…");
-      const saved = await store.follow(get("feed-follow-name").value, get("feed-follow-wallet").value,
-        get("feed-follow-checkpoint").value, lookup, { signal });
+      const saved = await store.follow(name, wallet, checkpoint, lookup, { signal });
       followForm.reset();
       await reload();
       showMessage(followStatus, `Following publisher from verified sequence ${saved.feed.sequence}.`);
@@ -1797,6 +1844,12 @@ export function initializeCommunityFeeds(
     },
     refreshLocalEvidence: renderLocalEvidence,
     enterExplore: () => void discoverFoundingPublication(),
+    async refreshPublicPublication() {
+      if (!foundingSource) return "Public publication discovery is unavailable.";
+      if (gatewayOperation) return "A publication lookup is already running.";
+      await discoverFoundingPublication(true);
+      return foundingStatus.textContent;
+    },
     resumePublicationReview: publication.resumeReview,
     leaveExplore() {
       automaticFoundingCheck?.abort();

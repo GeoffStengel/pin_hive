@@ -10,9 +10,12 @@ import { action, element, setRequestMetadata, showMessage } from "./dashboard.js
 import { dismissNotification, notify } from "./notifications.js";
 import { formatStorageSize } from "./storage-size.js";
 import { resetDisclosures } from "./workspaces.js";
+import { browserRequestBudget, cooldownMessage } from "./resource-protection.js";
 import { reportDiagnostic, reportServiceState, sanitizeDiagnostic, setDiagnosticVersions } from "./logger.js";
 
 const endpoint = `http://${COMPANION_HOST}:${COMPANION_PORT}`;
+const reservePreview = browserRequestBudget("local-preview", { cooldown: 5_000, limit: 30 });
+const reserveConnection = browserRequestBudget("manual-connection", { cooldown: 0, limit: 12 });
 const healthDeadline = 4_000;
 const shortDeadline = 3 * KUBO_READ_TIMEOUT_MS + 3_000;
 const pinDeadline = KUBO_PIN_TIMEOUT_MS + 7 * KUBO_READ_TIMEOUT_MS + 5_000;
@@ -870,7 +873,16 @@ export function initializeLocalPinning({
 
   async function connect() {
     const focusedCheck = document.activeElement === checkConnection;
-    await perform(checkConnectionOnce, connectionLabels.connecting);
+    await perform(async () => {
+      if (supported) {
+        const nextAt = await reserveConnection();
+        if (nextAt) {
+          showMessage(status, cooldownMessage(nextAt));
+          return;
+        }
+      }
+      await checkConnectionOnce();
+    }, connectionLabels.connecting);
     if (resumeInline()) return;
     if (!pairingForm.hidden && !pairingPhrase.disabled && !pairingForm.closest("[hidden]")) pairingPhrase.focus();
     else if (focusedCheck && nodeId && !forgetButton.closest("[hidden]")) forgetButton.focus();
@@ -1194,6 +1206,8 @@ export function initializeLocalPinning({
         throw Object.assign(new Error("Restart PinHive’s local connection service from the current checkout to enable previews."),
           { code: "preview-capability-unavailable" });
       }
+      const nextAt = await reservePreview({ scope: cidIdentity(cid) }, signal);
+      if (nextAt) throw Object.assign(new Error(cooldownMessage(nextAt)), { code: "preview-cooldown" });
       return readOffline("/content-preview", cid, signal, LOCAL_PREVIEW_MAX_BYTES);
     },
     async prepareFeed(text) {

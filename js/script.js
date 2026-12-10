@@ -13,6 +13,7 @@ import { calculateStoragePlan, parsePlanMegabytes, planMegabytes, readStoragePre
 import { initializeHive } from "./hive.js";
 import { initializeDiagnostics } from "./diagnostics.js";
 import { initializeContentViewer } from "./content-viewer.js";
+import { browserRequestBudget, cooldownMessage } from "./resource-protection.js";
 import { notify } from "./notifications.js";
 import { createWalletSession, discoverWalletProviders, formatMoopBalance } from "./wallet.js";
 import { initializeSettings, initializeTour, initializeWorkspaces, resetDisclosures } from "./workspaces.js";
@@ -443,7 +444,7 @@ const health = initializeCidHealth(localPinning, (cid) => {
   });
 }, resolveCidInput);
 const volunteer = initializeVolunteerPinning(openPin, localPinning, inspectHealth, () => openAdvanced("manual-pinning"));
-const hive = initializeHive();
+const hive = initializeHive(() => community.refreshPublicPublication());
 const community = initializeCommunityFeeds(store, () => dashboard.reload(), volunteer, {
   companion: localPinning, hive, inspectPublication: contentViewer.openPublication,
   openPublications: () => workspaces.show("my-hive", "publications"),
@@ -981,10 +982,22 @@ settingsWalletButton.addEventListener("click", async () => {
   await wallet.connect();
   showWalletFailure();
 });
+const reserveWalletBalance = browserRequestBudget("wallet-balance", { cooldown: 15_000, limit: 20 });
+let manualBalanceCheck = false;
 checkBalanceButton.addEventListener("click", async () => {
-  if (checkBalanceButton.disabled) return;
-  await wallet.refresh();
-  showWalletFailure();
+  if (checkBalanceButton.disabled || manualBalanceCheck) return;
+  manualBalanceCheck = true;
+  try {
+    const nextAt = await reserveWalletBalance();
+    if (nextAt) {
+      notify(cooldownMessage(nextAt), { type: "info", key: "wallet-refresh-cooldown" });
+      return;
+    }
+    await wallet.refresh();
+    showWalletFailure();
+  } finally {
+    manualBalanceCheck = false;
+  }
 });
 walletProviderSelect.addEventListener("change", () => {
   const selected = walletProviderSelect.value;

@@ -5,9 +5,11 @@ import { cardIcon, createContentCardGrid } from "./content-cards.js";
 import { reportDiagnostic } from "./logger.js";
 import { createPinCard } from "./pin-history.js";
 import { PIN_EVIDENCE_MAX_AGE_MS } from "./companion-config.js";
+import { browserRequestBudget, cooldownMessage } from "./resource-protection.js";
 
 const displayPageSize = 30;
 const inventoryPageSize = 20;
+const reserveInventoryRefresh = browserRequestBudget("pin-inventory-refresh", { cooldown: 15_000, limit: 30 });
 const pinStatuses = {
   pinned: "Pinned on this device",
   "not-pinned": "Not pinned locally",
@@ -184,7 +186,7 @@ export function initializePinLibrary(localPinning, inspectHealth) {
       inventory && !historical && !stale ? "No pinned content or contributions to show." : "No recorded contributions in this view.";
   }
 
-  async function load(direction = "refresh") {
+  async function load(direction = "refresh", manual = false) {
     if (!connectedNode || browsing || selectedScope !== connectedNode) return;
     const expected = connectionRevision;
     const oldPage = inventory;
@@ -197,6 +199,14 @@ export function initializePinLibrary(localPinning, inspectHealth) {
     render();
     let restart = false;
     try {
+      if (manual) {
+        const nextAt = await reserveInventoryRefresh();
+        if (connectionRevision !== expected) return;
+        if (nextAt) {
+          failure = cooldownMessage(nextAt);
+          return;
+        }
+      }
       const { response, explicit } = await localPinning.pinInventory(offset);
       if (connectionRevision !== expected) return;
       if (response?.nodeId !== connectedNode || response?.state) {
@@ -223,7 +233,8 @@ export function initializePinLibrary(localPinning, inspectHealth) {
     } catch (error) {
       if (connectionRevision === expected) {
         stale = true;
-        failure = error.status === 409 ? "IPFS Desktop is busy. Try refreshing after the current operation." : "Could not load local pins.";
+        failure = error.status === 429 ? error.message : error.status === 409 ?
+          "IPFS Desktop is busy. Try refreshing after the current operation." : "Could not load local pins.";
       }
     } finally {
       browsing = false;
@@ -247,7 +258,7 @@ export function initializePinLibrary(localPinning, inspectHealth) {
     render();
     list.querySelectorAll(".content-card")[firstNew]?.querySelector("button:not([disabled])")?.focus();
   });
-  refresh.addEventListener("click", () => void load());
+  refresh.addEventListener("click", () => void load("refresh", true));
   previous.addEventListener("click", () => void load("previous"));
   next.addEventListener("click", () => void load("next"));
   window.addEventListener("storage", ({ key }) => {

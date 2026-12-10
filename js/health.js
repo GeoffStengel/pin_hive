@@ -5,6 +5,11 @@ import { checkGatewayHealth } from "./gateway.js";
 import { describeLocalPin } from "./local-pinning.js";
 import { notify } from "./notifications.js";
 import { formatStorageSize } from "./storage-size.js";
+import { browserRequestBudget, cooldownMessage } from "./resource-protection.js";
+
+const reserveHealth = browserRequestBudget("cid-health", { cooldown: 30_000, limit: 20 });
+const reserveMeasure = browserRequestBudget("measure-size", { cooldown: 60_000, limit: 10 });
+const reserveMetrics = browserRequestBudget("storage-metrics", { cooldown: 30_000, limit: 20 });
 
 const get = (id) => document.getElementById(id);
 const formatDate = (time) => formatRequestDate(Math.floor(time / 1000));
@@ -169,6 +174,11 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
 
   function checkHealth() {
     return runCheck(async (cid, cancellation) => {
+      const nextAt = await reserveHealth({}, cancellation);
+      if (nextAt) {
+        showMessage(message, cooldownMessage(nextAt));
+        return;
+      }
       const [gateways, local] = await Promise.all([
         checkGatewayHealth(cid, { cancellation }), localPinning.checkHealthPin(cid, cancellation).catch((error) => ({ error: error.message }))
       ]);
@@ -194,6 +204,11 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
   });
 
   measure.addEventListener("click", () => void runCheck(async (cid, cancellation) => {
+    const nextAt = await reserveMeasure({ scope: cid }, cancellation);
+    if (nextAt) {
+      showMessage(message, cooldownMessage(nextAt));
+      return;
+    }
     const result = await localPinning.measure(cid, cancellation).catch((error) => ({ error: error.message }));
     cancellation.throwIfAborted();
     const sizeError = result.error ?? (result.size ? null : "Measurement incomplete. The full content size could not be verified from local blocks.");
@@ -209,6 +224,11 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
     showMessage(metricsMessage, "Reading local storage metrics…");
     const stop = notify(metricsMessage.textContent, { pending: true, key: "metrics-progress", announce: false });
     try {
+      const nextAt = await reserveMetrics();
+      if (nextAt) {
+        showMessage(metricsMessage, cooldownMessage(nextAt));
+        return;
+      }
       const { repository, pins, state } = await localPinning.metrics();
       if (state) throw new Error(describeLocalPin(state));
       const metadata = element("dl", null, "request-metadata");
@@ -233,8 +253,7 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
       metricsOutput.hidden = false;
       showMessage(metricsMessage, repository && pins ? "Local storage metrics refreshed." : "Some local storage metrics are unavailable.");
     } catch (error) {
-      metricsOutput.hidden = true;
-      showMessage(metricsMessage, error.message, true);
+      showMessage(metricsMessage, (metricsOutput.hidden ? "" : "Showing the last successful check. ") + error.message, true);
       notify(error.message, { type: "error", key: "metrics-error", announce: false });
     } finally { stop(); metrics.disabled = false; }
   });

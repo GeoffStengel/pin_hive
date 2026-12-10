@@ -73,9 +73,17 @@ export function healthGatewayTargets(input) {
   ];
 }
 
-export async function checkGatewayHealth(input, { fetcher = globalThis.fetch, timeoutMs = TIMEOUT_MS, cancellation } = {}) {
+export async function checkGatewayHealth(input, {
+  fetcher = globalThis.fetch, timeoutMs = TIMEOUT_MS, cancellation, cooldowns = publicCooldowns
+} = {}) {
   return Promise.all(healthGatewayTargets(input).map(async ({ name, url }) => {
     if (!url) return { name, url, state: "unsupported", detail: "CID exceeds the gateway's DNS label limit." };
+    const gateway = { name };
+    const nextAt = cooldownUntil(gateway, cooldowns);
+    if (nextAt > Date.now()) {
+      return { name, url, state: "rate-limited",
+        detail: `Try again in ${Math.ceil((nextAt - Date.now()) / 1000)} seconds.` };
+    }
     const started = performance.now();
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout;
@@ -89,6 +97,11 @@ export async function checkGatewayHealth(input, { fetcher = globalThis.fetch, ti
       }
       const state = response.ok ? "responded" : response.status === 429 ? "rate-limited" :
         response.status === 404 || response.status === 410 ? "content-unavailable" : "http-error";
+      const retryAfter = response.headers.get("retry-after");
+      if (response.status === 429 || (response.status === 503 && retryAfter)) {
+        const now = Date.now();
+        saveCooldown(gateway, cooldowns, now + retryDelay(retryAfter, now));
+      }
       return { name, url, elapsed, state,
         detail: `HTTP ${response.status}` };
     } catch {
