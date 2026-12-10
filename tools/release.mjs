@@ -41,6 +41,7 @@ export const publicFiles = Object.freeze([
   "js/publication-history.js",
   "js/request-store.js",
   "js/requests.js",
+  "js/resource-protection.js",
   "js/script.js",
   "js/storage-plan.js",
   "js/storage-size.js",
@@ -53,9 +54,11 @@ export const publicFiles = Object.freeze([
 ]);
 
 // Retained artifacts still use their original, explicit asset list for verification and rollback.
-const legacyPublicFiles = Object.freeze(publicFiles.map((path) =>
+const previousPublicFiles = Object.freeze(publicFiles.filter((path) => path !== "js/resource-protection.js"));
+const legacyPublicFiles = Object.freeze(previousPublicFiles.map((path) =>
   path === publicLogo ? "images/pin_hive_logo_transparent_BKGD.png" : path));
-export const filesForRelease = (version) => ["0.9.26", "0.9.27"].includes(version) ? legacyPublicFiles : publicFiles;
+export const filesForRelease = (version) => ["0.9.26", "0.9.27"].includes(version) ? legacyPublicFiles :
+  ["0.9.28", "0.9.29", "0.9.30"].includes(version) ? previousPublicFiles : publicFiles;
 const preserveOriginalLineEndings = new Set(["0.9.26", "0.9.27", "0.9.28"]);
 const privateDirectories = new Set([".aws", ".pinhive", ".ssh"]);
 const privateRootDirectories = new Set(["backup", "backups", "credentials", "diagnostic-exports", "keys", "recovery", "secrets"]);

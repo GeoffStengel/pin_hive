@@ -2,11 +2,17 @@
 
 PinHive explores community preservation of IPFS content. Requesters hold at least 1 MOOP on Ethereum mainnet. Volunteers choose what to pin and can participate without a wallet. The project targets three independent replicas per CID and plans to add independent disk headroom checks.
 
+## v0.9.31 public functionality
+
+- [x] Prepare authenticated same-origin preservation audit fallback with independent freshness and rollback checks. Activation awaits operator approval.
+- [x] Preserve the approved custom-domain CNAME and qualify production bytes at that origin through the Pages verification tool.
+- [ ] Qualify independent public retrieval and automatic advancement. Verify complete website DAG evidence before extending community measurements to directory roots. [Website verification design](COMMUNITY_FEED_PROTOCOL.md#website-directory-preservation-evidence)
+
 ## Delivered through v0.9.30
 
 - [x] Community and Personal Storage views with scoped publication metrics and first-time contributor guidance. [Metric definitions](QUALITY_AUDIT.md#community-storage-evidence)
 - [x] Verify automatic local dashboard statistics from the signed two-node audit. Confirm Pi startup and pin retention after reboot, and qualify the dedicated forced-command SSH credential. [Operator verification](QUALITY_AUDIT.md#operator-verification-and-outstanding-checks)
-- [x] Create a separate, unpublished website IPNS identity. Verify encrypted publisher and verifier backups in isolation, including recovery state and Founding Hive ledger snapshots.
+- [x] Create a separate website IPNS identity. The operator published it and verified resolution on the second node. Verify encrypted publisher and verifier backups in isolation, including recovery state and Founding Hive ledger snapshots.
 - [ ] Verify the first scheduled Windows read-only sweep and complete a separate physical backup. Continue approving signing and publication manually.
 
 - [x] Tab-session Diagnostics with revalidated reports, memory fallback, and voluntary sharing.

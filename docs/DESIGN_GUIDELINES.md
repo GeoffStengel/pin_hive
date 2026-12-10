@@ -53,6 +53,26 @@ Keep routine behavior quiet. Record optional-service disablement and recovery as
 
 Put meaningful technical failures in the collapsed Diagnostics section at the bottom of Settings. Keep primary messages actionable, report sanitized facts at the failing stage, and keep reports in memory during workspace navigation. Close technical disclosures on exit. Copying or clearing is a deliberate user action. A successful copy highlights the control and announces the result. Failures report an actionable message and a sanitized diagnostic without including the clipboard value.
 
+For network actions, show when the action is ready, working, complete, unavailable, or cooling down with time remaining. Keep the last verified result and its timestamp during an outage. Keep local navigation, copying, and filtering responsive during network activity. Use bounded reads, single-flight protection, shared budgets where available and server-side limits on authenticated services.
+
+### Network operation budgets
+
+Browser budgets conserve resources. Authenticated companion limits apply independently. Use bounded calls, share admission across tabs with Web Locks and local storage where available, respect Retry-After, and preserve confirmed results during failures. Keep periodic work out of hidden tabs when the current view does not need it. A blocked or cancelled operation must allow navigation and expose an actionable state.
+
+| Action | Browser policy | Companion policy |
+| --- | --- | --- |
+| Publication discovery and Refresh Hive | 60 seconds between cycles, six per rolling hour, at most four automatic. Audit discovery keeps its separate hourly visible-tab policy. | Existing offline publication byte limits plus at most 20 reads per hour. |
+| CID health | 30 seconds between cycles, 20 per hour. At most two HEAD requests per admitted check; visible Retry-After applies. | The local pin check uses the shared pin status endpoint. |
+| Measure content size | 60 seconds per CID, 10 explicit checks per hour. | 10 reads per hour across callers. |
+| Content preview | Five seconds per CID and 30 per hour. Switching CIDs remains immediate. | 30 reads per hour and one active preview. |
+| Verify Pin | 15 seconds per CID and 20 per hour. | 40 pin-status reads per hour across callers because the route also supports the pin review flow. Pin confirmation's own verification remains mandatory. |
+| Storage metrics | 30 seconds between explicit checks and 20 per hour. | 20 reads per hour; Node Activity keeps its own sampling cadence and an hourly ceiling. |
+| Pin inventory | 15 seconds between explicit refreshes, 30 per hour. Single-flight loading and paging retain prior evidence. | 30 reads per hour. Separate page requests may follow immediately. |
+| Wallet balance refresh | 15 seconds between manual refreshes and 20 per hour. Account-change reconciliation and pre-sign checks use existing identity and single-flight controls. | Wallet reads never use the companion. |
+| Manual IPFS Desktop connection | 12 explicit checks per hour with existing single-flight and passive backoff. Immediate retry is available after correcting local setup. | Existing pairing limit of five attempts per minute and up to 48 authenticated node readings per hour. |
+
+Browser counters apply per origin. Missing storage or locks reduces coordination to the available browser facilities. Companion counters are in memory and reset on restart. Transfer limits and authorization checks still apply. Network sources may also impose their own cooldowns.
+
 ## Evidence and visual design
 
 The Living Hive leads with a decorative honeycomb and a two-by-two tile grid. On wider screens, the honeycomb sits beside the tiles. Its cells have no node identities or activity. Future interactive cells need verified identities and evidence appropriate to the property they display. Keep the feed heading in the initial view at representative mobile sizes. Offer feed discovery in a new browser and clear filters when a search finds no matches.

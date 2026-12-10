@@ -24,6 +24,18 @@ const nodeId = "QmZWmkZfpK4XGRwF6NsnMx8CCE1QEndheLK1Aps36d4Yaz";
 const rpcWithoutIdentity = ({ route }) => route !== "/api/v0/id";
 const statusPath = (value = cid) => `/pin-status?${new URLSearchParams({ cid: value })}`;
 
+test("companion enforces its authenticated observation budget and advertises Retry-After", async (t) => {
+  const { send, pair } = await fixture(t);
+  const token = await pair();
+  const path = `/cid-size?${new URLSearchParams({ cid })}`;
+  for (let check = 0; check < 10; check++) assert.equal((await send(path, { token })).status, 200);
+  const blocked = await send(path, { token });
+  assert.equal(blocked.status, 429);
+  assert.match(blocked.body.error, /Cooling down/);
+  assert.ok(Number(blocked.headers["retry-after"]) > 0);
+  assert.equal((await send(path)).status, 401);
+});
+
 test("bandwidth preferences and history require authenticated fixed routes", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "pinhive-bandwidth-api-"));
   const { send, pair } = await fixture(t, { bandwidthFile: join(directory, "bandwidth.json") });

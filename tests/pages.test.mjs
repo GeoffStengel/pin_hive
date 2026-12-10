@@ -6,12 +6,14 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { loadApprovedSite, preparePages, verifyDevelopment, verifyGitSnapshot, verifyPagesWorktree,
   verifyParents, verifyLiveSite } from "../tools/pages.mjs";
-import { buildRelease, publicFiles } from "../tools/release.mjs";
+import { buildRelease, filesForRelease, publicFiles } from "../tools/release.mjs";
 import { APP_VERSION } from "../js/config.js";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const blob = (bytes) => createHash("sha1").update("blob " + bytes.length + "\0").update(bytes).digest("hex");
 const marker = ".nojekyll";
+const cname = "CNAME";
+const domain = Buffer.from("pinhive.xyz");
 const first = { head: null, remote: null, format: "sha1" };
 const priorCommit = "a".repeat(40);
 const source = new URL("../", import.meta.url);
@@ -54,7 +56,8 @@ test("Pages uses only the reviewed current artifact and requires explicit verifi
   const approved = await manifestHash(packageVersion);
   const previous = await manifestHash("0.9.27");
   const files = await loadApprovedSite(root, packageVersion, approved);
-  assert.equal(files.size, publicFiles.length + 1);
+  assert.equal(files.size, publicFiles.length + 2);
+  assert.deepEqual(files.get(cname), domain);
   assert.equal(files.get(marker).length, 0);
   assert.equal(files.has("headers.json"), false);
   assert.equal(files.has("manifest.json"), false);
@@ -62,6 +65,7 @@ test("Pages uses only the reviewed current artifact and requires explicit verifi
   await assert.rejects(loadApprovedSite(root, "0.9.27", previous), /requires --rollback/);
   const rollback = await loadApprovedSite(root, "0.9.27", previous, { rollback: true });
   assert.ok(rollback.has(oldLogo));
+  assert.deepEqual(rollback.get(cname), domain);
   await assert.rejects(loadApprovedSite(root, packageVersion, approved, { rollback: true }), /requires --rollback/);
   await assert.rejects(loadApprovedSite(root, "../0.9.27", approved), /exact release version/);
   await assert.rejects(loadApprovedSite(root, "99.0.0", approved), /current master/);
@@ -137,7 +141,7 @@ test("development and worktree gates reject wrong branches, remote identity, lin
 
 test("preparation writes an exact site to an empty worktree and refuses extra files, staged files, or an unexpected base", async (t) => {
   const target = await scratch(t);
-  const files = new Map([["index.html", Buffer.from("site\n")], [marker, Buffer.alloc(0)]]);
+  const files = new Map([["index.html", Buffer.from("site\n")], [marker, Buffer.alloc(0)], [cname, domain]]);
   await writeFile(join(target, ".git"), "synthetic worktree marker");
   const emptyIndex = () => "";
   await assert.rejects(preparePages(target, files, { ...first, remote: priorCommit }, emptyIndex), /from origin/);
@@ -156,29 +160,34 @@ test("updates reject a modified prior worktree and remove an obsolete allowliste
   const target = await scratch(t);
   const [logo] = publicFiles.filter((path) => path.startsWith("images/"));
   const current = new Map(publicFiles.map((path) => [path, Buffer.from(path + "\n")]));
-  current.set(marker, Buffer.alloc(0));
-  const previous = new Map(current);
-  previous.delete(logo);
+  current.set(marker, Buffer.alloc(0)).set(cname, domain);
+  const previous = new Map(filesForRelease("0.9.27").map(path => [path, Buffer.from(path + "\n")]));
+  previous.set(marker, Buffer.alloc(0)).set(cname, domain);
   previous.set(oldLogo, Buffer.from("old logo"));
   const state = { ...first, head: priorCommit, remote: priorCommit };
   const priorGit = (_cwd, [command]) => gitSnapshot(previous, command === "ls-files");
   await writeSite(target, previous);
+  await assert.rejects(preparePages(target, new Map(current).set(cname, Buffer.from("wrong.example")),
+    state, priorGit), /approved CNAME/);
   await writeFile(join(target, "index.html"), "index.html\r\n");
   await assert.rejects(preparePages(target, current, state, priorGit), /modified files or checkout byte conversions/);
   await writeFile(join(target, "index.html"), previous.get("index.html"));
   await preparePages(target, current, state, priorGit);
   await assert.rejects(readFile(join(target, oldLogo)), { code: "ENOENT" });
   assert.deepEqual(await readFile(join(target, logo)), current.get(logo));
+  assert.deepEqual(await readFile(join(target, cname)), domain);
 });
 
 test("staged and committed Git blobs must match exact bytes and a single approved parent", () => {
-  const files = new Map([["index.html", Buffer.from("site\n")], [marker, Buffer.alloc(0)]]);
+  const files = new Map([["index.html", Buffer.from("site\n")], [marker, Buffer.alloc(0)], [cname, domain]]);
   const changed = new Map(files).set("index.html", Buffer.from("site\r\n"));
   const extra = new Map(files).set("docs/RELEASE.md", Buffer.from("source"));
   assert.doesNotThrow(() => verifyGitSnapshot(gitSnapshot(files, true), files, "sha1", true));
   assert.doesNotThrow(() => verifyGitSnapshot(gitSnapshot(files), files, "sha1"));
   assert.throws(() => verifyGitSnapshot(gitSnapshot(changed, true), files, "sha1", true), /blob bytes differ/);
   assert.throws(() => verifyGitSnapshot(gitSnapshot(extra), files, "sha1"), /blob bytes differ/);
+  assert.throws(() => verifyGitSnapshot(gitSnapshot(new Map(files).set(cname, Buffer.from("pinhive.xyz\n"))),
+    files, "sha1"), /blob bytes differ/);
   assert.throws(() => verifyGitSnapshot(gitSnapshot(files).replace("100644", "120000"), files, "sha1"), /unsupported file modes/);
   const head = "b".repeat(40);
   assert.doesNotThrow(() => verifyParents(head + "\n", { head, remote: null }));
@@ -188,12 +197,12 @@ test("staged and committed Git blobs must match exact bytes and a single approve
 });
 
 test("live verification checks HTTPS site bytes and requires 404 for development paths without following redirects", async () => {
-  const files = new Map([["index.html", Buffer.from("site\n")], [marker, Buffer.alloc(0)]]);
+  const files = new Map([["index.html", Buffer.from("site\n")], [marker, Buffer.alloc(0)], [cname, domain]]);
   let checks = 0;
   await verifyLiveSite(files, async (url, options) => {
-    assert.ok(url.startsWith("https://geoffstengel.github.io/pin_hive/"));
+    assert.ok(url.startsWith("https://pinhive.xyz/"));
     assert.equal(options.redirect, "error");
-    assert.ok(!url.endsWith(marker));
+    assert.ok(!url.endsWith(marker) && !url.endsWith(cname));
     checks++;
     return options.method === "HEAD" ? new Response(null, { status: 404 }) : new Response("site\n");
   });

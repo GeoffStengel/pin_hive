@@ -6,6 +6,7 @@ import { feedBlockCid, parseRawFeedCid } from "../js/gateway.js";
 import { parseLocalPreview } from "../js/preview-text.js";
 import { parseUniqueJson } from "../js/json-input.js";
 import { sanitizeDiagnostic } from "../js/logger.js";
+import { createRequestBudget, cooldownMessage } from "../js/resource-protection.js";
 import {
   BANDWIDTH_ACCOUNTING_CAPABILITY, COMPANION_API_VERSION, COMPANION_HOST, COMPANION_PORT, COMPANION_SERVICE, NODE_ACTIVITY_CAPABILITY,
   NODE_ACTIVITY_DEADLINE_MS, PIN_ELIGIBLE_STATES
@@ -155,6 +156,18 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
   const pairingHash = hash(phrase);
   const kubo = createKuboClient(kuboOrigin, kuboTimeouts);
   const accounting = bandwidthFile ? await createBandwidthAccounting({ path: bandwidthFile, readSample: (signal) => kubo.bandwidthSample(signal) }) : null;
+  const observations = new Map(Object.entries({
+    "/node": 48, "/metrics": 20, "/cid-size": 10, "/recursive-pins": 30,
+    "/pin-status": 40, "/content-preview": 30, "/publication-bytes": 20, "/node-activity": 60
+  }).map(([route, limit]) => [route, createRequestBudget({ cooldown: 0, limit })]));
+  function reserveObservation(route) {
+    const nextAt = observations.get(route)?.();
+    if (nextAt) {
+      const error = new RequestError(429, cooldownMessage(nextAt));
+      error.retryAfter = Math.max(1, Math.ceil((nextAt - Date.now()) / 1000));
+      throw error;
+    }
+  }
   let attempts = [];
   let session;
   let activePin = null;
@@ -175,6 +188,7 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       try { parseRawFeedCid(cid); }
       catch { throw new RequestError(400, "Supply a raw SHA-256 publication CID."); }
     }
+    reserveObservation(route);
     readingContent = true;
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -338,6 +352,7 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
 
   async function runDiagnostics(route, value, signal) {
     if (diagnosticsBusy || activePin || publishing) throw new RequestError(409, "Wait for the current local operation to finish.");
+    reserveObservation(route);
     diagnosticsBusy = true;
     try {
       let nodeId;
@@ -549,7 +564,10 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       }
       if (route === "/feed-publication-intent") return send(response, 200, await preparePublication(request, authorization));
       if (route === "/feed-publication") return send(response, 200, await publishFeed(request, authorization));
-      if (route === "/node") return await sendObservation(request, response, authorization, nodeStatus());
+      if (route === "/node") {
+        reserveObservation(route);
+        return await sendObservation(request, response, authorization, nodeStatus());
+      }
       if (route === "/node-activity") return await readNodeActivity(url, request, response, authorization);
       if (route === "/metrics") return await sendObservation(request, response, authorization, runDiagnostics(route));
       if (route === "/recursive-pins") {
@@ -566,6 +584,7 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
         if (params.length !== 1 || params[0][0] !== "cid") throw new RequestError(400, "Supply one CID.");
         const cid = checkedCid(params[0][1]);
         if (readsContent) return await readContent(route, cid, request, response, authorization);
+        if (route === "/pin-status") reserveObservation(route);
         return await sendObservation(request, response, authorization,
           route === "/pin-status" ? checkPin(cid) : runDiagnostics(route, cid));
       }
@@ -595,7 +614,10 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       request.resume();
       if (response.destroyed || response.writableEnded) return;
       response.setHeader("connection", "close");
-      if (error instanceof RequestError) return send(response, error.status, { error: error.message, diagnostic: error.diagnostic });
+      if (error instanceof RequestError) {
+        if (error.retryAfter) response.setHeader("Retry-After", error.retryAfter);
+        return send(response, error.status, { error: error.message, diagnostic: error.diagnostic });
+      }
       return send(response, 500, { error: "The companion could not process this request." });
     }
   });

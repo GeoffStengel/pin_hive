@@ -1,6 +1,8 @@
-# PinHive v0.9.28
+# PinHive
 
 PinHive is a community for preserving content on IPFS. MOOP holders can submit gasless, wallet-signed Pin Requests. Anyone can discover requests and choose what to preserve with IPFS Desktop.
+
+Browse the [public test site](https://pinhive.xyz/) without a wallet or IPFS installation. Local pinning and offline preview use the separate [local setup](docs/LOCAL_COMPANION.md). Community preservation totals require a verified audit, and historical observations retain their check timestamps.
 
 - **Pin** previews small files available on a paired node, preserves content on your device, or creates a Pin Request.
 - **Explore** browses published requests, discovers configured Founding Hive publications, and follows publishers.

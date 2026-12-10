@@ -163,6 +163,12 @@ export async function verifyConfiguredPreservationAudit(text, source, options) {
   return audit;
 }
 
+export async function verifyBundledPreservationAudit(text, source) {
+  const audit = await verifyConfiguredPreservationAudit(text, source, { allowExpired: true });
+  if (audit.sequence !== source.sequence) throw new Error("The bundled audit does not match the approved checkpoint sequence.");
+  return audit;
+}
+
 export async function discoverConfiguredPreservationAudit(source, previous, options = {}) {
   const signal = options.signal ?? AbortSignal.timeout(18_000);
   let best;

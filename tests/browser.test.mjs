@@ -95,7 +95,7 @@ async function fixture(testContext, options = {}) {
   const external = [];
   await context.route("**/*", async (route) => {
     if (options.hive && route.request().url().startsWith(`${siteUrl}api/hive`)) return options.hive(route);
-    if ((!options.production || options.auditSource) && route.request().url() === `${appUrl}js/config.js`) {
+    if ((!options.production || options.auditSource || options.auditSnapshot) && route.request().url() === `${appUrl}js/config.js`) {
       let source = await readFile(new URL("../js/config.js", import.meta.url), "utf8");
       if (!options.production) {
         const declaration = /^export const FOUNDING_PUBLICATION_SOURCE = (?:null|\{[\s\S]*?^\});/m;
@@ -104,6 +104,8 @@ async function fixture(testContext, options = {}) {
       }
       if (options.auditSource) source = source.replace("export const PRESERVATION_AUDIT_SOURCE = null;",
         `export const PRESERVATION_AUDIT_SOURCE = ${JSON.stringify(options.auditSource)};`);
+      if (options.auditSnapshot) source = source.replace("export const PRESERVATION_AUDIT_SNAPSHOT = null;",
+        `export const PRESERVATION_AUDIT_SNAPSHOT = ${JSON.stringify(options.auditSnapshot)};`);
       return route.fulfill({ contentType: "text/javascript", body: source });
     }
     if (route.request().url().startsWith(appUrl)) return route.continue();
@@ -223,6 +225,7 @@ async function fixture(testContext, options = {}) {
       }
     }, Boolean(options.multipleWallets));
   }
+  if (options.clock) await page.clock.install();
   await page.goto(appUrl);
   return { context, page, mock };
 }
@@ -544,6 +547,8 @@ test("Living Hive keeps the last publisher figures scoped, retains them after fa
   await overview.getByText("750 MB remaining", { exact: true }).waitFor();
   assert.equal(await overview.locator("progress").getAttribute("value"), "250000000");
   failed = true;
+  await page.clock.install();
+  await page.clock.fastForward(61_000);
   await overview.getByRole("button", { name: "Refresh Hive" }).click();
   await overview.getByText(/Could not refresh. Showing measurements from/).waitFor();
   assert.deepEqual(await figures.locator(".stat-tile-highlight dd").allTextContents(), ["2", "20 bytes"]);
@@ -679,14 +684,18 @@ test("reports a disabled Founding Hive separately from failures and retains prio
   await refresh.click();
   await legacy;
   await waitForText(page, "#hive-service-status", "Founding Hive is disabled");
+  await page.clock.install();
   state = "malformed";
+  await page.clock.fastForward(61_000);
   await refresh.click();
   await waitForText(page, "#hive-service-status", "Publisher statistics are unavailable");
   state = "unavailable";
+  await page.clock.fastForward(61_000);
   await refresh.click();
   await waitForText(page, "#hive-service-status", "Publisher temporarily unavailable");
   assert.match(await page.locator("[data-hive-unavailable]").textContent(), /submission is unavailable here/);
   state = "available";
+  await page.clock.fastForward(61_000);
   await refresh.click();
   await waitForText(page, "#hive-measured-value", "20 bytes");
   state = "disabled";
@@ -725,11 +734,14 @@ test("Settings Diagnostics reports service transitions, retains sanitized failur
   })), canary);
   const refresh = page.getByRole("button", { name: "Refresh Hive" });
   unavailable = true;
+  await page.clock.install();
   for (let index = 0; index < 2; index++) {
+    if (index) await page.clock.fastForward(61_000);
     await refresh.click();
     await waitForText(page, "#hive-service-status", "Publisher temporarily unavailable");
   }
   recovered = true;
+  await page.clock.fastForward(61_000);
   await refresh.click();
   await waitForText(page, "#hive-measured-value", "20 bytes");
   await openPersonalStorage(page);
@@ -835,6 +847,7 @@ test("follows a signed publisher without a wallet, advances the snapshot and ret
   const ipns = `https://ipfs.io/ipns/${parseIpnsName(fixtureNode)}`;
   const gatewayResponses = new Map([[`https://ipfs.io/ipfs/${checkpoint}?format=raw`, first.text], [ipns, second.text]]);
   const { page } = await fixture(testContext, { wallet: false, gatewayResponses });
+  await page.clock.install();
   await openFeedTools(page);
   await page.getByText("Follow a Pin Request Publisher", { exact: true }).click();
   await page.getByLabel("IPNS name", { exact: true }).fill(fixtureNode);
@@ -846,12 +859,14 @@ test("follows a signed publisher without a wallet, advances the snapshot and ret
   await waitForText(page, "#feed-request-list", "Initial publisher request");
   await openSavedFeeds(page);
   const saved = page.locator("#saved-feed-list .feed-card");
+  await page.clock.fastForward(61_000);
   await saved.getByRole("button", { name: "Check for New Pin Requests" }).click();
   await waitForText(page, "#feed-storage-message", "publication version 2");
   await showExploreFeed(page);
   await waitForText(page, "#feed-request-list", "Updated publisher request");
   await openSavedFeeds(page);
   gatewayResponses.set(ipns, first.text);
+  await page.clock.fastForward(61_000);
   await saved.getByRole("button", { name: "Check for New Pin Requests" }).click();
   await waitForText(page, "#feed-storage-message", "older or conflicting snapshot");
   await page.reload();
@@ -1261,6 +1276,8 @@ test("the read-only release serves the real artifact with restrictive headers an
   await openWorkspace(page, "Explore");
   await waitForText(page, "#founding-publication-evidence", "Displayed revision 1");
   await waitForText(page, "#founding-publication-status", "Showing the last verified Founding Hive publication");
+  await page.getByRole("button", { name: "Refresh Hive" }).click();
+  await waitForText(page, "#hive-service-status", "Cooling down");
   const gatewayBytes = await page.evaluate(async (cid) => {
     const response = await fetch(`https://ipfs.io/ipfs/${cid}?format=raw`, { credentials: "omit" });
     return response.text();
@@ -1454,6 +1471,7 @@ test("gateway discovery checks exact CID bytes, labels IPNS as unverified, and r
   const rawUrl = `https://ipfs.io/ipfs/${rawCid}?format=raw`;
   const gatewayResponses = new Map([[rawUrl, `${rawFeed.text}\n`], ["https://ipfs.io/ipns/example.com", namedFeed.text]]);
   const { page } = await fixture(testContext, { wallet: false, gatewayResponses });
+  await page.clock.install();
   await openFeedTools(page);
   await page.getByText("Discover Pin Requests", { exact: true }).click();
   const input = page.getByLabel("CID, share link, or IPNS name");
@@ -1466,12 +1484,16 @@ test("gateway discovery checks exact CID bytes, labels IPNS as unverified, and r
   await waitForText(page, "#feed-discover-message", "gateway bytes do not match");
   gatewayResponses.set(rawUrl, rawFeed.text);
   await fetch.click();
+  await waitForText(page, "#feed-discover-message", "Cooling down");
+  await page.clock.fastForward(61_000);
+  await fetch.click();
   await waitForText(page, "#feed-discover-message", "CID bytes verified");
   await page.getByLabel("Address type").selectOption("ipns");
   await input.fill("localhost");
   await fetch.click();
   await waitForText(page, "#feed-discover-message", "Enter an IPNS peer key");
   await input.fill("Example.COM");
+  await page.clock.fastForward(61_000);
   await fetch.click();
   await waitForText(page, "#feed-discover-message", "Network source unverified");
   await openSavedFeeds(page);
@@ -1490,7 +1512,9 @@ test("wallet-free discovery falls back after a visible 429 and waits for a slow 
   let cancel = false;
   let fallbackCalls = 0;
   const gatewayResponses = new Map([
-    ["https://ipfs.io" + path, { status: 429, body: "busy" }],
+    ["https://ipfs.io" + path, route => route.fulfill({ status: 429, body: "busy", headers: {
+      ...responseHeaders, "access-control-expose-headers": "Retry-After", "retry-after": "120"
+    } })],
     ["https://gateway.pinata.cloud" + path, async (route) => {
       fallbackCalls++;
       assert.equal(route.request().headers().authorization, undefined);
@@ -1500,6 +1524,7 @@ test("wallet-free discovery falls back after a visible 429 and waits for a slow 
     }]
   ]);
   const { page } = await fixture(testContext, { wallet: false, gatewayResponses });
+  await page.clock.install();
   await openFeedTools(page);
   const discover = page.getByText("Discover Pin Requests", { exact: true });
   await discover.click();
@@ -1510,6 +1535,7 @@ test("wallet-free discovery falls back after a visible 429 and waits for a slow 
   await page.getByText("Pin Request Feed fetched and saved locally.", { exact: false }).waitFor({ timeout: 22_000 });
   assert.equal(fallbackCalls, 1);
   cancel = true;
+  await page.clock.fastForward(61_000);
   await page.getByRole("button", { name: "Find Pin Requests" }).click();
   await waitForText(page, "#feed-discover-message", "could not be reached");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -1538,6 +1564,7 @@ test("a wallet-free Founding Hive reader discovers its checkpoint and retains th
   const ipns = `https://ipfs.io/ipns/${name}`;
   const gatewayResponses = new Map([[ipns, report.text], [`https://ipfs.io/ipfs/${checkpoint}?format=raw`, report.text]]);
   const { page } = await fixture(testContext, { wallet: false, gatewayResponses, foundingSource: { name, wallet: publisher.address, checkpoint } });
+  await page.clock.install();
   await openWorkspace(page, "Explore");
   await waitForText(page, "#founding-publication-status", "Founding Hive publication verified");
   const request = page.locator("#feed-request-list").getByRole("heading", { name: "Automatically discovered request" });
@@ -1546,6 +1573,9 @@ test("a wallet-free Founding Hive reader discovers its checkpoint and retains th
   assert.equal(await page.locator("#cid-input").inputValue(), "");
   const refresh = page.getByRole("button", { name: "Check Founding Hive publications" });
   gatewayResponses.set(ipns, updated.text);
+  await refresh.click();
+  await waitForText(page, "#founding-publication-status", "Cooling down");
+  await page.clock.fastForward(61_000);
   await refresh.click();
   const latest = page.locator("#feed-request-list").getByRole("heading", { name: "Newest Founding Hive request" });
   const expired = page.locator("#feed-request-list").getByRole("heading", { name: "Expired Founding Hive request" });
@@ -1564,30 +1594,38 @@ test("a wallet-free Founding Hive reader discovers its checkpoint and retains th
     await new Promise((resolve) => setTimeout(resolve, 500));
     return route.fulfill({ status: 503, headers: { "access-control-allow-origin": "*" } }).catch(() => {});
   });
+  await page.clock.fastForward(61_000);
   await refresh.click();
   await waitForText(page, "#publication-retrieval-progress", "ipfs.io");
   await page.getByRole("button", { name: "Cancel lookup" }).click();
   await waitForText(page, "#founding-publication-status", "Publication lookup cancelled");
   await latest.waitFor();
   gatewayResponses.set(ipns, { status: 503, body: "unavailable" });
+  await page.clock.fastForward(61_000);
   await refresh.click();
   await waitForText(page, "#founding-publication-status", "Showing the last verified Founding Hive publication");
   await waitForText(page, "#founding-publication-status", "Latest publication unavailable.");
   await latest.waitFor();
   gatewayResponses.set(ipns, (route) => route.abort("internetdisconnected"));
+  await page.clock.fastForward(61_000);
   await refresh.click();
   await waitForText(page, "#founding-publication-status", "Showing the last verified Founding Hive publication");
   await latest.waitFor();
   gatewayResponses.set(ipns, report.text);
+  await page.clock.fastForward(61_000);
   await refresh.click();
   await waitForText(page, "#founding-publication-status", "older or conflicting snapshot");
   await latest.waitFor();
   const malformed = "invalid routing fixture";
   gatewayResponses.set(ipns, { body: malformed, contentType: "application/vnd.ipfs.ipns-record" });
   await refresh.click();
+  await waitForText(page, "#founding-publication-status", "Cooling down");
+  await page.clock.fastForward(3_600_000);
+  await refresh.click();
   await waitForText(page, "#founding-publication-status", "did not return a valid PinHive publication");
   await latest.waitFor();
   gatewayResponses.set(ipns, updated.text);
+  await page.clock.fastForward(61_000);
   await refresh.click();
   await waitForText(page, "#founding-publication-status", "Founding Hive publication verified · version 2.");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -1794,6 +1832,58 @@ test("configured preservation audits discover automatically across both dashboar
   assert.deepEqual(calls, ["primary", "fallback", "primary", "fallback"]);
 });
 
+test("a reviewed same-origin audit checkpoint works without IPFS and expires into history", { timeout: 25_000 }, async (t) => {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const now = Math.floor(Date.now() / 1000) - 2;
+  const schema = "pinhive-preservation-audit-v2";
+  const text = JSON.stringify({ schema, freshnessSeconds: 86_400, sequence: 1, issuedAt: now, complete: true,
+    copies: [{ participant: "a".repeat(32), cid, bytes: 51, observedAt: now }] });
+  const { envelope, fingerprint } = createSignedAudit(text, privateKey, now);
+  const auditSnapshot = { schema, name: parseIpnsName(secondFixtureNode), fingerprint, text: envelope,
+    sequence: 1, checkpoint: await feedBlockCid(Buffer.from(envelope)) };
+  const options = { wallet: false, auditSnapshot, clock: true };
+  const { page } = await fixture(t, options);
+  await openWorkspace(page, "Storage");
+  await waitForText(page, "#audit-bytes", "51 bytes");
+  await openWorkspace(page, "Explore");
+  await waitForText(page, "#hive-audit-copies", "1");
+  const updated = JSON.parse(text);
+  updated.sequence = 2;
+  updated.copies.push({ ...updated.copies[0], participant: "b".repeat(32) });
+  const renewal = createSignedAudit(JSON.stringify(updated), privateKey, now).envelope;
+  options.auditSnapshot = { ...auditSnapshot, sequence: 2, text: renewal, checkpoint: await feedBlockCid(Buffer.from(renewal)) };
+  await page.reload();
+  await waitForText(page, "#hive-audit-copies", "2");
+  options.auditSnapshot = auditSnapshot;
+  await page.reload();
+  await waitForText(page, "#hive-audit-copies", "2");
+  await page.getByText("Measurement details", { exact: true }).click();
+  await page.clock.fastForward(86_400_000);
+  await waitForText(page, "#hive-audit-scope", "Historical only");
+  assert.equal(await page.locator("#hive-audit-copies").textContent(), "—");
+  await page.reload();
+  await openWorkspace(page, "Storage");
+  await waitForText(page, "#community-storage-evidence-note", "Historical only");
+  assert.equal(await page.locator("#audit-bytes").textContent(), "—");
+});
+
+test("browser resource admission is single-flight across tabs and survives reload", { timeout: 15_000 }, async (t) => {
+  const { page, context } = await fixture(t, { wallet: false });
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const reserve = (target) => target.evaluate(async () => {
+    const { browserRequestBudget } = await import(new URL("./js/resource-protection.js", location.href));
+    return browserRequestBudget("cross-tab-fixture", { cooldown: 60_000, limit: 6 })();
+  });
+  const results = await Promise.all([reserve(page), reserve(other)]);
+  assert.equal(results.filter(result => result === null).length, 1);
+  const cutoff = results.find(result => result !== null);
+  assert.ok(cutoff > Date.now());
+  await other.reload();
+  assert.equal(await reserve(other), cutoff);
+  await other.close();
+});
+
 test("the tour is optional, anchored and keyboard accessible without activating the highlighted controls", { timeout: 25_000 }, async (testContext) => {
   const { page, mock } = await fixture(testContext, { production: true, connected: true });
   const trigger = page.getByRole("button", { name: "Take a tour" });
@@ -1907,6 +1997,7 @@ test("Community local evidence counts each CID once, expires checks and keeps th
   await connect();
   assert.deepEqual(calls, []);
   await check(pin);
+  await page.clock.fastForward(16_000);
   await check(alias);
   assert.equal(await page.locator("#community-local-pins").textContent(), "1");
   assert.equal(await page.locator("#community-local-size").textContent(), "20 bytes");
@@ -1927,6 +2018,7 @@ test("Community local evidence counts each CID once, expires checks and keeps th
   assert.equal(await page.locator("#community-local-size").textContent(), "—");
   await waitForText(page, "#community-local-coverage", "0 of 1 recursive pins measured");
   state = "not-pinned";
+  await page.clock.fastForward(16_000);
   await check(alias);
   assert.equal(await page.locator("#community-local-pins").textContent(), "0");
   assert.deepEqual(await page.locator(".community-storage-metrics dd").allTextContents(), Array(5).fill("—"));
@@ -1951,13 +2043,14 @@ test("the bundled Founding Hive checkpoint works without a gateway copy and a fa
   assert.equal(await page.locator("#active-discovered-count").textContent(), "0");
   await page.getByLabel("Filter community requests").selectOption("verified");
   await waitForText(page, "#explore-empty-heading", "No active community requests");
+  await page.clock.setFixedTime(new Date("2026-12-04T00:01:01Z"));
   await page.reload();
   await waitForText(page, "#founding-publication-status", "Try again after the gateway cooldown.");
   assert.equal(checks, 2);
   await page.reload();
-  await waitForText(page, "#founding-publication-status", "Try again after the gateway cooldown.");
+  await waitForText(page, "#founding-publication-status", "Cooling down");
   assert.equal(checks, 2);
-  await page.clock.setFixedTime(new Date("2026-12-04T00:02:01Z"));
+  await page.clock.setFixedTime(new Date("2026-12-04T00:03:02Z"));
   await page.getByRole("button", { name: "Check Founding Hive publications" }).click();
   await waitForText(page, "#founding-publication-status", "Founding Hive publication verified · version 1. No active Founding Hive requests.");
   assert.equal(checks, 3);
@@ -2656,6 +2749,7 @@ test("explicit inline preview cancels stale CIDs and reports capability, unsuppo
   } });
   const input = page.locator("#cid-input");
   const toggle = page.locator("#preview-entered-cid");
+  await page.clock.install();
   const viewer = page.getByRole("region", { name: "Content preview", exact: true });
   await input.fill("not a CID");
   await toggle.click();
@@ -2709,6 +2803,7 @@ test("explicit inline preview cancels stale CIDs and reports capability, unsuppo
     [502, "preview-failed", "offline preview failed"]
   ]) {
     failure = { status, code };
+    await page.clock.fastForward(6_000);
     await toggle.click();
     await waitForText(page, "#content-viewer-status", message);
     assert.equal(await viewer.locator("pre").isHidden(), true);
@@ -2851,6 +2946,7 @@ test("publishes a signed snapshot export from My Requests and verifies and refre
   const rawUrl = `https://ipfs.io/ipfs/${rawCid}?format=raw`;
   const gatewayResponses = new Map([[rawUrl, text]]);
   const reader = await fixture(testContext, { wallet: false, gatewayResponses });
+  await reader.page.clock.install();
   await openFeedTools(reader.page);
   await reader.page.getByText("Discover Pin Requests", { exact: true }).click();
   const form = reader.page.locator("#feed-discover-form");
@@ -2859,6 +2955,7 @@ test("publishes a signed snapshot export from My Requests and verifies and refre
   await form.getByRole("button", { name: "Find Pin Requests" }).click();
   await waitForText(reader.page, "#feed-discover-message", "no verified signature from your selected publisher");
   await form.locator("#feed-expected-publisher").fill(firstAccount.address);
+  await reader.page.clock.fastForward(61_000);
   await form.getByRole("button", { name: "Find Pin Requests" }).click();
   await waitForText(reader.page, "#feed-discover-message", "CID bytes verified");
   await showExploreFeed(reader.page);
@@ -2873,10 +2970,12 @@ test("publishes a signed snapshot export from My Requests and verifies and refre
   const previous = await refreshTime();
   gatewayResponses.set(rawUrl, { status: 503, body: "Offline" });
   gatewayResponses.set(rawUrl.replace("ipfs.io", "gateway.pinata.cloud"), { status: 503, body: "Offline" });
+  await reader.page.clock.fastForward(61_000);
   await saved.getByRole("button", { name: "Check for New Pin Requests" }).click();
   await waitForText(reader.page, "#feed-storage-message", "HTTP 503");
   assert.equal(await refreshTime(), previous);
   gatewayResponses.set(rawUrl, text);
+  await reader.page.clock.fastForward(61_000);
   await saved.getByRole("button", { name: "Check for New Pin Requests" }).click();
   await waitForText(reader.page, "#feed-storage-message", "Publication checked");
   assert.ok(await refreshTime() > previous);
@@ -3936,6 +4035,7 @@ test("CID health preserves the last gateway success, measures local evidence, an
       headers: { "Access-Control-Allow-Origin": "*" } });
   } });
   const section = page.locator("#cid-health");
+  await page.clock.install();
   const input = page.getByLabel("IPFS CID", { exact: true });
   await input.fill("http://127.0.0.1:5001");
   await page.locator("#open-cid-health").click();
@@ -3953,6 +4053,10 @@ test("CID health preserves the last gateway success, measures local evidence, an
   await results.getByText("Gateway HTTP error · HTTP 503", { exact: false }).waitFor();
   ipfsStatus = 429;
   blockBrowserProbe = true;
+  await section.getByRole("button", { name: "Refresh health" }).click();
+  await waitForText(page, "#cid-health-message", "Cooling down");
+  assert.deepEqual(methods, ["HEAD", "HEAD"]);
+  await page.clock.fastForward(31_000);
   await section.getByRole("button", { name: "Refresh health" }).click();
   await results.getByText("Rate limited · HTTP 429", { exact: false }).waitFor();
   await results.getByText("Browser check inconclusive", { exact: false }).waitFor();
@@ -4440,12 +4544,16 @@ test("My Hive auto-loads one inventory, combines canonical pins, and keeps names
 
   mode = "failed";
   const refresh = page.getByRole("button", { name: "Refresh local pins" });
+  await page.clock.install();
   await refresh.click();
   await waitForText(page, "#existing-pins-message", "Showing the last loaded page");
   assert.equal(await counts.first().textContent(), "—");
   assert.equal(await library.locator(".content-card").count(), 1);
   assert.equal(await namedDetails.getByText("Last seen in inventory · stale").count(), 1);
   mode = "delayed";
+  await refresh.click();
+  await waitForText(page, "#existing-pins-message", "Cooling down");
+  await page.clock.fastForward(16_000);
   await refresh.click();
   await delayed.promise;
   assert.equal(await refresh.isDisabled(), true);
@@ -4470,6 +4578,7 @@ test("My Hive auto-loads one inventory, combines canonical pins, and keeps names
   await namedCard.getByRole("heading", { name: "Alternate node brochure" }).waitFor();
   assert.deepEqual(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).records, PIN_CONTRIBUTIONS_KEY), prior);
   mode = "empty";
+  await page.clock.fastForward(16_000);
   await refresh.click();
   await waitForText(page, "#existing-pins-message", "No direct and recursive pins found");
   assert.equal(await counts.first().textContent(), "0");

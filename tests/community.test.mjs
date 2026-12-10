@@ -12,7 +12,7 @@ import {
   createPinContributionStore, createPinTrackingStore, createRemoteReportStore, discoverConfiguredPreservationAudit,
   FEED_STORAGE_KEY, LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUTIONS_KEY, PIN_TRACKING_KEY, pinCommands,
   parsePreservationAudit, PRESERVATION_AUDIT_MAX_BYTES, readFeedFile, RENEWED_AUDIT_LIFETIME, RENEWED_AUDIT_SCHEMA,
-  summarizePreservationAudit, verifyConfiguredPreservationAudit, verifyPreservationAudit
+  summarizePreservationAudit, verifyBundledPreservationAudit, verifyConfiguredPreservationAudit, verifyPreservationAudit
 } from "../js/community-store.js";
 import { createFeed, decodeFeedBytes, identifyFeed, MAX_FEED_BYTES, MAX_FEED_REQUESTS, parseFeedJson } from "../js/feeds.js";
 import { checkGatewayHealth, discoverFeed, feedBlockCid, gatewayContentUrl, parseIpnsName } from "../js/gateway.js";
@@ -26,6 +26,7 @@ import { verifySavedPublication } from "../js/feed-publication.js";
 import { formatStorageSize } from "../js/storage-size.js";
 import { calculateStoragePlan, parsePlanMegabytes, planMegabytes, readStoragePreference } from "../js/storage-plan.js";
 import { createSignedAudit } from "../tools/preservation-audit.mjs";
+import { createRequestBudget } from "../js/resource-protection.js";
 import {
   CHECK_INTERVAL, observeRenewalNode, prepareRenewalDraft, renewalSshArgs, RETRY_COOLDOWN, runRenewal, validateRenewalRoster
 } from "../tools/preservation-renewal.mjs";
@@ -35,6 +36,51 @@ import {
 } from "../js/requests.js";
 
 const cid = "bafkreig6g5k5tu5k6vgwvwstzn6lzppjtoxzdzczb4fthrcfngetoz4klm";
+
+test("publication resource budget shares admission across reloads, reserves manual capacity, and rolls off by time", () => {
+  let at = 1_000_000;
+  const records = new Map();
+  const storage = { getItem: key => records.get(key), setItem: (key, value) => records.set(key, value) };
+  const policy = { cooldown: 60_000, limit: 6, automaticLimit: 4, storage, key: "fixture", now: () => at };
+  const first = createRequestBudget(policy);
+  const nextTab = createRequestBudget(policy);
+  assert.equal(first({ automatic: true }), null);
+  assert.equal(nextTab(), at + 60_000);
+  for (let index = 0; index < 3; index++) {
+    at += 60_000;
+    assert.equal(nextTab({ automatic: true }), null);
+  }
+  at += 60_000;
+  assert.equal(first({ automatic: true }), 4_600_000);
+  assert.equal(first(), null);
+  at += 60_000;
+  assert.equal(createRequestBudget(policy)(), null);
+  at += 60_000;
+  assert.equal(nextTab(), 4_600_000);
+  at = 4_600_000;
+  assert.equal(first(), null);
+  const deniedStorage = { getItem: () => null, setItem: () => { throw new Error("denied"); } };
+  const recover = createRequestBudget({ ...policy, storage: deniedStorage });
+  assert.equal(recover(), null);
+  assert.equal(recover(), at + 60_000);
+});
+
+test("bundled preservation checkpoint requires exact trusted bytes and keeps expired observations historical", async () => {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const issuedAt = Math.floor(Date.now() / 1000) - RENEWED_AUDIT_LIFETIME - 1;
+  const packet = { schema: RENEWED_AUDIT_SCHEMA, freshnessSeconds: RENEWED_AUDIT_LIFETIME, complete: true,
+    sequence: 1, issuedAt, copies: [{ participant: "a".repeat(32), cid, bytes: 51, observedAt: issuedAt }] };
+  const signed = createSignedAudit(JSON.stringify(packet), privateKey, issuedAt);
+  const source = { schema: packet.schema, sequence: 1, checkpoint: await feedBlockCid(Buffer.from(signed.envelope)),
+    fingerprint: signed.fingerprint };
+  const verified = await verifyBundledPreservationAudit(signed.envelope, source);
+  assert.equal(summarizePreservationAudit(verified), null);
+  assert.equal(summarizePreservationAudit(verified, issuedAt).uniqueBytes, 51);
+  await assert.rejects(verifyBundledPreservationAudit(signed.envelope + "\n", source), /checkpoint/);
+  await assert.rejects(verifyBundledPreservationAudit(signed.envelope, { ...source, fingerprint: "0".repeat(64) }), /trusted verifier/);
+  const later = createSignedAudit(JSON.stringify({ ...packet, sequence: 2 }), privateKey, issuedAt);
+  await assert.rejects(verifyBundledPreservationAudit(later.envelope, source), /checkpoint sequence/);
+});
 
 test("preservation audits bind signed observations to an explicitly trusted verifier and expire each distinct copy", async () => {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -440,13 +486,20 @@ test("health probes are HEAD-only, do not follow redirects, and differentiate HT
   assert.deepEqual(calls, [[`https://ipfs.io/ipfs/${cid}`, "HEAD", "omit", "manual"],
     [`https://${cid}.ipfs.dweb.link/`, "HEAD", "omit", "manual"]]);
   await assert.rejects(checkGatewayHealth("http://127.0.0.1:5001", { fetcher: () => assert.fail("Unsafe URL fetched") }), /CID/);
-  const failure = await checkGatewayHealth(cid, { timeoutMs: 1, fetcher: async (url, { signal }) => {
+  const cooldowns = new Map();
+  const failure = await checkGatewayHealth(cid, { cooldowns, timeoutMs: 1, fetcher: async (url, { signal }) => {
     if (url.includes("ipfs.io")) return new Response(null, { status: 429 });
     await new Promise((resolve) => setTimeout(resolve, 15));
     signal.throwIfAborted();
   } });
   assert.equal(failure[0].detail, "HTTP 429");
   assert.deepEqual(failure.map(({ state }) => state), ["rate-limited", "timeout"]);
+  const cooling = await checkGatewayHealth(cid, { cooldowns, fetcher: async url => {
+    assert.ok(!url.includes("ipfs.io"));
+    return new Response(null, { status: 200 });
+  } });
+  assert.deepEqual(cooling.map(({ state }) => state), ["rate-limited", "responded"]);
+  assert.match(cooling[0].detail, /Try again in/);
   const ambiguous = await checkGatewayHealth(cid, { fetcher: async (url) => {
     if (url.includes("ipfs.io")) return new Response(null, { status: 503 });
     throw new TypeError("Failed to fetch");

@@ -127,7 +127,8 @@ export function initializeContentViewer(companion) {
       if (!isCurrent(session)) return;
       session.retry = true;
       const issue = previewMessages.has(error.code) ? [error.code, previewMessages.get(error.code)] : statusMessages[error.status];
-      showMessage(status, issue?.[1] ?? error.message, true);
+      showMessage(status, issue?.[1] ?? error.message, error.code !== "preview-cooldown");
+      if (error.code === "preview-cooldown") return;
       if (error.code === "preview-capability-unavailable" || error.code === "preview-connection-unavailable") {
         reportServiceState("content-viewer", "preview-content", error.code, "warning");
       } else {

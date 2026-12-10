@@ -7,8 +7,10 @@ import { assertNoPrivateReleasePaths, filesForRelease, readPublicFile, verifyRel
 
 const project = fileURLToPath(new URL("../", import.meta.url));
 const approvedOrigin = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)GeoffStengel\/pin_hive(?:\.git)?$/i;
-const siteUrl = "https://geoffstengel.github.io/pin_hive/";
+const domain = "pinhive.xyz";
+const siteUrl = `https://${domain}/`;
 const marker = ".nojekyll";
+const cname = "CNAME";
 const releaseVersion = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const digest = (bytes, format = "sha256") => createHash(format).update(bytes).digest("hex");
 const blobId = (bytes, format) => digest(Buffer.concat([Buffer.from("blob " + bytes.length + "\0"), bytes]), format);
@@ -73,6 +75,7 @@ export async function loadApprovedSite(root, version, expectedDigest, { rollback
     files.set(path, data);
   }
   files.set(marker, Buffer.alloc(0));
+  files.set(cname, Buffer.from(domain));
   return files;
 }
 
@@ -121,7 +124,7 @@ function sameTree(actual, expected) {
 
 export function verifyGitSnapshot(output, files, format, staged = false) {
   if (!sameTree(parseTree(output, staged), candidateTree(files, format))) {
-    throw new Error("Git paths or blob bytes differ from the approved site and the empty .nojekyll marker.");
+    throw new Error("Git paths or blob bytes differ from the approved site and hosting files.");
   }
 }
 
@@ -146,13 +149,15 @@ async function verifyWorktreeFiles(target, expected, format, directory = "") {
 }
 
 export async function preparePages(target, files, { head, remote, format }, runGit = git) {
+  if (!files.get(cname)?.equals(Buffer.from(domain))) throw new Error("The candidate must preserve the approved CNAME.");
   if (head !== remote) throw new Error("Refresh the publishing branch from origin and resolve any difference before preparing files.");
   const prior = head ? parseTree(runGit(target, ["ls-tree", "-rz", head]), false) : new Map();
   if (head) {
-    const knownLayouts = [filesForRelease("0.9.27"), filesForRelease("0.9.29")];
-    const knownPaths = knownLayouts.some((paths) => prior.size === paths.length + 1 && paths.every((path) => prior.has(path)));
-    if (!knownPaths || prior.get(marker) !== blobId(Buffer.alloc(0), format)) {
-      throw new Error("The existing publishing commit does not have a recognized release layout.");
+    const knownLayouts = [filesForRelease("0.9.27"), filesForRelease("0.9.30"), filesForRelease("0.9.31")];
+    const knownPaths = knownLayouts.some((paths) => prior.size === paths.length + 2 && paths.every((path) => prior.has(path)));
+    if (!knownPaths || prior.get(marker) !== blobId(Buffer.alloc(0), format) ||
+        prior.get(cname) !== blobId(Buffer.from(domain), format)) {
+      throw new Error("The existing publishing commit must retain its approved CNAME and release layout.");
     }
   }
   if (!sameTree(parseTree(runGit(target, ["ls-files", "--stage", "-z"]), true), prior)) {
@@ -160,6 +165,7 @@ export async function preparePages(target, files, { head, remote, format }, runG
   }
   await verifyWorktreeFiles(target, prior, format);
   for (const [path, bytes] of files) {
+    if (path === cname && prior.has(path)) continue;
     const destination = join(target, path);
     await mkdir(dirname(destination), { recursive: true });
     await writeFile(destination, bytes, { flag: prior.has(path) ? "w" : "wx" });
@@ -178,10 +184,10 @@ export function verifyParents(line, { head, remote }) {
 
 export async function verifyLiveSite(files, fetcher = fetch) {
   for (const [path, expected] of files) {
-    if (path === marker) continue;
+    if (path === marker || path === cname) continue;
     const url = path === "index.html" ? siteUrl : siteUrl + path;
     const response = await fetcher(url, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000) });
-    if (response.status !== 200 || !response.body) {
+    if (response.status !== 200 || !response.body || (response.url && response.url !== url)) {
       await response.body?.cancel();
       throw new Error("The live release did not return an approved path with HTTP 200: " + path);
     }
@@ -241,14 +247,14 @@ async function main() {
   const state = await verifyPagesWorktree(project, target);
   if (command === "prepare") {
     await preparePages(target, files, state);
-    console.log("Prepared the verified site and an empty .nojekyll. Review and stage in the publishing worktree.");
+    console.log("Prepared the verified site, .nojekyll and approved CNAME. Review and stage in the publishing worktree.");
     return;
   }
   await verifyWorktreeFiles(target, candidateTree(files, state.format), state.format);
   if (command === "verify-staged") {
     if (state.head !== state.remote) throw new Error("Refresh the publishing branch from origin before committing.");
     verifyGitSnapshot(git(target, ["ls-files", "--stage", "-z"]), files, state.format, true);
-    console.log("Staged Git bytes match the verified site and .nojekyll.");
+    console.log("Staged Git bytes match the verified site and hosting files.");
   } else {
     if (!state.head) throw new Error("Commit the verified publishing changes first.");
     verifyParents(git(target, ["rev-list", "--parents", "-n", "1", state.head]), state);

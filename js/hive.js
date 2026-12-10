@@ -4,6 +4,7 @@ import { formatStorageSize } from "./storage-size.js";
 import { reportDiagnostic, reportServiceState } from "./logger.js";
 import { signedRequestFingerprint } from "./requests.js";
 import { compactAction } from "./content-cards.js";
+import { cooldownMessage, reservePublicationDiscovery } from "./resource-protection.js";
 
 const get = (id) => document.getElementById(id);
 const byteCount = (value) => typeof value === "string" && /^\d{1,24}$/.test(value);
@@ -11,13 +12,19 @@ const count = (value) => Number.isSafeInteger(value) && value >= 0;
 const disabledMessage = "Founding Hive is disabled in this local session.";
 class HiveDisabledError extends Error {}
 
+function localPublisherSite() {
+  const policy = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content;
+  return location.hostname === "127.0.0.1" && location.protocol === "http:" &&
+    policy?.split(";").some(directive => directive.trim() === "form-action 'self'");
+}
+
 function reportOverviewFailure(fields) {
   reportDiagnostic({ component: "founding-hive", operation: "refresh-overview", ...fields });
 }
 
 /* START: Local publisher access and request receipts */
 export async function localHive(path = "", { method = "GET", envelope, query, feed = false } = {}) {
-  if (location.hostname !== "127.0.0.1" || location.protocol !== "http:") {
+  if (!localPublisherSite()) {
     throw new Error("Publisher statistics and submission are available on the publisher’s local site.");
   }
   const url = new URL(`./api/hive${path}`, location.href);
@@ -102,7 +109,7 @@ function describeReceipt(receipt) {
   }
 }
 
-export function initializeHive() {
+export function initializeHive(refreshPublicPublication) {
   const overview = get("hive-overview");
   const notices = get("hive-service-status");
   const tiles = get("hive-publisher-stats");
@@ -128,8 +135,14 @@ export function initializeHive() {
     }
   }
 
-  async function refresh() {
+  async function refresh({ manual = false } = {}) {
     if (loading) return;
+    const localSite = localPublisherSite();
+    if (!localSite && !manual) {
+      showAvailability(false);
+      showMessage(notices, "Live publisher measurements are unavailable here. Refresh Hive checks the signed public publication.");
+      return;
+    }
     loading = true;
     refreshButton.disabled = true;
     overview.dataset.refreshing = "true";
@@ -137,6 +150,19 @@ export function initializeHive() {
     notices.classList.remove("sr-only");
     showMessage(notices, "Checking Founding Hive measurements…");
     try {
+      if (!localSite) {
+        showMessage(notices, "Checking the signed public publication…");
+        showMessage(notices, await refreshPublicPublication());
+        return;
+      }
+      if (manual) {
+        const nextAt = await reservePublicationDiscovery();
+        if (nextAt) {
+          showMessage(notices, (lastChecked === null ? "" : `Showing measurements from ${formatRequestDate(lastChecked)}. `) +
+            cooldownMessage(nextAt));
+          return;
+        }
+      }
       const result = await localHive();
       if (!result || !["accepted", "pending", "uniqueAccepted", "checkedAt"].every((field) => count(result[field])) ||
           !["donation", "reserved", "remainingDonation", "uniqueAcceptedBytes"].every((field) => byteCount(result[field])) ||
@@ -178,7 +204,7 @@ export function initializeHive() {
       for (const listener of overviewListeners) listener(accepted);
     }
   }
-  refreshButton.addEventListener("click", () => void refresh());
+  refreshButton.addEventListener("click", () => void refresh({ manual: true }));
 
   function updateRequestActions(section, state) {
     const expired = Number(section.dataset.hiveExpiresAt) <= Date.now() / 1000;

@@ -1,6 +1,6 @@
 # PinHive release and rollback
 
-The v0.9.30 candidate is a static website. The public artifact has no Kubo, companion, operator, ledger, or public Founding Hive submission service. Browser-local actions such as verifying an import, preparing an off-chain signature, saving browser data, and explicitly exporting JSON still work. Serving an artifact and approving a live deployment are separate operations.
+The v0.9.31 candidate is a static website. The public artifact has no Kubo, companion, operator, ledger, or public Founding Hive submission service. Browser-local actions such as verifying an import, preparing an off-chain signature, saving browser data, and explicitly exporting JSON still work. Serving an artifact and approving a live deployment are separate operations.
 
 ## Build and verify locally
 
@@ -19,11 +19,11 @@ npm run release:verify
 
 Supply the original public publication JSON fixture through `PINHIVE_PUBLICATION_FILE` to run its exact-byte import/export regression without a skip. Use the independently verified revision-one bytes. Keep live keys, service credentials, and Kubo outside the test environment. Compare the regenerated vendor files with the reviewed release sources.
 
-`release:build` checks tracked paths for names associated with private artifacts, reads only the explicit public allowlist in `tools/release.mjs`, rejects file links, and creates `release/pinhive-v0.9.30/`. It refuses to overwrite an existing output. Starting in v0.9.29, the builder normalizes CRLF to LF in public text files so the manifest can be reproduced from a reviewed Windows or Linux checkout. Binary assets are copied byte for byte. `release:verify` checks exact paths, byte counts, SHA-256 hashes, and the expected policies. The ordered JSON has no path-dependent or time-dependent fields. Record the manifest digest before approving distribution. Verify retained artifacts under their original rules with `npm run release:verify -- 0.9.29`, `npm run release:verify -- 0.9.28` or `npm run release:verify -- 0.9.27`.
+`release:build` checks tracked paths for names associated with private artifacts, reads only the explicit public allowlist in `tools/release.mjs`, rejects file links, and creates `release/pinhive-v0.9.31/`. It refuses to overwrite an existing output. Starting in v0.9.29, the builder normalizes CRLF to LF in public text files so the manifest can be reproduced from a reviewed Windows or Linux checkout. Binary assets are copied byte for byte. `release:verify` checks exact paths, byte counts, SHA-256 hashes, and the expected policies. The ordered JSON has no path-dependent or time-dependent fields. Record the manifest digest before approving distribution. Verify retained artifacts under their original rules with `npm run release:verify -- 0.9.30`, `npm run release:verify -- 0.9.29` or the corresponding previous version.
 
 Run `node tools/release.mjs check-paths` to check the tracked inventory separately. The check reports a count and reads no file contents. Review flagged filenames locally. The check complements the explicit public allowlist and a history and content review. Keep real encrypted environment files private. Use the documented `.env.example`, `.env.sample` or `.env.template` naming for public placeholder templates. The matching `.gpg` and `.age` forms are reserved for encrypted templates that contain synthetic material only.
 
-The earlier v0.9.30 candidates remain in their existing directories. `release/pinhive-v0.9.30-audit-discovery/` is a previously verified checkpoint for separate owner review. The current development checkout still requires final candidate qualification. The Pages workflow selects the standard versioned directory and checks it against the source being approved. Preserve all retained candidates.
+The v0.9.30 candidates remain in their existing directories. The Pages workflow selects the standard versioned directory and checks it against the source being approved. The approved sequence 2 static checkpoint is in `release/pinhive-v0.9.31-signed-audit/`. Keep the existing v0.9.31 candidate intact when placing the signed-audit artifact at the standard path for publishing. Live external audit discovery remains disabled.
 
 ```sh
 node --input-type=module -e "import { verifyRelease } from './tools/release.mjs'; console.log((await verifyRelease('release/pinhive-v0.9.30-audit-discovery', '0.9.30')).files.length, 'verified public files')"
@@ -32,7 +32,7 @@ node --input-type=module -e "import { verifyRelease } from './tools/release.mjs'
 The build writes the final size of the allowlisted `site/` bytes into a fixed-width HTML field and verification checks it against the manifest. The development server calculates the same size from the current source when serving its HTML and retains the local connection policy. A source tree with missing release inputs shows “Build size unavailable.” Release CID and independent copy counts require separately verified evidence. The immutable site contains no embedded CID for itself.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 release/pinhive-v0.9.30/manifest.json
+Get-FileHash -Algorithm SHA256 release/pinhive-v0.9.31/manifest.json
 ```
 
 Publish **only** the contents of `site/`. It contains the entry HTML, CSS, referenced logo, frontend modules, trusted checkpoint module, checked-in browser bundle and attribution notices. The sibling `manifest.json` is release evidence and `headers.json` is an operator input. They stay outside the web root. Git exclusions protect developer files from staging. Packaging uses a separate positive allowlist and never copies a directory from the source tree wholesale. Review the approved frontend files for accidental secrets and verify the artifact from a separate copy before publishing. The manifest compares a set of bytes with a record. Record or distribute its digest through an authenticated channel separately from the artifact.
@@ -43,9 +43,9 @@ The 128 × 128 transparent PNG is a checked-in derivative for the header and fav
 
 ## GitHub Pages test host
 
-Keep the full open-source project on `master`. Publish the verified contents of `release/pinhive-v<VERSION>/site/` at the root of a separate `gh-pages` branch. Its only extra file is an empty `.nojekyll`, which tells GitHub Pages to skip Jekyll processing. Keep that marker out of the application manifest and the IPFS directory. GitHub runs its managed Pages deployment. Local builds remain the source of release bytes. [GitHub Pages source settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+Keep the full open-source project on `master`. Publish the verified contents of `release/pinhive-v<VERSION>/site/` at the root of the separate `gh-pages` branch. The two hosting-only files are an empty `.nojekyll` and `CNAME` containing the exact approved bytes `pinhive.xyz` with no trailing newline. Both stay outside the application manifest and IPFS directory. The publishing tool preserves the approved CNAME in updates and rollbacks and verifies HTTPS at the custom domain. [GitHub Pages source settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
-The initial branch-based deployment at `5b135487` served the development repository root. The v0.9.29 cutover to `gh-pages` passed the live audit at commit `0a3f5620dcf0346bc16820870284622f13d1e4c9`. GitHub Pages remains a test host. Its project URL shares a hostname and the required HTTP headers have not been qualified. The approved `headers.json` stays outside its web root. The dedicated HTTPS origin, response policy, and independent discovery remain Stage A gates. [Pages deployment run](https://github.com/GeoffStengel/pin_hive/actions/runs/48156225841) · [Follow-up audit](QUALITY_AUDIT.md#v0929-live-pages-follow-up)
+The initial branch-based deployment at `5b135487` served the development repository root. The v0.9.29 cutover to `gh-pages` passed the live audit at commit `0a3f5620dcf0346bc16820870284622f13d1e4c9`. The operator subsequently reported that v0.9.30 is served from the custom domain. GitHub Pages remains a test host. The approved `headers.json` stays outside its web root. The custom origin's actual response policy, same-origin rollback and independent discovery remain Stage A gates. [Pages deployment run](https://github.com/GeoffStengel/pin_hive/actions/runs/48156225841) · [Follow-up audit](QUALITY_AUDIT.md#v0929-live-pages-follow-up)
 
 ### One-time owner setup
 
@@ -161,7 +161,7 @@ Run once after the managed Pages run succeeds. It uses normal TLS validation, no
 node tools/pages.mjs verify-live "$VERSION" "$SHA" "${ROLLBACK[@]}"
 ```
 
-Open the public `/pin_hive/` site in a fresh wallet-free profile. Check the displayed version, navigation and Explore checkpoint. Record the Pages run, verified commit, digest and time. If any path or hash differs, stop and inspect the configured source and the completed run. Apply the separate HTTPS host qualification below before Stage A.
+Open `https://pinhive.xyz/` in a fresh wallet-free profile. Check the displayed version, navigation and Explore checkpoint. Record the Pages run, verified commit, digest and time. If any path or hash differs, stop and inspect the configured source and the completed run. Apply the separate HTTPS host qualification below before Stage A.
 
 ### Roll back without rewriting history
 
@@ -258,9 +258,9 @@ The Founding Hive independent discovery pilot is **9 of 12**. Do the following o
 
 ### v0.9.30 readiness
 
-The two-node preservation audit and automatic dashboard load have been verified locally. The Pi's boot recovery and restricted SSH checks passed. The Windows read-only task is configured and its first scheduled run still needs verification. Signing and publication remain manual. [Operator evidence](QUALITY_AUDIT.md#operator-verification-and-outstanding-checks)
+At the v0.9.30 qualification checkpoint, the two-node preservation audit and automatic dashboard load had been verified locally. Pi boot recovery and restricted SSH checks passed. The Windows read-only task had been configured and its first scheduled run awaited verification. Signing and publication remain manual. [Operator evidence](QUALITY_AUDIT.md#operator-verification-and-outstanding-checks)
 
 - **Candidate qualification.** Select and approve exact artifact bytes, manifest, and public file allowlist. Preserve rollback artifacts and verify the selected candidate after any approved build. This documentation update does not change release bytes.
 - **Discovery.** Complete the three independent Founding Hive checks above. Qualify browser-readable public preservation audit discovery and fallback independently before enabling the production audit source. Initial local dashboard loading establishes no live automatic advancement.
 - **Hosting.** Qualify the final dedicated HTTPS origin, headers, MIME, loopback exclusion, private-path 404s, and same-origin rollback. GitHub Pages remains a test host until the applicable requirements pass.
-- **Recovery and distribution.** The separate website IPNS identity remains unpublished. The four encrypted key backups and isolated recovery tests passed, and encrypted recovery state and ledger snapshots were verified. A separate physical backup remains pending. Live recovery, independent release preservation, publication of the website identity, and production deployment require their own checks and operator approval. [Roadmap and gates](ROADMAP.md#public-beta-security-gates)
+- **Recovery and distribution.** The separate website IPNS identity was unpublished at that checkpoint. The operator has since reported publishing it and resolving the v0.9.30 CID on the second node. The four encrypted key backups and isolated recovery tests passed, and encrypted recovery state and ledger snapshots were verified. A separate physical backup remains pending. Live recovery, independent release preservation and production deployment require their own checks and operator approval. [v0.9.31 operator context](QUALITY_AUDIT.md#v0931-public-discovery-and-resource-protection) · [Roadmap and gates](ROADMAP.md#public-beta-security-gates)

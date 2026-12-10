@@ -1,5 +1,15 @@
 # PinHive v0.9.5 quality and security audit
 
+## v0.9.31 public discovery and resource protection
+
+The operator reports GitHub Pages at `pinhive.xyz`, two offline-verified recursive copies of the v0.9.30 site, and successful resolution of the separate website IPNS name on the second node. The operator verified all 42 site files against the 931,746-byte approved release and recovered content after connecting the LAN nodes directly. Independent public discovery and independent administration remain unverified. These website copies are separate from the signed 51-byte raw-block audit and are excluded from the audit counts.
+
+The v0.9.31 signed-audit candidate embeds the operator-approved sequence 2 checkpoint. The live external audit source remains unset. A fresh, wallet-free browser displayed two verified nodes under one operator, two copies, 51 unique bytes and 102 replicated bytes with gateway discovery unavailable. A second browser check after expiry showed historical observations and cleared the current figures. The approved current release CID is still required before enabling the Preserve PinHive copy and pin buttons. [Audit fallback and directory evidence](COMMUNITY_FEED_PROTOCOL.md#same-origin-audit-checkpoint) · [Network budgets](DESIGN_GUIDELINES.md#network-operation-budgets)
+
+Final qualification passed 127 automated and 67 isolated Edge tests with zero failures or skips. The v0.9.31 artifact contains 43 public files totaling 941,690 bytes, an increase of 9,944 bytes (1.07%) over approved v0.9.30. Manifest SHA-256 `756c4501493576528285dbaf835a2b18b99648845c50215d0de6558f50ce3d04`. Source reproducibility, the exact public allowlist and the production policy passed. The Pages selection adds only the empty `.nojekyll` and the exact custom-domain CNAME outside the IPFS artifact. No live deployment or independent public discovery was performed.
+
+The separately verified signed-audit artifact contains 43 files and 942,845 bytes. Manifest SHA-256 `70e66768eaf8ed17c2785dc1347a2f47f2c4c924a1b2a287edd659bb7441d869`. The checkpoint first loses freshness at 2026-12-11 04:30:01 UTC. The original v0.9.31 candidate remains intact.
+
 ## v0.9.30 Community Storage and first-time use
 
 ### Community Storage evidence

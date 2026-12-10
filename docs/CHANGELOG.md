@@ -3,6 +3,12 @@
 
 All notable project changes are documented here.
 
+## [0.9.31] - 2026-12-09
+
+- Prepare a same-origin signed preservation checkpoint with exact CID, verifier, sequence and expiry checks. The public checkpoint and live audit source remain unset.
+- Share a rolling browser budget across automatic and manual publication discovery. Add cooldown feedback and authenticated companion limits for expensive observations.
+- Preserve the exact custom-domain CNAME during Pages updates and rollbacks. Keep hosting metadata outside the immutable IPFS site.
+
 ## [0.9.30] - 2026-12-08
 
 - Add a wallet-free Community Storage dashboard with signed Founding Hive request counts and visible limits for unverified storage metrics.
