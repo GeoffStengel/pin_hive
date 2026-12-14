@@ -30,6 +30,12 @@ Open `http://127.0.0.1:8000`. For optional confirmed feed publication or manual 
 
 Keep one active writer and retain private backups of the ledger. Files use temporary writes, an exclusive lock, and replacement on success. If a hard interruption leaves a `.lock` file, confirm every writer has stopped and check the saved ledger before removing that lock. Existing browser records and Kubo pins live separately from this ledger.
 
+### Local admission under load
+
+At 100 active requests the publisher returns HTTP 507 before performing another eligibility lookup or size measurement. This also defers checks for pending submissions while full. Existing accepted or cancelled submissions still report their prior decisions. A busy request endpoint returns HTTP 429 with a bounded Retry-After hint. Status lookup remains available. Do not automatically resend a submission after a timeout. Check the exact wallet, request ID and fingerprint first.
+
+The local snapshot endpoint may reuse one verified result within the same creation second. Ledger changes discard it. An expiry or ledger change during generation requires a fresh check. No cached result supplies wallet eligibility or preservation evidence.
+
 ## Configure automatic publication discovery
 
 The pilot checkout contains the operator-verified public IPNS name, signing wallet and raw version-1 Publication CID in `FOUNDING_PUBLICATION_SOURCE` in `js/config.js`. Explore can recover the exact original bytes from a bundled public copy before checking the name. A fresh profile can browse without a wallet or IPFS Desktop. Recovery establishes the checkpoint. Independent discovery of a subsequent live revision is still outstanding. The admission ledger and acceptance totals stay separate from the publication. [Checkpoint rules and discovery](COMMUNITY_FEED_PROTOCOL.md#network-discovery-and-trust)

@@ -22,7 +22,9 @@ import { clearDiagnosticReports, diagnosticReports } from "../js/logger.js";
 import { createRequestStore } from "../js/request-store.js";
 import { parseLocalPreview } from "../js/preview-text.js";
 import { nextPublication } from "../js/publication-history.js";
-import { verifySavedPublication } from "../js/feed-publication.js";
+import { verifySavedPublication, inspectPublicationSnapshot } from "../js/feed-publication.js";
+import { assertPinScope, publicationSession } from "../js/local-pinning.js";
+import { canReadDashboard, dashboardAccess } from "../js/node-activity.js";
 import { formatStorageSize } from "../js/storage-size.js";
 import { calculateStoragePlan, parsePlanMegabytes, planMegabytes, readStoragePreference } from "../js/storage-plan.js";
 import { createSignedAudit } from "../tools/preservation-audit.mjs";
@@ -32,10 +34,32 @@ import {
 } from "../tools/preservation-renewal.mjs";
 import {
   createRequest, currentUnixTime, makeSignedEnvelope, parseRequestContent,
-  REQUEST_DOMAIN, REQUEST_TYPES, requireValidSignature
+  REQUEST_DOMAIN, REQUEST_TYPES, requireValidSignature, signedRequestFingerprint
 } from "../js/requests.js";
 
 const cid = "bafkreig6g5k5tu5k6vgwvwstzn6lzppjtoxzdzczb4fthrcfngetoz4klm";
+
+test("private dashboard checks two independent live issuers and rejects replacements", () => {
+  let lease = null, proof = null;
+  const native = () => lease, wallet = () => proof;
+  const allowed = () => dashboardAccess(native, wallet);
+  assert.equal(allowed(), false);
+  proof = Object.freeze({});
+  assert.equal(allowed(), false);
+  lease = "approved-local-tab";
+  assert.equal(allowed(), true);
+  assert.equal(canReadDashboard(native), false); // No wallet controller mounted.
+  proof = null;
+  assert.equal(allowed(), false);
+  assert.equal(native(), "approved-local-tab");
+  assert.equal(dashboardAccess(native, () => true), false);
+  assert.equal(dashboardAccess(native, () => ({})), false);
+  proof = Object.freeze({});
+  assert.equal(dashboardAccess(() => true, wallet), false);
+  assert.equal(dashboardAccess(native, () => { lease = "different-tab"; return proof; }), false);
+  assert.equal(dashboardAccess(native, () => { lease = null; return proof; }), false);
+  assert.equal(allowed(), false);
+});
 
 test("publication resource budget shares admission across reloads, reserves manual capacity, and rolls off by time", () => {
   let at = 1_000_000;
@@ -350,17 +374,78 @@ test("automatic audit lookup uses the configured trust and bounded fallback, ret
   assert.equal(summarizePreservationAudit(cached.audit, now), null);
 });
 
+test("publication approval follows one pairing, node and exact review, with no replay", async () => {
+  let generation = "1/1", sends = 0;
+  const session = publicationSession(() => generation);
+  const nodeId = "QmZWmkZfpK4XGRwF6NsnMx8CCE1QEndheLK1Aps36d4Yaz";
+  const intent = { cid: checkpointCid, nodeId, confirmation: "f".repeat(64) };
+  const send = data => {
+    sends++;
+    assert.ok(data.confirmation === intent.confirmation && data.cid === checkpointCid);
+    return { state: "published", nodeId, cid: checkpointCid };
+  };
+  const first = session.prepare(intent);
+  assert.deepEqual(Object.keys(first), ["cid", "nodeId"]);
+  assert.ok(Object.isFrozen(first));
+  await assert.rejects(session.publish({ ...first }, send), /Review this publication/);
+  session.discard(first);
+  await assert.rejects(session.publish(first, send), /Review this publication/);
+  for (const next of ["2/1", "2/3"]) {
+    const pending = session.prepare(intent);
+    generation = next;
+    await assert.rejects(session.publish(pending, send), /Connection changed/);
+  }
+  assert.equal(sends, 0);
+  const pending = session.prepare(intent);
+  const late = session.publish(pending, send);
+  generation = "2/4";
+  await assert.rejects(late, /result is unknown/);
+  await assert.rejects(session.publish(pending, send), /Review this publication/);
+  assert.equal(sends, 1);
+  const reviewed = session.prepare(intent);
+  const accepted = session.publish(reviewed, send);
+  await assert.rejects(session.publish(reviewed, send), /Review this publication/);
+  assert.equal((await accepted).state, "published");
+  assert.equal(sends, 2);
+});
+
 test("saved publication verification binds the exact bytes, signatures, and offline result", async () => {
   const text = new TextDecoder().decode(checkpointBytes);
   const parsed = await parseFeedJson(text);
   const report = { ...parsed, publication: { cid: checkpointCid } };
   assert.deepEqual(await verifySavedPublication(report), { local: "unchecked", signed: true });
+  assert.deepEqual(await inspectPublicationSnapshot(report), {
+    cid: checkpointCid, bytes: checkpointBytes.length, signed: true, count: parsed.entries.length,
+    expired: parsed.entries.filter(entry => entry.status === "expired").length
+  });
+  const changed = { ...report };
+  const reviewing = inspectPublicationSnapshot(changed);
+  changed.text += "\n";
+  await assert.rejects(reviewing, /does not match its publication identity/);
   assert.deepEqual(await verifySavedPublication(report, async (requested) => {
     assert.equal(requested, checkpointCid);
     return checkpointBytes;
   }), { local: "verified", signed: true });
   assert.deepEqual(await verifySavedPublication(report, async () => encoder.encode(text + "\n")),
     { local: "mismatch", signed: true });
+  const alteredBytes = new Uint8Array(checkpointBytes);
+  alteredBytes[0] ^= 1;
+  assert.deepEqual(await verifySavedPublication(report, async () => alteredBytes),
+    { local: "mismatch", signed: true });
+  assert.deepEqual(await verifySavedPublication(report, async () => text),
+    { local: "unavailable", signed: true });
+  for (const failure of [false, true]) {
+    const changing = { ...report, publication: { ...report.publication, nodeId: "first" } };
+    let attempts = 0;
+    await assert.rejects(verifySavedPublication(changing, async requested => {
+      attempts++;
+      assert.equal(requested, checkpointCid);
+      changing.publication.nodeId = "second";
+      if (failure) throw Object.assign(new Error("missing"), { status: 404 });
+      return checkpointBytes;
+    }), /does not match its publication identity/);
+    assert.equal(attempts, 1);
+  }
   assert.deepEqual(await verifySavedPublication(report, async () => { throw Object.assign(new Error(), { status: 404 }); }),
     { local: "missing", signed: true });
   assert.deepEqual(await verifySavedPublication(report, async () => { throw new Error("deadline"); }),
@@ -449,6 +534,31 @@ test("publication versions use only the same wallet's verified, unambiguous reta
   const first = await report(1);
   const draft = await report(2, { parent: first, retained: false });
   const second = await report(2, { parent: first });
+  // Reuse this synthetic signed chain for the host's separate review.
+  const { contentReview } = await import("../connect/observer/history.mjs");
+  const live = new AbortController();
+  const host = contentReview({ expectedNode: Buffer.alloc(32, 3), signal: live.signal,
+    preferences: { archiveBytes: 8192, encodedBytes: 8000, verificationBytes: 24576, blocks: 1, milliseconds: 5000 } });
+  const snapshot = record => ({ text: record.text, cid: record.publication.cid, feedId: record.feed.feedId });
+  const review = (record, parent, address = wallet.address) =>
+    host.reviewPublication(snapshot(record), address, parent, live.signal);
+  const start = await review(first, null);
+  assert.equal(start.sequence, 1);
+  assert.equal(start.writeAuthorized, false);
+  const next = await review(second, snapshot(first));
+  assert.equal(next.sequence, 2);
+  assert.equal(next.cid, second.publication.cid);
+  assert.equal(next.bytes, encoder.encode(second.text).length);
+  assert.equal(next.publicationAuthorized, false);
+  assert.equal(next.contributionCredit, false);
+  await assert.rejects(review(first, undefined), /history/);
+  await assert.rejects(review(second, null), /history/);
+  await assert.rejects(review(second, snapshot(first), secondWallet.address), /selected publisher/);
+  await assert.rejects(review(second, { ...snapshot(first), text: first.text + "\n" }), /history/);
+  await assert.rejects(review(await report(3, { parent: first }), snapshot(first)), /history/);
+  await assert.rejects(review({ ...second, text: second.text + "\n" }, snapshot(first)), /Unexpected publication/);
+  live.abort();
+  await assert.rejects(review(second, snapshot(first)), { code: "cancelled" });
   assert.deepEqual(nextPublication([draft], wallet.address), { sequence: 1, previousSnapshotCid: "", previousFeedId: "" });
   assert.deepEqual(nextPublication([first, draft], wallet.address), {
     sequence: 2, previousSnapshotCid: first.publication.cid, previousFeedId: first.feed.feedId
@@ -522,6 +632,22 @@ test("remote pin reports stay local, deduplicate by label and CID, and can be re
   assert.throws(() => reports.save(cid, "\u202eunsafe"), /operator label/);
   await reports.remove(cidV0, "operator a");
   assert.equal(reports.list(cidV0).length, 0);
+});
+
+test("voluntary pinning binds a signed request to its exact root while personal pinning requires access", async () => {
+  const ticket = {};
+  const access = { assert(value) { if (value !== ticket) throw Error("Locked"); } };
+  const envelope = await signed("Volunteer");
+  const requestContext = { envelope, requester: wallet.address, fingerprint: signedRequestFingerprint(envelope) };
+  assert.doesNotThrow(() => assertPinScope({ cid, requestContext }, null, access));
+  assert.doesNotThrow(() => assertPinScope({ cid }, ticket, access));
+  assert.throws(() => assertPinScope({ cid }, null, access), /Locked/);
+  assert.throws(() => assertPinScope({ cid, requestContext: {} }, null, access));
+  assert.throws(() => assertPinScope({ cid: cidV0, requestContext }, null, access), /original community/);
+  for (const change of [{ requester: Wallet.createRandom().address }, { fingerprint: "wrong" },
+    { envelope: { ...envelope, signature: "0x" } }]) {
+    assert.throws(() => assertPinScope({ cid, requestContext: { ...requestContext, ...change } }, null, access));
+  }
 });
 
 async function signed(title, overrides = {}) {
@@ -1030,6 +1156,26 @@ test("gateway response sizes, redirects, HTTP errors, network failures, and time
   await assert.rejects(get(async (_, { signal }) => new Promise((resolve, reject) => {
     signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   }), 10), /timed out/);
+});
+
+test("configured publication retries once on transport failure and never retries invalid bytes", async () => {
+  const configuredName = "example.com";
+  const calls = [];
+  const cooldowns = new Map();
+  const query = (primary) => discoverFeed("ipns", configuredName, {
+    configuredName, knownCid: cid, cooldowns, fetcher: async (url, options) => {
+      assert.equal(options.redirect, "error");
+      assert.equal(options.credentials, "omit");
+      calls.push(url);
+      return url.startsWith("https://ipfs.io/") ? primary() : new Response(null, { headers: { "X-Ipfs-Roots": cid } });
+    }
+  });
+  await assert.rejects(query(() => new Response("bad bytes")), { code: "invalid-publication" });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(await query(() => new Response(null, { status: 429, headers: { "Retry-After": "60" } })), { unchangedCid: cid });
+  await query(() => assert.fail("primary cooldown ignored"));
+  assert.deepEqual(calls.slice(1), ["https://ipfs.io/ipns/example.com", "https://gateway.pinata.cloud/ipns/example.com",
+    "https://gateway.pinata.cloud/ipns/example.com"]);
 });
 
 test("IPNS hint lookup reports rate limits and opaque network failures without trying an immutable fallback", async () => {

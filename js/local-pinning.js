@@ -1,4 +1,5 @@
 import { cidIdentity, isKuboPeerId } from "./cid.js";
+import { parseUniqueJson } from "./json-input.js";
 import { LEGACY_PIN_CONTRIBUTIONS_KEY, PIN_CONTRIBUTIONS_KEY } from "./community-store.js";
 import {
   BANDWIDTH_ACCOUNTING_CAPABILITY, COMPANION_API_VERSION, COMPANION_HOST, COMPANION_PORT, COMPANION_SERVICE,
@@ -6,6 +7,7 @@ import {
   NODE_ACTIVITY_CAPABILITY, NODE_ACTIVITY_DEADLINE_MS, PIN_EVIDENCE_MAX_AGE_MS, PIN_ELIGIBLE_STATES
 } from "./companion-config.js";
 import { MAX_FEED_BYTES } from "./feeds.js";
+import { requireValidSignature, signedRequestFingerprint } from "./requests.js";
 import { action, element, setRequestMetadata, showMessage } from "./dashboard.js";
 import { dismissNotification, notify } from "./notifications.js";
 import { formatStorageSize } from "./storage-size.js";
@@ -83,7 +85,7 @@ async function readCompanionResponse(response, rawLimit) {
     if (Number(response.headers.get("content-length")) > limit) throw new CompanionResponseError("response-too-large");
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) return buffer ? buffer.subarray(0, bytes) : JSON.parse(text + decoder.decode());
+      if (done) return buffer ? buffer.subarray(0, bytes) : parseUniqueJson(text + decoder.decode());
       if (bytes + value.byteLength > limit) throw new CompanionResponseError("response-too-large");
       if (buffer) buffer.set(value, bytes);
       else text += decoder.decode(value, { stream: true });
@@ -123,6 +125,7 @@ async function companionCall(path, { data, snapshot, token, deadline = shortDead
   }
   try {
     if (response.ok && rawLimit && response.headers.get("content-type") !== "application/octet-stream") {
+      void response.body?.cancel().catch(() => {});
       throw new CompanionResponseError("bad-response");
     }
     body = await readCompanionResponse(response, response.ok ? rawLimit : undefined);
@@ -203,10 +206,183 @@ export function describeLocalPin(state) {
   return Object.hasOwn(outcomes, state) ? outcomes[state] : outcomes["verification-unavailable"];
 }
 
+// This walkthrough has no bridge, wallet, storage or node capability.
+function initializeNodeGuide() {
+  const get = name => document.getElementById("setup-" + name);
+  const guide = document.getElementById("node-walkthrough");
+  const dashboard = document.getElementById("storage-dashboard");
+  dashboard.removeAttribute("data-default-open");
+  dashboard.open = false;
+  document.getElementById("storage-preview").hidden = false;
+  const steps = [
+    {
+      label: "Get started", state: "Not connected", title: "Connect my node",
+      items: ["Install or open both apps on this PC.", "Verify your node, then compare codes before sharing."],
+      next: "Start setup"
+    },
+    {
+      label: "IPFS Desktop", state: "Open the app", title: "Open IPFS Desktop",
+      explain: "Already installed? Use Start or the tray to open your node.",
+      items: ["Find your public Peer ID under Status.", "Leave IPFS Desktop running."],
+      install: "Follow Get IPFS Desktop below. Choose the official installer for your system, run it and wait for the node to start."
+    },
+    {
+      label: "Connect", state: "Open the app", title: "Open PinHive Connect",
+      explain: "Open PinHive Connect on this PC or restore it from the tray.",
+      items: ["Select Check IPFS Desktop if needed.", "Choose Set up my node. Already verified? Skip ahead to authorization."],
+      install: "Connect is currently available for local testing only. If you have an approved build, keep its files together and open PinHiveConnect.exe. There is no public installer yet."
+    },
+    {
+      label: "Verify node", state: "Check identity", title: "Verify your node",
+      explain: "In IPFS Desktop, open Status and copy the public Peer ID.",
+      items: ["Paste it in Connect. Check the ID and confirm its source. Never paste a private key.", "Select Verify my node. If the ID doesn’t match, stop and review Settings."],
+      next: "Continue to access"
+    },
+    {
+      label: "Authorize", state: "Awaiting authorization", title: "Compare the codes",
+      explain: "Choose Connect to PinHive or Verify and connect in the app. Use the tab it opens.",
+      items: ["Compare the address and code. Reject any mismatch or unexpected request.", "Approve in Connect. Only the approved tab can show your readings."]
+    }
+  ];
+  let index = 0;
+  const install = get("install");
+  const links = guide.querySelector(".setup-links");
+  const back = get("back");
+  const next = get("next");
+  const access = get("access");
+  const connectDownload = get("connect-download");
+  const downloadNote = get("download-note");
+  function showDownloadNote(show) {
+    downloadNote.hidden = !show;
+    connectDownload.setAttribute("aria-expanded", String(show));
+  }
+  connectDownload.addEventListener("click", () => showDownloadNote(downloadNote.hidden));
+  if (document.getElementById("connect-trial-website")) {
+    // The packaged site's status client owns the tab-local access popover.
+    access.setAttribute("aria-haspopup", "dialog");
+  } else {
+    access.addEventListener("click", () => {
+      get("feedback").textContent = "This website is open as a guest. Check the local tab opened by PinHive Connect for approved readings.";
+    });
+  }
+  function render(focus, backTop) {
+    const step = steps[index];
+    const awaiting = index === steps.length - 1;
+    get("state").textContent = step.state;
+    get("position").textContent = `Step ${index + 1} of 5 · ${step.label}`;
+    guide.querySelectorAll(".setup-progress span").forEach((bar, i) => {
+      bar.className = i < index ? "done" : i === index ? "current" : "";
+    });
+    const title = get("title");
+    title.textContent = step.title;
+    get("intro").hidden = index !== 0;
+    showDownloadNote(false);
+    get("explain").hidden = index === 0;
+    get("explain").textContent = step.explain ?? "";
+    get("instructions").replaceChildren(...step.items.map(text => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }));
+    install.open = false;
+    links.style.removeProperty("margin-bottom");
+    install.hidden = !step.install;
+    get("install-help").textContent = step.install ?? "";
+    get("desktop-link").hidden = index !== 1;
+    get("peer-help").hidden = index !== 3;
+    get("skip").hidden = awaiting;
+    get("summary").hidden = access.hidden = !awaiting;
+    next.hidden = awaiting;
+    get("feedback").textContent = "";
+    back.hidden = !index;
+    next.textContent = step.next ?? "Continue";
+    if (focus) {
+      title.focus({ preventScroll: true });
+      const viewport = guide.closest(".site-scroll-area");
+      // Keep a repeated pointer click on Back when text wraps. Keyboard users
+      // and the first step always return to the heading.
+      if (viewport && backTop !== undefined && !back.hidden) {
+        viewport.scrollTop += back.getBoundingClientRect().top - backTop;
+        // At scrollTop zero, reserve the space lost to a shorter wrapped line.
+        const gap = backTop - back.getBoundingClientRect().top;
+        if (gap > 1 && gap <= 48) links.style.marginBottom = gap + "px";
+      } else if (viewport && (guide.getBoundingClientRect().top < viewport.getBoundingClientRect().top ||
+          guide.querySelector(".setup-actions").getBoundingClientRect().bottom > viewport.getBoundingClientRect().bottom)) {
+        viewport.scrollTop += guide.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12;
+      }
+    }
+  }
+  get("skip").addEventListener("click", () => {
+    index = steps.length - 1;
+    render(true);
+  });
+  get("restart").addEventListener("click", () => {
+    get("reconnect").hidden = true;
+    guide.hidden = false;
+    index = 0;
+    render(true);
+  });
+  install.addEventListener("toggle", () => {
+    install.querySelector("summary").textContent = install.open ? "Hide installation steps" : "Show installation steps";
+  });
+  back.addEventListener("click", event => {
+    const backTop = event.detail > 0 && !install.open ? back.getBoundingClientRect().top : undefined;
+    index = Math.max(0, index - 1);
+    render(true, backTop);
+  });
+  next.addEventListener("click", () => {
+    if (index === steps.length - 1) return;
+    index++;
+    render(true);
+  });
+  render(false);
+  guide.hidden = false;
+}
+
+/* START: One reviewed legacy publication per pairing and node generation.
+   The dialog gets a display record only. This grants no Connect access. */
+export function publicationSession(revision) {
+  let pending;
+  function discard(review) {
+    if (pending?.review === review) pending = undefined;
+  }
+  function prepare({ cid, nodeId, confirmation }) {
+    if (typeof confirmation !== "string" || !secretPattern.test(confirmation) ||
+        !isKuboPeerId(nodeId) || typeof cid !== "string" || !cid) {
+      throw new Error("Invalid publication review.");
+    }
+    const review = Object.freeze({ cid, nodeId });
+    pending = { review, confirmation, generation: revision() };
+    return review;
+  }
+  async function publish(review, send) {
+    const request = pending;
+    if (!request || review !== request.review) throw new Error("Review this publication again.");
+    discard(review);
+    if (revision() !== request.generation) throw new Error("Connection changed. Review this publication again.");
+    const result = await send({ cid: review.cid, confirmation: request.confirmation });
+    if (revision() !== request.generation) {
+      throw new Error("Connection changed during publication. The result is unknown. Verify the original snapshot.");
+    }
+    return result;
+  }
+  return Object.freeze({ prepare, discard, publish });
+}
+/* END: One reviewed legacy publication */
+
+// Bind voluntary pinning to the signed request instead of trusting a mode flag.
+export function assertPinScope({ cid, requestContext }, ticket, access) {
+  if (!requestContext) return access.assert(ticket);
+  const { envelope, requester, fingerprint } = requestContext;
+  const author = requireValidSignature(envelope);
+  if (author.toLowerCase() !== requester.toLowerCase() || signedRequestFingerprint(envelope) !== fingerprint ||
+      cidIdentity(envelope.request.cid) !== cidIdentity(cid)) throw Error("Review the original community request again.");
+}
+
 export function initializeLocalPinning({
   openConnection, contributions, onContributionsChanged, onNodeChanged, onPinCompleted, onInventoryCapabilityChanged,
   onActivityCapabilityChanged, returnToPinEntry, resumePin, openManual,
-  returnToExplore, describeStorageFit
+  returnToExplore, describeStorageFit, access
 }) {
   const get = (id) => document.getElementById(id);
   const panel = get("local-pin-panel");
@@ -256,7 +432,28 @@ export function initializeLocalPinning({
   const resultDetails = get("local-pin-result-details");
   const changeCid = get("change-pin-cid");
   const exploreButton = get("return-to-explore");
-  const supported = location.protocol === "http:" && location.hostname === COMPANION_HOST && Boolean(location.port);
+  const statusOnly = location.origin === "http://127.0.0.1:49770" &&
+    document.documentElement.dataset.connectStatus === "local-read-v1";
+  const supported = !statusOnly && location.protocol === "http:" && location.hostname === COMPANION_HOST && Boolean(location.port);
+  document.documentElement.dataset.localPinInterface = supported ? "terminal" : statusOnly ? "native" : "guest";
+  if (!supported) {
+    const steps = get("node-setup-template").content;
+    get("my-pins-guest").after(steps.cloneNode(true));
+    initializeNodeGuide();
+  }
+  if (!supported && !statusOnly) {
+    get("pin-preview-empty").querySelector("strong").textContent = "Browse without a wallet";
+    get("pin-preview-empty").querySelector(".muted-note").textContent =
+      "Use Check CID health to test public availability. Local previews are unavailable on the public site.";
+    const inspect = get("preview-entered-cid");
+    inspect.textContent = "Inspect CID";
+    inspect.removeAttribute("aria-expanded");
+    inspect.setAttribute("aria-controls", "pin-cid-message");
+    pinStartButton.disabled = true;
+    get("pin-device-description").textContent = "Use IPFS Desktop to pin locally. This site cannot change your pins.";
+    get("my-pins-guest").hidden = false;
+    get("personal-guest").hidden = false;
+  }
   let token = null;
   let connectionCheck;
   let lastConnectionCheck = -Infinity;
@@ -440,6 +637,7 @@ export function initializeLocalPinning({
     for (const button of [pinStartButton, checkConnection, pairingPhrase, pairButton, forgetButton, reviewButton, checkButton, confirmButton, cancelButton]) {
       button.disabled = busy;
     }
+    if (!supported) pinStartButton.disabled = true;
     for (const button of document.querySelectorAll("[data-connect-companion]")) {
       button.textContent = nodeId ? "IPFS Desktop settings" : connectionLabels[connecting ? "connecting" : "ready"];
     }
@@ -534,6 +732,8 @@ export function initializeLocalPinning({
   }
 
   let nodeRevision = 0;
+  const publicationRevision = () => pairingRevision + "/" + nodeRevision;
+  const publication = publicationSession(publicationRevision);
   let explicitInventory = false;
   let offlineReads = false;
   let activityReads = false;
@@ -646,7 +846,10 @@ export function initializeLocalPinning({
         if (!quiet && result?.state !== "kubo-unavailable") reportConnectionFailure("/node", {
           stage: "response", code: "unexpected-response", expected: "valid-node-id", observed: "malformed"
         });
-        const nodeMessage = nodeConnectionErrors.get(result?.reason) ?? outcomes["kubo-unavailable"];
+        const nodeMessage = result?.reason === "unsupported-version" && typeof result.version === "string" &&
+          /^\d{1,3}(?:\.\d{1,3}){2}[a-zA-Z0-9.+-]{0,48}$/.test(result.version)
+          ? `Kubo ${result.version} is not approved for this connection. Check IPFS Desktop or use the read-only PinHive Connect app.`
+          : nodeConnectionErrors.get(result?.reason) ?? outcomes["kubo-unavailable"];
         setConnection("unavailable", nodeMessage, { error: true, toast: !quiet });
       }
     } catch (error) {
@@ -672,6 +875,10 @@ export function initializeLocalPinning({
   }
 
   function startConnectionWatch() {
+    if (statusOnly) {
+      setConnection("disconnected", "PinHive Connect shares read-only measurements. Approve in the desktop app to see your pins. Use IPFS Desktop to pin new content.");
+      return;
+    }
     if (!supported) {
       setConnection("unavailable", "Open PinHive from its exact local 127.0.0.1 address to connect to IPFS Desktop.", { startup: true });
       return;
@@ -796,11 +1003,15 @@ export function initializeLocalPinning({
   }
 
   async function startPin() {
-    if (!selected || waitForActiveOperation("pin") || await needsConnection("pin")) return;
-    await beginConfirmation();
+    const selection = selected;
+    if (!selection) return;
+    const ticket = selection.requestContext ? null : access.require();
+    if (!ticket && !selection.requestContext) return;
+    if (waitForActiveOperation("pin") || await needsConnection("pin") || selected !== selection) return;
+    await beginConfirmation(ticket);
   }
 
-  async function beginConfirmation() {
+  async function beginConfirmation(ticket) {
     const selection = selected;
     await perform(async () => {
       if (!token || !selection || selection !== selected) return;
@@ -811,9 +1022,14 @@ export function initializeLocalPinning({
       const usedToken = token;
       const previousNode = nodeId;
       const cancellation = selection.cancellation.signal;
+      if (!selection.requestContext) await access.recheck(ticket);
+      cancellation.throwIfAborted();
+      if (selection !== selected || usedToken !== token || previousNode !== nodeId) return;
+      assertPinScope(selection, ticket, access);
       const result = await companionCall("/pin-intent", { data: { cid: selection.cid }, token: usedToken, cancellation });
       if (usedToken !== token) return;
       if (selection !== selected) return;
+      assertPinScope(selection, ticket, access);
       if (previousNode !== nodeId && result?.nodeId !== nodeId) {
         showResult("failure", describeLocalPin("node-changed"), true);
         return;
@@ -843,7 +1059,8 @@ export function initializeLocalPinning({
         else showResult("failure", describeLocalPin("node-changed"), true);
         return;
       }
-      intent = { selection, confirmation: result.confirmation, nodeId };
+      assertPinScope(selection, ticket, access);
+      intent = { selection, confirmation: result.confirmation, nodeId, ticket };
       const size = sizeObservations.get(cidIdentity(selection.cid));
       const { requestContext } = selection;
       const knownBytes = size?.bytes ?? (requestContext ? measuredSize(selection.cid) : null);
@@ -852,7 +1069,7 @@ export function initializeLocalPinning({
         ["CID", selection.cid],
         ["Content size", knownBytes == null ? "Unknown" : `${formatStorageSize(knownBytes)}${size ? "" : " previously measured"}`]
       ]);
-      storagePlan.textContent = requestContext ? describeStorageFit(knownBytes) : "Your storage allowance is an estimate.";
+      storagePlan.textContent = describeStorageFit(knownBytes, Boolean(requestContext));
       confirmationRequester.hidden = !requestContext;
       setRequestMetadata(confirmationRequester, requestContext ? [["Requester wallet", requestContext.requester]] : []);
       confirmationTechnical.open = false;
@@ -1018,15 +1235,17 @@ export function initializeLocalPinning({
 
   confirmButton.addEventListener("click", () => {
     if (!intent || !token || busy) return;
-    const { selection, confirmation: authorization, nodeId: expectedNode } = intent;
+    const { selection, confirmation: authorization, nodeId: expectedNode, ticket } = intent;
     const { cid } = selection;
     const usedToken = token;
     intent = null;
     void perform(async () => {
-      if (usedToken !== token || nodeId !== expectedNode) {
+      if (!selection.requestContext) await access.recheck(ticket);
+      assertPinScope(selection, ticket, access);
+      if (usedToken !== token || nodeId !== expectedNode || selected !== selection) {
         const message = "The IPFS Desktop connection changed. Review the pin again.";
         if (selection === selected) showResult("failure", message, true);
-        else notify(message, { type: "warning", key: "pin-outcome" });
+        else notify(message, { type: "warning", key: "pin-outcome", important: true });
         return;
       }
       const endProgress = watchPinProgress(selection, expectedNode, usedToken);
@@ -1137,8 +1356,20 @@ export function initializeLocalPinning({
     if (bytes == null && nodeId === confirmedNode) await measureContent(cid, { record: true }).catch(() => {});
   }
 
-  async function measureContent(cid, { record = false, stableNode = false, cancellation } = {}) {
+  // Bind delayed results to the same local connection through the final
+  // eligibility check. Free voluntary accounting has no personal ticket.
+  async function confirmPrivateRead(ticket, signal) {
+    const revision = publicationRevision();
+    signal?.throwIfAborted();
+    await access.recheck(ticket);
+    signal?.throwIfAborted();
+    access.assert(ticket);
+    if (revision !== publicationRevision()) throw Error("The IPFS Desktop connection changed. Check again.");
+  }
+
+  async function measureContent(cid, { record = false, stableNode = false, cancellation, ticket } = {}) {
     const result = await readDiagnostic(`/cid-size?${new URLSearchParams({ cid })}`, stableNode, { cancellation });
+    if (ticket) await confirmPrivateRead(ticket, cancellation);
     const size = result?.size;
     if (nodeId && result.nodeId === nodeId && typeof size?.bytes === "string" && /^\d{1,20}$/.test(size.bytes) &&
         typeof size.blocks === "string" && /^\d{1,20}$/.test(size.blocks)) {
@@ -1163,14 +1394,15 @@ export function initializeLocalPinning({
 
   async function readOffline(route, cid, cancellation, rawLimit) {
     const usedToken = token;
-    const revision = nodeRevision;
+    const revision = publicationRevision();
     try {
       const result = await companionCall(route + "?" + new URLSearchParams({ cid }), {
         token: usedToken, quiet: true, deadline: KUBO_READ_TIMEOUT_MS + 500, rawLimit, cancellation
       });
-      if (usedToken !== token || nodeRevision !== revision) throw new Error("The IPFS Desktop connection changed.");
+      if (usedToken !== token || publicationRevision() !== revision) throw new Error("The IPFS Desktop connection changed.");
       return result;
     } catch (error) {
+      if (usedToken !== token || publicationRevision() !== revision) throw new Error("The IPFS Desktop connection changed.");
       if (error.status === 401 && !cancellation?.aborted) invalidateConnection(error, usedToken);
       throw error;
     }
@@ -1192,12 +1424,20 @@ export function initializeLocalPinning({
 
   return {
     startConnectionWatch,
+    revokeAccess() {
+      if (selected && !selected.requestContext && screen === "confirm") {
+        resetObservation();
+        showResult("failure", "Verify MOOP Access and review this pin again.", true);
+      }
+    },
     get canReadOffline() { return Boolean(token && nodeId && companionAvailable && offlineReads); },
     readPublication(cid, signal) {
       if (!token || !nodeId || !companionAvailable || !offlineReads) return;
       return readOffline("/publication-bytes", cid, signal, MAX_FEED_BYTES);
     },
     async previewContent(cid, signal) {
+      const ticket = access.current();
+      access.assert(ticket);
       if (!token || !nodeId || !companionAvailable) {
         throw Object.assign(new Error("Connect IPFS Desktop to preview files available on this device."),
           { code: "preview-connection-unavailable" });
@@ -1206,10 +1446,18 @@ export function initializeLocalPinning({
         throw Object.assign(new Error("Restart PinHive’s local connection service from the current checkout to enable previews."),
           { code: "preview-capability-unavailable" });
       }
+      const previewNode = nodeRevision;
       const nextAt = await reservePreview({ scope: cidIdentity(cid) }, signal);
       if (nextAt) throw Object.assign(new Error(cooldownMessage(nextAt)), { code: "preview-cooldown" });
-      return readOffline("/content-preview", cid, signal, LOCAL_PREVIEW_MAX_BYTES);
+      await access.recheck(ticket);
+      signal.throwIfAborted();
+      if (previewNode !== nodeRevision) throw Error("The IPFS Desktop connection changed. Check again.");
+      access.assert(ticket);
+      const bytes = await readOffline("/content-preview", cid, signal, LOCAL_PREVIEW_MAX_BYTES);
+      await confirmPrivateRead(ticket, signal);
+      return bytes;
     },
+    discardFeed: publication.discard,
     async prepareFeed(text) {
       await connectionCheck;
       if (!token || !nodeId) {
@@ -1218,18 +1466,20 @@ export function initializeLocalPinning({
       }
       if (busy) throw new Error("Wait for the current local operation to finish.");
       const usedToken = token;
+      const revision = publicationRevision();
       try {
         const result = await companionCall("/feed-publication-intent", { snapshot: text, token: usedToken });
-        if (usedToken !== token || result?.nodeId !== nodeId || !secretPattern.test(result?.confirmation ?? "")) {
+        if (usedToken !== token || revision !== publicationRevision() ||
+            result?.nodeId !== nodeId || !secretPattern.test(result?.confirmation ?? "")) {
           const changedNode = isKuboPeerId(result?.nodeId) && result.nodeId !== nodeId;
           reportConnectionFailure("/feed-publication-intent", changedNode ?
             { stage: "prepared-feed", code: "node-changed", reason: "node-mismatch", expected: "same-node", observed: "node-changed" } :
             { stage: "prepared-feed", code: "unexpected-response", expected: "valid-response", observed: "unverified" });
           throw new Error("The connected IPFS node or local connection could not be verified. Review publication again.");
         }
-        return result;
+        return publication.prepare(result);
       } catch (error) {
-        invalidateConnection(error, usedToken);
+        if (revision === publicationRevision()) invalidateConnection(error, usedToken);
         throw error;
       }
     },
@@ -1237,14 +1487,14 @@ export function initializeLocalPinning({
       await connectionCheck;
       if (busy || !token || nodeId !== prepared.nodeId) throw new Error("Check the local connection and review publication again.");
       const usedToken = token;
+      const revision = publicationRevision();
       busy = true;
       updateControls();
       try {
-        return await companionCall("/feed-publication", {
-          data: { cid: prepared.cid, confirmation: prepared.confirmation }, token: usedToken, deadline: publicationDeadline
-        });
+        return await publication.publish(prepared, data =>
+          companionCall("/feed-publication", { data, token: usedToken, deadline: publicationDeadline }));
       } catch (error) {
-        invalidateConnection(error, usedToken);
+        if (revision === publicationRevision()) invalidateConnection(error, usedToken);
         if (error.status === 0 || error.status >= 500) {
           throw new Error("Publication result is unknown. Reconnect and retry the same snapshot to verify it.");
         }
@@ -1303,13 +1553,23 @@ export function initializeLocalPinning({
     },
     onEvidence: (listener) => listeners.add(listener),
     async checkHealthPin(cid, cancellation) {
-      const result = await readDiagnostic(statusPath(cid), false, { cancellation });
+      const ticket = access.current();
+      access.assert(ticket);
+      const result = await readDiagnostic(statusPath(cid), true, { cancellation });
+      await confirmPrivateRead(ticket, cancellation);
       if (nodeId && result.nodeId === nodeId) rememberEvidence(cid, result);
       return result;
     },
-    metrics: () => readDiagnostic("/metrics"),
+    async metrics() {
+      const ticket = access.current();
+      access.assert(ticket);
+      const result = await readDiagnostic("/metrics", true);
+      await confirmPrivateRead(ticket);
+      return result;
+    },
     get supportsNodeActivity() { return activityReads; },
     get supportsBandwidthAccounting() { return bandwidthAccounting; },
+    get accountingSession() { return pairingRevision; },
     get canReadBandwidthAccounting() { return Boolean(bandwidthAccounting && companionAvailable && token); },
     get activityNode() { return nodeId; },
     onBandwidthConnection(listener) { bandwidthListeners.add(listener); },
@@ -1320,6 +1580,7 @@ export function initializeLocalPinning({
       return bandwidthCall("/bandwidth-settings", { data });
     },
     nodeActivity(repository, cancellation) {
+      access.assert(access.current());
       const query = repository ? "?" + new URLSearchParams({ repository }) : "";
       return readDiagnostic("/node-activity" + query, true, { cancellation, deadline: NODE_ACTIVITY_DEADLINE_MS + 1_000, quiet: true });
     },
@@ -1329,7 +1590,11 @@ export function initializeLocalPinning({
       const response = await readDiagnostic(`/recursive-pins?${params}`, true);
       return { response, explicit };
     },
-    measure: (cid, cancellation) => measureContent(cid, { record: true, cancellation }),
+    measure(cid, cancellation) {
+      const ticket = access.current();
+      access.assert(ticket);
+      return measureContent(cid, { record: true, cancellation, ticket, stableNode: true });
+    },
     startPin,
     leaveWorkspace() {
       if (screen === "confirm" && intent && !busy) {
@@ -1342,7 +1607,7 @@ export function initializeLocalPinning({
     select(cid, title, requestContext = null) {
       const canonical = cid ? cidIdentity(cid) : null;
       const displayTitle = typeof title === "string" ? title.slice(0, 80) : "";
-      if (selected?.cid === canonical) {
+      if (selected?.cid === canonical && requestContext === selected.requestContext) {
         pausedReview = false;
         if (typeof title === "string") selected.title = displayTitle;
         selected.requestContext = requestContext;

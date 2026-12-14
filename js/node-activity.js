@@ -43,6 +43,84 @@ export function activityHistoryPaths(history, now = Date.now()) {
 
 /* END: Measured traffic history */
 
+// Reuse the same precision, unavailable state and target handling for manual snapshots.
+function updateRatio(name, part, total, stale) {
+  const ring = document.getElementById(`node-${name}-ring`);
+  const label = document.getElementById(`node-${name}-share`);
+  const ratio = part != null && total != null && total > 0n ? Number((part * 1000n + total / 2n) / total) / 10 : null;
+  const formatted = ratio !== null && ratio < 0.1 && part > 0n ? "<0.1" : ratio;
+  label.textContent = ratio === null ? "—" : `${formatted}%`;
+  // Keep the underlying fraction independent of the rounded display text.
+  const percent = ratio === null ? 0 : Math.min(Number(part) / Number(total) * 100, 100);
+  ring.style.setProperty("--ratio", percent + "%");
+  ring.dataset.state = ratio === null ? "unknown" : part > total ? "exceeded" : stale ? "stale" : "measured";
+  const description = name === "repository" ? "Of the configured target" : "Of measured IPFS traffic";
+  document.getElementById(`node-${name}-share-note`).textContent = stale ? `${description} · historical` : description;
+}
+
+// Reuse the terminal dashboard layout without mounting either polling controller.
+let personalAccess = () => null;
+
+// Display only. Re-read both issuers because checking freshness can itself revoke a session.
+export function dashboardAccess(local, wallet) {
+  const lease = local();
+  if (typeof lease !== "string" || !lease) return false;
+  const proof = wallet();
+  return !!proof && typeof proof === "object" && local() === lease && wallet() === proof;
+}
+
+export function canReadDashboard(local) { return dashboardAccess(local, personalAccess); }
+
+export function prepareReadOnlyDashboard(access) {
+  personalAccess = () => access.current();
+  const field = id => document.getElementById(id);
+  field("node-activity-intro").textContent = "Repository usage includes all IPFS data. The Kubo target is separate from your plan and free disk space.";
+  field("node-activity-status").textContent = document.documentElement.dataset.localPinInterface === "guest" ?
+    "Local activity readings are unavailable on this site." :
+    "Open PinHive from PinHive Connect and approve a local tab for readings.";
+  // Peers, object scans, disk capacity and uptime are outside the read-only grant.
+  for (const [slot, name, label] of [
+    ["peers", "recursive", "Recursive pin records"], ["objects", "direct", "Direct pin records"],
+    ["free", "unique-recursive", "Unique recursive roots"], ["uptime", "unique-direct", "Unique direct roots"],
+    ["target", "target", "Kubo storage target"],
+    ["total-in", "total-in", "Received (sample)"], ["total-out", "total-out", "Sent (sample)"],
+    ["rate-in", "rate-in", "Average incoming"], ["rate-out", "rate-out", "Average outgoing"]
+  ]) {
+    const cell = field("node-" + slot);
+    cell.id = "node-" + name;
+    cell.previousElementSibling.textContent = label;
+  }
+  for (const id of ["node-live-history", "count-node-objects", "node-scan-help"]) field(id).hidden = true;
+  const protection = field("resource-protection");
+  for (const child of protection.children) child.hidden = !child.matches("summary, p:first-of-type, #bandwidth-account-status");
+  field("accounting-intro").textContent = "Shared activity covers one interval of IPFS traffic only.";
+  field("bandwidth-account-status").textContent = "Monthly totals, alerts and live history are unavailable here.";
+}
+
+// Called only by the authenticated local page. No timers, RPCs or persistence here.
+export function renderNodeSnapshot(metadata, sample, historical, historicalSample) {
+  function show(key, value, format, aged = historical) {
+    const cell = document.getElementById("node-" + key);
+    cell.textContent = value == null ? "—" : format(value);
+    cell.dataset.state = value == null ? "unknown" : aged ? "stale" : "measured";
+  }
+  for (const type of ["recursive", "direct"]) {
+    show(type, metadata?.[type].records, numberFormat.format);
+    show("unique-" + type, metadata?.[type].count, numberFormat.format);
+  }
+  const repo = metadata?.repository;
+  show("bytes", repo?.bytes, formatStorageSize);
+  show("target", repo?.target, formatStorageSize);
+  updateRatio("repository", repo && BigInt(repo.bytes), repo && BigInt(repo.target), Boolean(repo && historical));
+  const traffic = value => formatStorageSize(value, { useKilobytes: true });
+  for (const [key, amount] of [["in", sample?.incoming], ["out", sample?.outgoing]]) {
+    show("total-" + key, amount, traffic, historicalSample);
+    show("rate-" + key, sample && amount * 1000 / sample.intervalMs, formatBandwidthRate, historicalSample);
+  }
+  updateRatio("bandwidth", sample && BigInt(sample.incoming), sample && BigInt(sample.incoming + sample.outgoing),
+    Boolean(sample && historicalSample));
+}
+
 /* START: Storage workspace activity disclosure */
 export function initializeNodeActivity(companion) {
   const get = (id) => document.getElementById(id);
@@ -95,18 +173,6 @@ export function initializeNodeActivity(companion) {
   function isStale(key, reading, now) {
     const repository = ["bytes", "target", "objects"].includes(key);
     return reading?.value != null && (reading.stale || now - reading.now > (repository ? 90_000 : 35_000));
-  }
-
-  function updateRatio(name, part, total, stale) {
-    const ring = get(`node-${name}-ring`);
-    const label = get(`node-${name}-share`);
-    const ratio = part != null && total != null && total > 0n ? Number((part * 1000n + total / 2n) / total) / 10 : null;
-    const formatted = ratio !== null && ratio < 0.1 && part > 0n ? "<0.1" : ratio;
-    label.textContent = ratio === null ? "—" : `${formatted}%`;
-    ring.style.setProperty("--ratio", `${Math.min(ratio ?? 0, 100)}%`);
-    ring.dataset.state = ratio === null ? "unknown" : stale ? "stale" : ratio > 100 ? "exceeded" : "measured";
-    const description = name === "repository" ? "Of the configured target" : "Of measured IPFS traffic";
-    get(`node-${name}-share-note`).textContent = stale ? `${description} · stale` : description;
   }
 
   function render() {
@@ -229,6 +295,18 @@ export function initializeNodeActivity(companion) {
   }
 
   panel.addEventListener("toggle", synchronize);
+  // Do not carry private chart data into another wallet session.
+  document.addEventListener("pinhive:access-change", () => {
+    if (active) return;
+    pending?.controller.abort();
+    metrics.clear();
+    failedMeasurements.clear();
+    history = [];
+    repositoryAttempt = countedAt = -Infinity;
+    lastOutcome = undefined;
+    gap = true;
+    render();
+  });
   document.addEventListener("visibilitychange", synchronize);
   countObjects.addEventListener("click", () => void measure(true));
   render();

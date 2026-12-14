@@ -15,6 +15,14 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("PIN
 export const origin = `http://${COMPANION_HOST}:${port}`;
 const pilotSetting = process.env.PINHIVE_DEV_AUDIT_SOURCE;
 const useLocalAuditGateway = process.env.PINHIVE_DEV_AUDIT_LOCAL_GATEWAY === "1";
+const developmentStatus = process.env.PINHIVE_DEV_CONNECT_STATUS === "1"
+  ? await import("../connect/website/development.mjs") : null;
+if (developmentStatus && (origin !== developmentStatus.integratedOrigin || process.env.PINHIVE_FOUNDING_HIVE === "1" ||
+    pilotSetting !== undefined || useLocalAuditGateway)) {
+  throw new Error("The Connect status trial requires its exact local origin with Founding Hive and audit overrides disabled.");
+}
+const statusClient = developmentStatus ? await developmentStatus.developmentClient() : null;
+const statusStyles = developmentStatus ? await developmentStatus.developmentStyles() : null;
 if (useLocalAuditGateway && pilotSetting === undefined) throw new Error("Set the development audit source before enabling the local gateway.");
 let pilotConfig;
 let pilotGateway;
@@ -62,6 +70,11 @@ export const server = createServer({
     response.writeHead(405, { Allow: "GET, HEAD" }).end();
     return;
   }
+  if (developmentStatus && request.url === developmentStatus.clientPath) {
+    response.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Content-Length": statusClient.length,
+      "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    return response.end(request.method === "HEAD" ? undefined : statusClient);
+  }
   const path = request.url.split("?")[0];
   const asset = path === "/" ? "/index.html" : path;
   if (!/^\/(?:index\.html|css\/[\w-]+\.css|js\/(?:vendor\/)?[\w-]+\.js|images\/[\w-]+\.png)$/.test(asset)) {
@@ -77,6 +90,11 @@ export const server = createServer({
     const html = asset === "/index.html" ? await readFile(file) : null;
     let body = asset === "/js/config.js" ? pilotConfig : asset === "/js/gateway.js" ? pilotGateway :
       html && await sizeDevelopmentIndex(root, APP_VERSION, html).catch(() => html);
+    if (html && developmentStatus) {
+      if (request.url !== "/") return response.writeHead(404).end();
+      body = developmentStatus.insertStatusPanel(body);
+    }
+    if (asset === "/css/style.css" && statusStyles) body = Buffer.concat([await readFile(file), Buffer.from("\n"), statusStyles]);
     if (html && pilotConnectionSources) {
       const connect = "connect-src 'self' ";
       const page = body.toString("utf8");

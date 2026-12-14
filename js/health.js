@@ -72,7 +72,7 @@ function renderHealthResult(cid, result, pinEvidence, technicalOpen) {
 /* END: CID health result cards */
 
 /* START: Voluntary checks and report management */
-export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
+export function initializeCidHealth(localPinning, openHealth, resolveCidInput, access) {
   const form = get("cid-health-form");
   const input = get("cid-input");
   const check = form.querySelector('button[type="submit"]');
@@ -94,7 +94,7 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
 
   function renderEvidence() {
     output.hidden = !current;
-    measure.hidden = !current;
+    measure.hidden = !current || Boolean(localPinning.publicOnly);
     if (!current) return;
     const technicalOpen = get("health-technical-details")?.open ?? false;
     output.replaceChildren(renderHealthResult(current, results.get(current), localPinning.pinEvidence(current), technicalOpen));
@@ -149,6 +149,8 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
 
   async function runCheck(operation, progress) {
     if (checking) return;
+    const ticket = access.require();
+    if (!ticket) return;
     const target = resolveCidInput(message);
     if (!target) return;
     select(target.cid);
@@ -159,7 +161,7 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
     form.setAttribute("aria-busy", "true");
     showMessage(message, progress);
     const stop = notify(progress, { pending: true, key: "health-progress", announce: false });
-    try { await operation(selected, controller.signal); }
+    try { await operation(selected, controller.signal, ticket); }
     catch (error) {
       if (checking === controller && selected === current) {
         showMessage(message, error.message, true);
@@ -173,16 +175,22 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
   }
 
   function checkHealth() {
-    return runCheck(async (cid, cancellation) => {
+    return runCheck(async (cid, cancellation, ticket) => {
       const nextAt = await reserveHealth({}, cancellation);
       if (nextAt) {
         showMessage(message, cooldownMessage(nextAt));
         return;
       }
+      await access.recheck(ticket);
+      cancellation.throwIfAborted();
+      access.assert(ticket);
       const [gateways, local] = await Promise.all([
         checkGatewayHealth(cid, { cancellation }), localPinning.checkHealthPin(cid, cancellation).catch((error) => ({ error: error.message }))
       ]);
       cancellation.throwIfAborted();
+      await access.recheck(ticket);
+      cancellation.throwIfAborted();
+      access.assert(ticket);
       const previous = results.get(cid);
       const successful = gateways.filter((item) => item.state === "responded").length;
       const stamped = gateways.map((gateway) => ({ ...gateway, lastSuccess: gateway.state === "responded" ? Date.now() :
@@ -203,14 +211,18 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
     void checkHealth();
   });
 
-  measure.addEventListener("click", () => void runCheck(async (cid, cancellation) => {
+  measure.addEventListener("click", () => void runCheck(async (cid, cancellation, ticket) => {
     const nextAt = await reserveMeasure({ scope: cid }, cancellation);
     if (nextAt) {
       showMessage(message, cooldownMessage(nextAt));
       return;
     }
+    await access.recheck(ticket);
+    cancellation.throwIfAborted();
+    access.assert(ticket);
     const result = await localPinning.measure(cid, cancellation).catch((error) => ({ error: error.message }));
     cancellation.throwIfAborted();
+    access.assert(ticket);
     const sizeError = result.error ?? (result.size ? null : "Measurement incomplete. The full content size could not be verified from local blocks.");
     saveResult(cid, { ...results.get(cid), size: result.size, sizeError });
     if (current !== cid) return;
@@ -220,6 +232,8 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
 
   metrics.addEventListener("click", async () => {
     if (metrics.disabled) return;
+    const ticket = access.require();
+    if (!ticket) return;
     metrics.disabled = true;
     showMessage(metricsMessage, "Reading local storage metrics…");
     const stop = notify(metricsMessage.textContent, { pending: true, key: "metrics-progress", announce: false });
@@ -229,7 +243,10 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
         showMessage(metricsMessage, cooldownMessage(nextAt));
         return;
       }
+      await access.recheck(ticket);
+      access.assert(ticket);
       const { repository, pins, state } = await localPinning.metrics();
+      access.assert(ticket);
       if (state) throw new Error(describeLocalPin(state));
       const metadata = element("dl", null, "request-metadata");
       setRequestMetadata(metadata, [
@@ -295,8 +312,15 @@ export function initializeCidHealth(localPinning, openHealth, resolveCidInput) {
     select: (cid) => select(cid, true),
     check: checkHealth,
     reset,
+    revokeAccess() {
+      this.clearLocalMetrics();
+      results.clear();
+      reset();
+      output.replaceChildren();
+    },
     clearLocalMetrics() {
       metricsOutput.hidden = true;
+      metricsOutput.replaceChildren();
       showMessage(metricsMessage, "");
     }
   };

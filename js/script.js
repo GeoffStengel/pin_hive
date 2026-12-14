@@ -6,7 +6,7 @@ import { initializeVolunteerPinning } from "./volunteer.js";
 import { initializeLocalPinning } from "./local-pinning.js";
 import { initializeCidHealth } from "./health.js";
 import { initializePinLibrary } from "./pin-library.js";
-import { initializeNodeActivity } from "./node-activity.js";
+import { initializeNodeActivity, prepareReadOnlyDashboard } from "./node-activity.js";
 import { initializeBandwidthDashboard } from "./bandwidth-dashboard.js";
 import { formatStorageSize } from "./storage-size.js";
 import { calculateStoragePlan, parsePlanMegabytes, planMegabytes, readStoragePreference } from "./storage-plan.js";
@@ -14,16 +14,28 @@ import { initializeHive } from "./hive.js";
 import { initializeDiagnostics } from "./diagnostics.js";
 import { initializeContentViewer } from "./content-viewer.js";
 import { browserRequestBudget, cooldownMessage } from "./resource-protection.js";
-import { notify } from "./notifications.js";
+import { clearWorkspaceNotifications, dismissNotification, notify } from "./notifications.js";
+/* WALLET ONLY */
 import { createWalletSession, discoverWalletProviders, formatMoopBalance } from "./wallet.js";
+import { initializeViewer } from "./viewer.js";
+/* END WALLET ONLY */
 import { initializeSettings, initializeTour, initializeWorkspaces, resetDisclosures } from "./workspaces.js";
 import { createRequestStore } from "./request-store.js";
-import { createRequest, currentUnixTime, parseRequestTitle, requireValidSignature, signRequest } from "./requests.js";
+import { parseRequestTitle } from "./requests.js";
+/* WALLET ONLY */
+import { createRequest, currentUnixTime, requireValidSignature, signRequest } from "./requests.js";
+/* END WALLET ONLY */
 import {
   copyText, element, formatRequestDate, initializeDashboard,
   requestJsonFile, setRequestMetadata, showMessage
 } from "./dashboard.js";
 
+// Public mirrors may lack framing headers. Never initialize wallet, storage
+// or application actions in an embedded page, even on a same-origin parent.
+if (window.self !== window.top) {
+  document.documentElement.replaceChildren();
+  throw new Error("Open PinHive in a separate tab.");
+}
 initializeDiagnostics();
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 document.getElementById("preserve-version").textContent = "v" + APP_VERSION;
@@ -83,8 +95,7 @@ function showPinMode(mode) {
   requestOperation.setAttribute("aria-expanded", String(mode === "request"));
   healthOperation.setAttribute("aria-expanded", String(mode === "health"));
   cidInput.readOnly = mode === "request" && Boolean(requestPanel.querySelector("#request-review:not([hidden]), #request-saved:not([hidden])"));
-  showMessage(pinMessage, "");
-  cidInput.removeAttribute("aria-invalid");
+  updateCidActions();
 }
 
 const workspaces = initializeWorkspaces((mode) => {
@@ -114,7 +125,24 @@ function selectSharedCid(cid) {
   }
 }
 
-function resolveCidInput(message = pinMessage) {
+// UI gating is advisory. Operations must parse again before using a CID.
+function updateCidActions() {
+  clearPinValidation();
+  const value = cidInput.value.trim();
+  let parsed;
+  if (value) {
+    try { parsed = parseCidInput(value); }
+    catch {
+      cidInput.setAttribute("aria-invalid", "true");
+      showMessage(pinMessage, "Enter a valid CIDv0, CIDv1, ipfs:// link or IPFS gateway link.", true);
+    }
+  }
+  pinEntryActions.disabled = Boolean(value && !parsed);
+  previewButton.disabled = !parsed;
+  return parsed;
+}
+
+function resolveCidInput() {
   try {
     const target = parseCidInput(cidInput.value);
     cidInput.removeAttribute("aria-invalid");
@@ -128,9 +156,11 @@ function resolveCidInput(message = pinMessage) {
     if (target.linked) selectSharedCid(target.cid);
     return target;
   } catch (error) {
-    showMessage(message, error.message, true);
-    if (message === pinMessage) cidInput.setAttribute("aria-invalid", "true");
-    notify(error.message, { type: "error", announce: false });
+    updateCidActions();
+    if (!cidInput.value.trim()) {
+      cidInput.setAttribute("aria-invalid", "true");
+      showMessage(pinMessage, error.message, true);
+    }
     return null;
   }
 }
@@ -251,7 +281,56 @@ function contributionSize(count, { measuredBytes, unknown }) {
   return count && count === unknown ? "— measured" : `${formatStorageSize(measuredBytes)} measured`;
 }
 
-function describeStorageFit(bytes) {
+/* START: Local advisory only. Never use a browser preference to authorize a write. */
+const warningKey = "pinhive-pin-warning-mb-v1";
+const warningField = document.getElementById("pin-warning-mb");
+const warningStatus = document.getElementById("pin-warning-status");
+function readPinWarning() {
+  const saved = localStorage.getItem(warningKey);
+  if (saved === null) return null;
+  const bytes = saved.length <= 15 && parsePlanMegabytes(saved);
+  if (!bytes) throw Error("Invalid pin warning");
+  return bytes;
+}
+try {
+  const saved = readPinWarning();
+  if (saved !== null) warningField.value = planMegabytes(saved);
+} catch {
+  showMessage(warningStatus, "Saved warning unavailable. Save a new value or leave blank to clear it.", true);
+}
+document.getElementById("pin-size-preference").addEventListener("submit", event => {
+  event.preventDefault();
+  const value = warningField.value.trim();
+  const bytes = parsePlanMegabytes(value);
+  if (value && !bytes) {
+    showMessage(warningStatus, "Enter a positive amount up to 10,000,000 MB with up to six decimal places.", true);
+    warningField.focus();
+    return;
+  }
+  try {
+    if (bytes) localStorage.setItem(warningKey, planMegabytes(bytes));
+    else localStorage.removeItem(warningKey);
+    showMessage(warningStatus, bytes ? "Pin size warning saved in this browser." : "Pin size warning off.");
+  } catch {
+    showMessage(warningStatus, "Unable to save this warning in this browser.", true);
+  }
+});
+
+function describeStorageFit(bytes, communityRequest) {
+  const plan = communityRequest ? describeContributionFit(bytes) : "Your storage allowance is an estimate.";
+  try {
+    const warning = readPinWarning();
+    if (warning === null) return plan;
+    if (bytes == null) return "Size unknown. This pin may exceed your warning amount. " + plan;
+    if (BigInt(bytes) > warning) return "Above your pin size warning of " + formatStorageSize(warning) + ". " + plan;
+    return plan;
+  } catch {
+    return "Pin size warning unavailable. " + plan;
+  }
+}
+/* END: Local advisory */
+
+function describeContributionFit(bytes) {
   if (bytes == null) return "Size unknown. It may exceed your plan.";
   const amount = selectedPlanBytes();
   if (amount === null || !connectedNode) return "Remaining planned capacity is unavailable.";
@@ -276,28 +355,33 @@ function updateStoragePreview() {
   capacityValue.textContent = label;
   pinCountValue.textContent = capacity === null ? "—" : String(capacity / (BigInt(APP_CONFIG.maximumCidSizeMb) * 1_000_000n));
   frameCapacity.textContent = capacity === null ? "Choose a valid contribution plan" : `${label} planned`;
+  document.getElementById("planned-contribution").textContent = label;
 
   try {
     const allEntries = contributions.list();
     const entries = scopedContributions(allEntries);
+    document.getElementById("my-pins").dataset.recordedContributions = String(entries.length > 0);
     verificationEntries = entries;
     updateStorageVerification();
     const totals = summarizeContributions(entries);
     const { measuredBytes, unknown } = totals;
     const allUnknown = unknown > 0 && unknown === entries.length;
+    const noLocalMeasurement = document.documentElement.dataset.localPinInterface !== "terminal" && !connectedNode && !entries.length;
     const plan = calculateStoragePlan(capacity, measuredBytes);
-    renderPlanRing(plan, allUnknown);
-    remainingStorageValue.textContent = plan && (capacity === 0n || !allUnknown) ? formatStorageSize(plan.remaining) : "—";
+    renderPlanRing(plan, allUnknown || noLocalMeasurement);
+    remainingStorageValue.textContent = plan && !noLocalMeasurement && (capacity === 0n || !allUnknown) ? formatStorageSize(plan.remaining) : "—";
     planDescription.textContent = !plan ? "Plan unavailable" : capacity === 0n ? "No planned pin capacity" :
-      allUnknown ? "Contribution size unknown" : unknown ? `Remaining before ${unknown} unmeasured ${unknown === 1 ? "pin" : "pins"}.` : "";
+      noLocalMeasurement ? "Used and remaining require measured contributions. Repository usage is separate." :
+        allUnknown ? "Contribution size unknown" : unknown ? `Remaining before ${unknown} unmeasured ${unknown === 1 ? "pin" : "pins"}.` : "";
     planDescription.hidden = !planDescription.textContent;
-    storageMeasured.textContent = allUnknown ? "—" : formatStorageSize(measuredBytes);
-    storageMeasuredBytes.textContent = allUnknown ? "—" : formatStorageSize(measuredBytes, { exact: true });
+    storageMeasured.textContent = allUnknown || noLocalMeasurement ? "—" : formatStorageSize(measuredBytes);
+    storageMeasuredBytes.textContent = allUnknown || noLocalMeasurement ? "—" : formatStorageSize(measuredBytes, { exact: true });
     const headerEntries = connectedNode ? allEntries.filter(({ nodeId }) => nodeId === connectedNode) : entries;
     const headerCount = headerEntries.length;
     if (connectedNode) exploreContributions.textContent = `${headerCount} confirmed ${headerCount === 1 ? "contribution" : "contributions"} recorded for this node`;
     const headerStatus = connectedNode || !headerCount ? "confirmed" : "recorded";
-    frameContributions.textContent = `${headerCount} ${headerStatus} · ${contributionSize(headerCount, summarizeContributions(headerEntries))}`;
+    frameContributions.textContent = noLocalMeasurement ? "Pins unverified · Storage unmeasured" :
+      `${headerCount} ${headerStatus} · ${contributionSize(headerCount, summarizeContributions(headerEntries))}`;
     const older = allEntries.filter(({ nodeId }) => nodeId === null);
     olderContributionSummary.hidden = !older.length || selectedScope === unassignedScope;
     olderContributionSummary.textContent = `Older records (node unknown) · ${older.length} recorded · ${contributionSize(older.length, summarizeContributions(older))}`;
@@ -371,7 +455,7 @@ for (const scope of scopeControls) {
     updateStoragePreview();
   });
 }
-document.querySelector("#view-pinned-history").addEventListener("click", () => {
+document.querySelector("#view-pinned-history")?.addEventListener("click", () => {
   if (connectedNode) {
     selectedScope = connectedNode;
     updateStoragePreview();
@@ -391,7 +475,9 @@ titleInput.addEventListener("input", () => {
   showMessage(titleMessage, "");
 });
 const formStatus = document.querySelector("#cid-form-message");
+/* WALLET ONLY */
 const reviewButton = document.querySelector("#prepare-pin-request-button");
+/* END WALLET ONLY */
 const saveDraftButton = document.querySelector("#save-draft-button");
 const reviewPanel = document.querySelector("#request-review");
 const reviewHeading = document.querySelector("#review-heading");
@@ -401,9 +487,11 @@ const savedRequest = document.querySelector("#request-saved");
 const savedHeading = document.querySelector("#request-saved-heading");
 const savedDetails = document.querySelector("#request-saved-details");
 const savedPublisher = document.querySelector("#request-saved-publisher");
+/* WALLET ONLY */
 const signButton = document.querySelector("#sign-request-button");
 const editButton = document.querySelector("#edit-request-button");
 const recoveryActions = document.querySelector("#request-recovery");
+/* END WALLET ONLY */
 
 function openAdvanced(id) {
   settings.open("advanced", document.getElementById(id));
@@ -413,8 +501,36 @@ function openExport(file) {
   settings.openExport(file);
 }
 
+/* START: MOOP Access and independent contributor safety */
+const contributorTools = document.getElementById("contributor-tools");
+const privateDashboard = document.getElementById("storage-dashboard");
+const accessDialog = document.getElementById("moop-dialog");
+// Keep the original form elements and their handlers outside the private panel.
+contributorTools.append(...["storage-preferences-heading", "storage-preferences", "resource-protection"]
+  .map(id => document.getElementById(id)));
+const access = {
+  current: () => null,
+  require() {
+    const ticket = this.current();
+    if (!ticket && !accessDialog.open) accessDialog.showModal();
+    return ticket;
+  },
+  assert(ticket) {
+    if (!ticket || ticket !== this.current()) throw Error("Verify MOOP Access again.");
+  },
+  async recheck() { throw Error("Wallet verification is unavailable here."); }
+};
+privateDashboard.addEventListener("toggle", () => {
+  if (privateDashboard.open && !access.current()) privateDashboard.open = false;
+});
+privateDashboard.querySelector("summary").addEventListener("click", event => {
+  if (!access.require()) event.preventDefault();
+});
+/* END: MOOP Access and independent contributor safety */
+
 const store = createRequestStore();
 const localPinning = initializeLocalPinning({
+  access,
   openConnection: () => settings.open("connection"), contributions,
   onContributionsChanged() {
     updateStoragePreview();
@@ -422,7 +538,7 @@ const localPinning = initializeLocalPinning({
   },
   onNodeChanged, onPinCompleted: (node) => pinLibrary.inventoryChanged(node),
   onInventoryCapabilityChanged: () => pinLibrary.capabilityChanged(),
-  onActivityCapabilityChanged: () => nodeActivity.capabilityChanged(),
+  onActivityCapabilityChanged: () => nodeActivity?.capabilityChanged(),
   returnToPinEntry, describeStorageFit,
   resumePin: (cid) => openPin("local", cid),
   returnToExplore(fingerprint) {
@@ -434,17 +550,21 @@ const localPinning = initializeLocalPinning({
   }
 });
 const pinLibrary = initializePinLibrary(localPinning, inspectHealth);
-const nodeActivity = initializeNodeActivity(localPinning);
-const bandwidthDashboard = initializeBandwidthDashboard(localPinning);
-const contentViewer = initializeContentViewer(localPinning);
+const inspectOnly = document.documentElement.dataset.localPinInterface !== "terminal";
+// Only the paired terminal companion can supply rolling samples and accounting.
+const terminalDashboard = document.documentElement.dataset.localPinInterface === "terminal";
+const nodeActivity = terminalDashboard ? initializeNodeActivity(localPinning) : null;
+const bandwidthDashboard = terminalDashboard ? initializeBandwidthDashboard(localPinning, access) : null;
+if (!terminalDashboard) prepareReadOnlyDashboard(access);
+const contentViewer = initializeContentViewer(localPinning, access);
 const health = initializeCidHealth(localPinning, (cid) => {
   settings.navigate(() => {
     openPin("health", cid);
     health.select(cid, true);
   });
-}, resolveCidInput);
+}, resolveCidInput, access);
 const volunteer = initializeVolunteerPinning(openPin, localPinning, inspectHealth, () => openAdvanced("manual-pinning"));
-const hive = initializeHive(() => community.refreshPublicPublication());
+const hive = initializeHive(() => community.refreshPublicPublication(), access);
 const community = initializeCommunityFeeds(store, () => dashboard.reload(), volunteer, {
   companion: localPinning, hive, inspectPublication: contentViewer.openPublication,
   openPublications: () => workspaces.show("my-hive", "publications"),
@@ -459,6 +579,7 @@ const community = initializeCommunityFeeds(store, () => dashboard.reload(), volu
   },
   openExport,
   openPublisherTools: () => openAdvanced("feed-advanced"),
+  /* WALLET ONLY */
   preparePublisherSignature() {
     const snapshot = wallet.snapshot();
     if (!snapshot.address) throw new Error("Connect an Ethereum wallet to sign as a feed publisher.");
@@ -479,6 +600,7 @@ const community = initializeCommunityFeeds(store, () => dashboard.reload(), volu
       }
     };
   }
+  /* END WALLET ONLY */
 });
 const dashboard = initializeDashboard(store, openDraft, (views, readable) => {
   community.setLocalRecords(views, readable);
@@ -488,12 +610,13 @@ const dashboard = initializeDashboard(store, openDraft, (views, readable) => {
   updateStoragePreview();
 }, volunteer, community.openComposer, hive, openExport);
 workspaces.onChange((workspace, subsection, previousWorkspace) => {
+  if (previousWorkspace && workspace !== previousWorkspace) clearWorkspaceNotifications();
   settings?.dismiss();
   pinLibrary.setActive(workspace === "my-hive" && subsection === "pins");
   const personal = workspace === "storage" && subsection === "personal";
   community.setAuditActive(workspace === "explore" || (workspace === "storage" && subsection === "community"));
-  nodeActivity.setActive(personal);
-  bandwidthDashboard.setActive(personal);
+  nodeActivity?.setActive(personal && Boolean(access.current()));
+  bandwidthDashboard?.setActive(personal);
   if (workspace === "storage" && subsection === "community") void community.enterCommunityStorage();
   else community.leaveCommunityStorage();
   if (workspace === "my-hive" && subsection === "publications") community.resumePublicationReview();
@@ -519,8 +642,8 @@ community.setAuditActive(!document.getElementById("community-feeds").hidden ||
 if (!document.getElementById("community-feeds").hidden) community.enterExplore();
 if (!document.getElementById("volunteer").hidden) {
   const personal = !document.getElementById("personal-storage").hidden;
-  nodeActivity.setActive(personal);
-  bandwidthDashboard.setActive(personal);
+  nodeActivity?.setActive(personal && Boolean(access.current()));
+  bandwidthDashboard?.setActive(personal);
   if (!personal) void community.enterCommunityStorage();
 }
 localPinning.onEvidence(() => {
@@ -529,7 +652,9 @@ localPinning.onEvidence(() => {
   updateStorageVerification();
   pinLibrary.updateEvidence();
 });
+/* WALLET ONLY */
 let walletStatus = "disconnected";
+/* END WALLET ONLY */
 let editingDraftId = null;
 let review = null;
 let pendingSignature = null;
@@ -537,6 +662,7 @@ let signing = false;
 let savingDraft = false;
 
 function inspectHealth(cid) {
+  if (!access.require()) return;
   openPin("health", cid);
   void health.check();
 }
@@ -554,6 +680,12 @@ function focusRequestStep() {
   else if (!candidateRoot) cidInput.focus();
 }
 
+// Enter validates without starting either a pin or a content read.
+cidInput.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.isComposing || pinMode !== "entry") return;
+  event.preventDefault();
+  pinEntry.requestSubmit();
+});
 pinEntry.addEventListener("submit", (event) => {
   event.preventDefault();
   if (pinMode === "health") {
@@ -566,6 +698,12 @@ pinEntry.addEventListener("submit", (event) => {
   }
   const target = resolveCidInput();
   if (!target) return;
+  if (inspectOnly || !event.submitter) {
+    showMessage(pinMessage, "Valid " + (target.cid.startsWith("Qm") ? "CIDv0" : "CIDv1") +
+      " address. No content was fetched. CID health checks require MOOP Access.");
+    return;
+  }
+  if (!access.require()) return;
   openPin("local");
   localPinning.select(target.cid);
   void localPinning.startPin();
@@ -576,7 +714,9 @@ requestOperation.addEventListener("click", () => {
   focusRequestStep();
 });
 healthOperation.addEventListener("click", () => inspectHealth(cidInput.value));
-previewButton.addEventListener("click", () => {
+// The packaged app submits the address to the local parser only, including on Enter.
+if (inspectOnly) previewButton.type = "submit";
+else previewButton.addEventListener("click", () => {
   const target = resolveCidInput();
   if (!target) return;
   previewDisclosure.open = true;
@@ -590,21 +730,15 @@ function clearPinValidation() {
 }
 
 cidInput.addEventListener("input", (event) => {
-  clearPinValidation();
   if (event.isTrusted && !savedRequest.hidden) {
     closeReview();
     showMessage(formStatus, "");
   }
-  const empty = !cidInput.value.trim();
-  previewButton.disabled = empty;
+  const target = updateCidActions();
   clearCid.hidden = !cidInput.value;
   contentViewer.inputChanged(cidInput.value);
   if (pinMode === "local") {
-    let root;
-    try {
-      const target = parseCidInput(cidInput.value);
-      if (!target.nestedPath) root = target.cid;
-    } catch { /* A partial input does not identify the current pin target. */ }
+    const root = target?.nestedPath ? undefined : target?.cid;
     if (!localPinning.matchesSelection(root)) {
       localPinning.select(null);
       showPinMode("entry");
@@ -618,14 +752,16 @@ clearCid.addEventListener("click", () => {
 });
 
 function updateRequestActions() {
-  reviewButton.disabled = walletStatus !== "eligible" || savingDraft;
   saveDraftButton.disabled = savingDraft;
+  /* WALLET ONLY */
+  reviewButton.disabled = walletStatus !== "eligible" || savingDraft;
   signButton.disabled = signing || (!pendingSignature && walletStatus !== "eligible");
   signButton.setAttribute("aria-busy", String(signing));
   editButton.disabled = signing;
   signButton.textContent = signing ? "Working…" : pendingSignature ? "Retry local save" : "Sign and save";
   editButton.textContent = pendingSignature ? "Discard signature" : "Edit details";
   recoveryActions.hidden = !pendingSignature || signing;
+  /* END WALLET ONLY */
 }
 
 function closeReview({ focus = false, clearForm = false } = {}) {
@@ -647,6 +783,7 @@ function closeReview({ focus = false, clearForm = false } = {}) {
   if (focus && !requestPanel.hidden) cidInput.focus();
 }
 
+/* WALLET ONLY */
 function showSavedRequest(envelope) {
   const { title, cid } = envelope.request;
   closeReview({ clearForm: true });
@@ -658,6 +795,7 @@ function showSavedRequest(envelope) {
   savedRequest.hidden = false;
   if (!requestPanel.closest("[hidden]")) savedHeading.focus();
 }
+/* END WALLET ONLY */
 
 function openDraft(draft) {
   if (signing || savingDraft || pendingSignature) {
@@ -670,10 +808,11 @@ function openDraft(draft) {
   editingDraftId = draft.id;
   titleInput.value = draft.title || "";
   openPin("request", draft.originalCid || draft.cid || "");
-  showMessage(formStatus, "Draft opened. Edit its details or connect an eligible wallet to sign it.");
+  showMessage(formStatus, "Draft opened. You can edit its details and save your changes.");
   cidInput.focus();
 }
 
+/* WALLET ONLY */
 function openReview(content) {
   const walletSnapshot = wallet.snapshot();
   const request = createRequest(content, walletSnapshot.address);
@@ -711,6 +850,7 @@ function openReview(content) {
   updateRequestActions();
   reviewHeading.focus();
 }
+/* END WALLET ONLY */
 
 cidForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -733,14 +873,21 @@ cidForm.addEventListener("submit", async (event) => {
   }
   try {
     const content = { ...target, title };
+    let requester;
     if (event.submitter !== saveDraftButton) {
-      if (walletStatus !== "eligible") throw new Error("Connect an eligible wallet to review and sign a request.");
+      /* WALLET ONLY */
+      if (!wallet.hasAccess()) throw new Error("Verify MOOP Access to review and sign a request.");
       openReview(content);
+      /* END WALLET ONLY */
+      if (!review) throw new Error("Only draft saving is available here.");
       return;
     }
+    /* WALLET ONLY */
+    requester = wallet.snapshot().address;
+    /* END WALLET ONLY */
     savingDraft = true;
     updateRequestActions();
-    await store.saveDraft(content, wallet.snapshot().address, editingDraftId);
+    await store.saveDraft(content, requester, editingDraftId);
     closeReview({ clearForm: true, focus: true });
     dashboard.showAll();
     showMessage(formStatus, "Unsigned draft saved locally.");
@@ -753,6 +900,7 @@ cidForm.addEventListener("submit", async (event) => {
   }
 });
 
+/* WALLET ONLY */
 signButton.addEventListener("click", async () => {
   if (!review || signing) return;
   const { request, walletSnapshot, originalCid, draftId } = review;
@@ -768,17 +916,21 @@ signButton.addEventListener("click", async () => {
       if (request.expiresAt <= preparation.checkedAt) {
         throw new Error("This review has expired. Edit the details and review a fresh request.");
       }
-      wallet.assertCurrent(walletSnapshot);
+      wallet.assertAccess(walletSnapshot);
       showMessage(formStatus, "Approve the typed pin request in your wallet to continue.");
       const envelope = await signRequest(wallet.provider(), request);
-      await wallet.confirmIdentity(walletSnapshot);
-      wallet.assertCurrent(walletSnapshot);
+      // A slow wallet prompt can outlive either eligibility or the request itself.
+      await wallet.checkForSigning(walletSnapshot);
+      wallet.assertAccess(walletSnapshot);
+      if (request.expiresAt <= currentUnixTime()) throw Error("This review has expired. Review a fresh request.");
       requireValidSignature(envelope);
       pendingSignature = { envelope, preparation };
-      notify("Wallet signature verified.", { type: "success", duration: 4000, key: "signature-verified" });
+      dismissNotification("signature-error");
+      notify("Wallet signature verified.", { type: "success", key: "signature-verified" });
     }
     const { envelope, preparation } = pendingSignature;
     await store.saveSigned(envelope, { preparation, originalCid, draftId });
+    dismissNotification("signature-error");
     showSavedRequest(envelope);
     dashboard.showAll();
     showMessage(formStatus, "Signature verified and request saved locally.");
@@ -790,11 +942,14 @@ signButton.addEventListener("click", async () => {
     } else if (wallet.snapshot().revision !== walletSnapshot.revision) {
       closeReview({ focus: true });
       showMessage(formStatus, "Your wallet account or network changed. Review the request again.", true);
-      notify(formStatus.textContent, { type: "warning", key: "signature-error", announce: false });
+      notify(formStatus.textContent, { type: "warning", key: "signature-error", important: true, announce: false });
       return;
+    } else if (!wallet.hasAccess() || wallet.snapshot().grant !== walletSnapshot.grant) {
+      closeReview({ focus: true });
     }
     showMessage(formStatus, error.message, true);
-    notify(error.message, { type: error.code === "SIGNATURE_DECLINED" ? "warning" : "error", key: "signature-error", announce: false });
+    notify(error.message, { type: error.code === "SIGNATURE_DECLINED" ? "warning" : "error",
+      important: error.code !== "SIGNATURE_DECLINED", key: "signature-error", announce: false });
   } finally {
     stop();
     signing = false;
@@ -823,8 +978,10 @@ recoveryActions.addEventListener("click", () => {
     copyLabel: "Copy signed JSON", downloadLabel: "Export signed JSON", available: () => current === pendingSignature
   }));
 });
+/* END WALLET ONLY */
 /* END: Request review and signing */
 
+/* WALLET ONLY */
 /* START: Wallet verification display */
 const connectWalletButton = document.querySelector("#connect-wallet-button");
 const walletButtonLabel = document.querySelector("#wallet-button-label");
@@ -842,7 +999,6 @@ const settingsWalletButton = document.querySelector("#settings-wallet-button");
 const checkBalanceButton = document.querySelector("#check-moop-balance");
 const walletProviderSelect = document.querySelector("#wallet-provider-select");
 const requestWalletStatus = document.querySelector("#request-wallet-status");
-const requestWalletAction = document.querySelector("#request-wallet-action");
 const walletPauseKey = "pinhive-wallet-disconnected";
 const walletChoiceKey = "pinhive-wallet-provider";
 let walletProviders = [];
@@ -874,8 +1030,11 @@ const walletMessages = {
   connecting: ["Connecting", "Approve the account connection in your wallet."],
   checking: ["Checking", "Checking the selected wallet and its MOOP balance on Ethereum mainnet."],
   wrongNetwork: ["Wrong network", "Switch your wallet to Ethereum mainnet to check eligibility."],
-  eligible: ["Eligible", "Your wallet holds at least 1 MOOP. You can review and sign a pin request."],
-  ineligible: ["Not eligible", "Signing requires at least 1 MOOP. You can still save drafts or volunteer storage."],
+  ready: ["Verify ownership", "Sign a message to verify ownership for five minutes. No gas or device access."],
+  eligible: ["MOOP Verified", "MOOP Verified"],
+  expired: ["Verification expired", "Verification expired. Verify ownership again to continue."],
+  declined: ["Verification declined", "You declined the ownership signature."],
+  ineligible: ["Insufficient balance", "Insufficient balance. You can still save drafts or volunteer storage."],
   checkFailed: ["Check failed", "The network or MOOP balance could not be verified. Use Check MOOP balance to try again."],
   connectionFailed: ["Connection failed", "The wallet did not respond. Unlock or open it and try again."],
   connectionDeclined: ["Connection declined", "You declined the connection request. Connect again whenever you are ready."],
@@ -889,7 +1048,10 @@ const walletConnectionLabels = {
 };
 
 const requestWalletMessages = {
-  eligible: "Eligible to submit a Pin Request.",
+  eligible: "MOOP Verified",
+  ready: walletMessages.ready[1],
+  expired: walletMessages.expired[1],
+  declined: walletMessages.declined[1],
   ineligible: "At least 1 MOOP is required to sign.",
   wrongNetwork: "Switch your wallet to Ethereum mainnet.",
   disconnected: "Connect a wallet to sign.",
@@ -904,6 +1066,7 @@ const requestWalletMessages = {
 
 function updateWalletDisplay({ status, connection, address, ens, balance, network, refreshing }) {
   walletStatus = status;
+  if (["eligible", "ineligible", "disconnected"].includes(status)) dismissNotification("wallet-connection");
   const [label, message] = walletMessages[status];
   const shortAddress = address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "";
   moopStatusBadge.textContent = label;
@@ -922,16 +1085,16 @@ function updateWalletDisplay({ status, connection, address, ens, balance, networ
   else walletExplorer.removeAttribute("href");
 
   const chooseWallet = walletProviders.length > 1 && !wallet.provider();
-  const context = chooseWallet ? "Choose a wallet to sign." : requestWalletMessages[status];
+  const context = chooseWallet ? "Choose a wallet to continue." : requestWalletMessages[status];
   if (requestWalletStatus.textContent !== context) requestWalletStatus.textContent = context;
   requestWalletStatus.dataset.eligible = String(status === "eligible");
-  requestWalletAction.hidden = status === "eligible";
+  updateAccess(status, connection, chooseWallet, refreshing);
   const connected = connection === "connected";
   const connecting = connection === "connecting";
   walletConnectionStatus.textContent = chooseWallet ? "Choose a wallet" : walletConnectionLabels[connection];
   walletConnectionStatus.dataset.tone = connected ? "success" :
     ["connectionFailed", "connectionDeclined"].includes(connection) ? "error" : "neutral";
-  walletButtonLabel.textContent = ens || shortAddress || "Connect";
+  walletButtonLabel.textContent = ens || shortAddress || "Connect Wallet";
   const walletTip = document.getElementById("wallet-tip");
   walletTip.hidden = Boolean(address);
   if (address) {
@@ -941,16 +1104,16 @@ function updateWalletDisplay({ status, connection, address, ens, balance, networ
     connectWalletButton.removeAttribute("title");
     connectWalletButton.setAttribute("aria-describedby", walletTip.id);
   }
-  connectWalletButton.setAttribute("aria-label", address ? `Wallet settings for ${ens ? `${ens}, ` : ""}${address}` : "Connect Web3 wallet");
+  connectWalletButton.setAttribute("aria-label", address ? `Wallet settings for ${ens ? `${ens}, ` : ""}${address}` : "Connect Wallet");
   settingsWalletButton.disabled = connecting || connection === "checking" || !wallet.provider();
-  settingsWalletButton.textContent = connecting ? "Connecting wallet…" : connected ? "Disconnect wallet" : "Connect wallet";
+  settingsWalletButton.textContent = connecting ? "Connecting wallet…" : connected ? "Disconnect wallet" : "Connect Wallet";
   checkBalanceButton.disabled = !connected || refreshing;
   checkBalanceButton.setAttribute("aria-busy", String(connected && refreshing));
   walletProviderSelect.disabled = connecting;
   dashboard.setIdentity(address, ens);
   community.setIdentity(address, ens);
 
-  if (review && !signing && !pendingSignature && review.walletSnapshot.revision !== wallet.snapshot().revision) {
+  if (review && !signing && !pendingSignature && (status !== "eligible" || review.walletSnapshot.revision !== wallet.snapshot().revision)) {
     closeReview({ focus: reviewPanel.contains(document.activeElement) });
     showMessage(formStatus, "Wallet verification changed. Review the request again.", true);
   }
@@ -958,9 +1121,80 @@ function updateWalletDisplay({ status, connection, address, ens, balance, networ
 }
 
 const wallet = createWalletSession(null, updateWalletDisplay);
+access.current = () => wallet.hasAccess() ? wallet.snapshot().grant : null;
+access.recheck = async (ticket, requester) => {
+  access.assert(ticket);
+  if (requester && ticket.address.toLowerCase() !== requester.toLowerCase())
+    throw Error("Connect the wallet that signed this request.");
+  await wallet.checkForSigning(wallet.snapshot());
+  access.assert(ticket);
+};
+initializeViewer({ access, input: cidInput, mount: previewMount, disclosure: previewDisclosure, legacy: previewButton });
+
+let verifyingAccess = false;
+function updateAccess(status, connection, chooseWallet, refreshing) {
+  const verified = status === "eligible" && wallet.hasAccess();
+  const connected = connection === "connected";
+  const message = chooseWallet ? "Choose a wallet to continue." : walletMessages[status][1];
+  for (const copy of document.querySelectorAll("[data-access-copy]")) copy.hidden = verified;
+  for (const text of document.querySelectorAll("[data-access-message]")) {
+    text.textContent = message;
+    text.dataset.eligible = String(verified);
+  }
+  for (const button of document.querySelectorAll("[data-verify-access]")) {
+    button.hidden = verified || (button.id === "verify-access" && !connected);
+    button.disabled = verifyingAccess || refreshing || connection === "connecting" || status === "wrongNetwork";
+    button.textContent = verifyingAccess ? "Verifying…" : !connected ? "Connect Wallet" :
+      status === "ineligible" ? "Check balance" : "Verify ownership";
+  }
+  if (verified && accessDialog.open) accessDialog.close();
+  if (privateDashboard.inert === !verified) return;
+  const hadFocus = privateDashboard.contains(document.activeElement);
+  privateDashboard.inert = privateDashboard.hidden = !verified;
+  privateDashboard.toggleAttribute("data-default-open", verified);
+  privateDashboard.open = verified;
+  const personal = !document.getElementById("personal-storage").closest("[hidden]");
+  nodeActivity?.setActive(personal && verified);
+  if (!verified) {
+    contentViewer.nodeChanged();
+    health.revokeAccess();
+    localPinning.revokeAccess?.();
+    if (hadFocus) document.querySelector("#personal-access button").focus();
+  }
+  document.dispatchEvent(new Event("pinhive:access-change"));
+}
+
+for (const button of document.querySelectorAll("[data-verify-access]")) {
+  button.addEventListener("click", async event => {
+    if (!event.isTrusted || verifyingAccess || wallet.hasAccess()) return;
+    if (!wallet.provider()) {
+      if (accessDialog.open) accessDialog.close();
+      if (!document.getElementById("wallet-dropdown").matches(":popover-open")) connectWalletButton.click();
+      return;
+    }
+    if (wallet.current().connection !== "connected") {
+      settingsWalletButton.click();
+      return;
+    }
+    if (wallet.current().status === "ineligible") {
+      checkBalanceButton.click();
+      return;
+    }
+    verifyingAccess = true;
+    updateWalletDisplay(wallet.current());
+    try {
+      await wallet.verifyAccess();
+    } catch {
+      notify("MOOP Access could not be verified.", { type: "warning", key: "moop-access" });
+    } finally {
+      verifyingAccess = false;
+      updateWalletDisplay(wallet.current());
+    }
+  });
+}
 function showWalletFailure() {
   if (["connectionDeclined", "connectionPending", "connectionFailed", "checkFailed", "wrongNetwork"].includes(walletStatus)) {
-    notify(walletMessages[walletStatus][1], { type: "warning", key: "wallet-connection" });
+    notify(walletMessages[walletStatus][1], { type: "warning", key: "wallet-connection", important: walletStatus === "wrongNetwork" });
   }
 }
 copyWalletAddress.addEventListener("click", () => {
@@ -1009,6 +1243,7 @@ walletProviderSelect.addEventListener("change", () => {
   updateWalletDisplay(wallet.current());
 });
 /* END: Wallet verification display */
+/* END WALLET ONLY */
 
 /* START: Node-scoped library and settings */
 function onNodeChanged(node) {
@@ -1017,13 +1252,14 @@ function onNodeChanged(node) {
   if (node) selectedScope = node;
   health.clearLocalMetrics();
   pinLibrary.setNode(node);
-  nodeActivity.setNode(node);
+  nodeActivity?.setNode(node);
   updateStoragePreview();
 }
 
 settings = initializeSettings({
   openPreferences() {
     workspaces.show("storage", "personal");
+    contributorTools.open = true;
     document.querySelector("#storage-preferences-heading").focus();
   }
 });
@@ -1035,6 +1271,8 @@ dashboard.reload();
 void store.initialize().then(dashboard.reload).catch((error) => {
   document.querySelector("#catalog-storage-message").textContent = error.message;
 });
+updateRequestActions();
+/* WALLET ONLY */
 try {
   selectedWalletKey = sessionStorage.getItem(walletChoiceKey);
   if (sessionStorage.getItem(walletPauseKey) === "true") wallet.disconnectLocally();
@@ -1064,12 +1302,14 @@ function checkWalletOnReturn() {
     walletReturnFrame = 0;
     if (document.visibilityState !== "visible") return;
     scanWallets();
-    void wallet.refresh();
+    void wallet.refreshOnReturn();
   });
 }
 document.addEventListener("visibilitychange", checkWalletOnReturn);
 window.addEventListener("focus", checkWalletOnReturn);
 window.addEventListener("pageshow", checkWalletOnReturn);
+window.addEventListener("pagehide", () => wallet.endAccess());
+/* END WALLET ONLY */
 pinLibrary.setActive(!document.getElementById("my-hive-workspace").hidden && !document.getElementById("my-pins").hidden);
 localPinning.startConnectionWatch();
 void hive.refresh();

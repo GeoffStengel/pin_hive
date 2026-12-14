@@ -116,6 +116,19 @@ export async function checkGatewayHealth(input, {
 export async function feedBlockCid(bytes) {
   return CID.createV1(RAW_CODEC, digest.create(SHA256_CODE, await sha256(bytes))).toString();
 }
+
+// Shared by the local review dialog and the host's independent readback.
+// parseFeedJson bounds the original UTF-8 input before signature checks.
+export async function inspectFeedBlock(text) {
+  const parsed = await parseFeedJson(text);
+  if (parsed.entries.some(({ status }) => status !== "verified" && status !== "expired")) {
+    throw new Error("The saved copy contains invalid or conflicting signed requests.");
+  }
+  const bytes = new TextEncoder().encode(text);
+  return Object.freeze({ feedId: parsed.feed.feedId, cid: await feedBlockCid(bytes), bytes: bytes.length,
+    signed: Boolean(parsed.publisherAddress), count: parsed.entries.length,
+    expired: parsed.entries.filter(entry => entry.status === "expired").length });
+}
 /* END: Validated gateway addresses */
 
 /* START: Bounded read-only feed discovery */
@@ -206,9 +219,11 @@ async function fetchPublication(gateway, kind, address, fetcher, cooldowns, sign
     headers: { Accept: kind === "ipfs" ? "application/vnd.ipld.raw" : "application/json, text/plain;q=0.8, */*;q=0.5" }
   }));
   if (response.redirected || (response.url && response.url !== url.href)) {
+    void response.body?.cancel().catch(() => {});
     throw new RetrievalError("The gateway attempted to redirect the feed request.", "gateway-failure");
   }
   if (!response.ok) {
+    void response.body?.cancel().catch(() => {});
     const status = response.status;
     if (status === 429 || (status === 503 && response.headers.get("retry-after"))) {
       const now = Date.now();
@@ -292,7 +307,7 @@ async function verifyPublicationBytes(bytes, kind, address, hintedCid) {
 
 export async function discoverFeed(kind, input, {
   fetcher = globalThis.fetch, readLocal, signal, onProgress = () => {}, cooldowns = publicCooldowns,
-  timeoutMs = PUBLICATION_DEADLINE_MS, knownCid
+  timeoutMs = PUBLICATION_DEADLINE_MS, knownCid, configuredName
 } = {}) {
   if (!["ipfs", "ipns"].includes(kind)) throw new Error("Choose IPFS CID or IPNS name.");
   const address = kind === "ipfs" ? parseRawFeedCid(input) : parseIpnsName(input);
@@ -301,17 +316,18 @@ export async function discoverFeed(kind, input, {
   const overall = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
   try {
     return await retrievePublication(kind, address, { fetcher, readLocal, signal, onProgress, cooldowns, overall,
-      knownCid: kind === "ipns" && knownCid ? parseRawFeedCid(knownCid) : undefined });
+      knownCid: kind === "ipns" && knownCid ? parseRawFeedCid(knownCid) : undefined, configuredName });
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function retrievePublication(kind, address, { fetcher, readLocal, signal, onProgress, cooldowns, overall, knownCid }) {
+async function retrievePublication(kind, address, { fetcher, readLocal, signal, onProgress, cooldowns, overall, knownCid, configuredName }) {
   const resolvingName = kind === "ipns";
-  // The existing IPNS gateway returns candidate feed bytes as a routing hint.
-  // Only an immutable lookup can use the offline block reader or the CID fallback.
-  const attempts = resolvingName ? [primaryGateway] : [primaryGateway, fallbackGateway];
+  // Only the configured public checkpoint can disclose its name to a second route.
+  // Either response is a hint. The caller verifies signer and predecessor continuity.
+  const singleName = resolvingName && (!knownCid || address !== configuredName);
+  const attempts = singleName ? [primaryGateway] : [primaryGateway, fallbackGateway];
   const operation = resolvingName ? "resolve-ipns" : "retrieve-publication";
   const deadlineError = () => new RetrievalError("Publication retrieval timed out.", "gateway-timeout");
   const checkDeadline = () => {
@@ -352,7 +368,7 @@ async function retrievePublication(kind, address, { fetcher, readLocal, signal, 
     onProgress(resolvingName ? `Resolving the publisher name through ${gateway.name}…` :
       `Retrieving publication from ${gateway.name}…`);
     const cleanup = new AbortController();
-    const attempt = AbortSignal.any([overall, cleanup.signal, AbortSignal.timeout(gateway.timeout)]);
+    const attempt = AbortSignal.any([overall, cleanup.signal, AbortSignal.timeout(resolvingName ? 10_000 : gateway.timeout)]);
     try {
       const { bytes, hintedCid, unchangedCid } = await fetchPublication(gateway, kind, address, fetcher, cooldowns, attempt, knownCid);
       const result = unchangedCid ? { unchangedCid } :

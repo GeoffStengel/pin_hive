@@ -1,5 +1,7 @@
 # Local IPFS Desktop companion
 
+**Scope as of Stage 39A.** This document describes the original terminal service and its historical/test workflows. The current compatibility manifest grants no live terminal read or write profile. Pairing alone cannot enable them. The 30-second terminal recheck below does not apply to native Connect. For the current read-only Windows flow use [Connect development](../connect/DEVELOPMENT.md). Keep existing private state separate.
+
 PinHive is still served as static files. The optional Node.js process listens at `http://127.0.0.1:8787` and talks only to a configured HTTP RPC origin on `127.0.0.1`. The defaults are the site at `http://127.0.0.1:8000` and Kubo at `http://127.0.0.1:5001`. The companion uses the existing node and expects the standard locally accessible Desktop RPC. Custom Kubo RPC authentication is outside this release.
 
 ## Startup and pairing

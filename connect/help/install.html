@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Installing PinHive Connect</title>
+  <link rel="stylesheet" href="compact.css">
+</head>
+<body>
+  <!-- START: Local installation guide -->
+  <main class="app-frame">
+    <header>
+      <img src="../../images/pin_hive_logo_128.png" width="48" height="48" alt="">
+      <h1>PinHive Connect</h1>
+    </header>
+    <p class="intro">Check your IPFS Desktop node from Windows. Connect includes the runtime it needs.</p>
+    <section aria-labelledby="availability">
+      <h2 id="availability">Windows download</h2>
+      <p class="notice">The public installer is pending review.</p>
+      <p>When the signed installer is available, open it and check the Windows publisher against the approved release. IPFS Desktop remains a separate installation.</p>
+    </section>
+    <section aria-labelledby="setup">
+      <h2 id="setup">First-time setup</h2>
+      <ol>
+        <li>Open IPFS Desktop and wait for it to finish starting.</li>
+        <li>Open PinHive Connect and choose <strong>Set up my node</strong>.</li>
+        <li>Copy the public Peer ID from the Status tab in IPFS Desktop. Compare it and confirm before proceeding.</li>
+      </ol>
+      <p>Connect keeps the node ID for the current session. Use Settings to verify it again or forget it. If IPFS Desktop is unavailable, choose <strong>Check IPFS Desktop</strong> after it starts.</p>
+      <p>This development build checks the exact reviewed Kubo 0.43.1 executable in the standard per-user IPFS Desktop installation. An alternative installation, changed binary or denied read can prevent verification. Leave API authentication and Windows protections enabled.</p>
+      <p>If a verified Kubo process denies a read, <strong>Settings → Kubo key</strong> accepts an existing, separate read-only credential. Use it only if you have verified its permissions. Connect cannot check for extra privileges. Never enter credentials on the website. Choose <strong>Verify again</strong> after entry. Use <strong>Clear key</strong> to end access early. The key expires within eight hours or on exit.</p>
+    </section>
+    <nav aria-label="Connect help">
+      <a href="resources.html">Resource settings and measurements</a>
+    </nav>
+  </main>
+  <!-- END: Local installation guide -->
+</body>
+</html>

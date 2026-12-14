@@ -3,9 +3,168 @@
 
 All notable project changes are documented here.
 
+## Connect 0.9.37.41 · 2026-12-14 · Private source review
+
+- Linked the signed local website controller to a standard-user Windows owner, scoped socket grants, independent eligibility reads, protected storage and recovery. Missing optional grants restrict the available actions.
+- Added a pinned private worker graph, deterministic package inputs and a separate private MSIX profile. Activation remains off in normal builds. No Windows build or installation performed.
+- Checked signed operation lifecycles offline and passed the embedded viewer case in Edge. The wallet-enabled 0.9.37 website and restricted recovery artifact remain unchanged.
+
+## Unreleased
+
+### 0.9.37 · December 14, 2026 · Private operational integration
+
+- Joined the embedded website, signed session, native review protocol, preservation coordinator, CAR viewer, monitored traffic and publication readback in a private worker path. Added fixed, scoped Kubo request construction, resource admission, cancellation and uncertain-write recovery checks.
+- Retained the read-only Windows package policy. Kept the operational code outside the public website and normal Windows worker graphs. Added separate input inventories and asset integrity checks. See the [current qualification record](BETA_REVIEW.md).
+
+### 0.9.36 internal beta review
+
+- Restored manual CID entry and plain-text paste in the offline preview. Moved the populated archive to the directory option.
+- Bound wallet prompts, cleared stale dashboard observations and hardened ledger recovery and cumulative MOOP request limits.
+- Added host-only retrieval and cache verification with separate consent. No public retrieval endpoint, production write or automatic pin.
+- Added application version checks, an embedded-site input inventory and a source-only review package. [Internal findings and qualification limits](BETA_REVIEW.md).
+
+### Prior development changes
+
+- Made the wallet-enabled application the primary website. Guests can browse without connecting. Restricted wallet-free output is reserved for recovery. New paths and manifests identify the profile and Pages requires separate, exact approval.
+- Added a Git Bash synthetic preview launcher, verified directory example and pinned source-only review export. The uninterrupted intercepted browser run passed 101 cases with two integration exclusions.
+
+- Compact Storage → Personal onboarding preserves the five steps and summary, with a Windows availability and recovery panel. My Hive can clear a search and filters together. Public browsing and contributions stay free.
+- Added folder navigation, index previews, cancellation and clearer recovery messages to development CID inspection. The synthetic preview includes PinHive and MOOP website examples.
+- Corrected missing publication history reporting. A missing predecessor still prevents acceptance.
+- Prepared wallet-free website 0.9.35, recovery inventories and a private integrity review. Added offline checks for matching signed release metadata and independently captured channel bytes. No Windows installer or public wallet interaction is available.
+
+- Added MOOP Verified offline inspection in the development Pin workspace. Check a selected block or CARv1 export against the CID, browse directories, read text or source, and preview limited HTML, CSS and raster images. Kept free address validation and the wallet-free public file list.
+- Added separate host decisions for cache viewing, one retained record check and a private traffic sample. Compare stopped legacy evidence without importing it. Recheck publisher continuity, eligibility and node identity before disclosing delayed results.
+- Repaired the embedded site transformation for the current node-approval wording. Gate B remains deferred to final integration. The earlier native build and public website retain their original scope.
+
+- Bound signed publication readback to a fresh host decision. Added stopped journal evidence checks and a private comparison of legacy contribution records that grants no credit.
+- Tightened offline checks for complete Pages restoration, matching unsigned package bytes and installed-state evidence. These checks do not authorize installation or publication.
+
+- Added development-only host checks for separate wallet eligibility and local consent, signed volunteering, a second CAR read after requested retrieval and bounded traffic sampling. Normal Connect writes remain disabled.
+
+- Migrated the development browser cases to intercepted Edge pages, synthetic ownership proofs and mock companion responses. Added a [three-state local preview](RELEASE.md#synthetic-moop-preview). No public wallet interaction, listener or build is required.
+- Revalidate eligibility after the request prompt, on wallet return and before protected reads and pin review. Keep free CID validation, public evidence, voluntary contributions and safety settings independent. Require both live sessions when displaying private local readings.
+- Linked publication continuity review to readback in the same host session, checked the node again after journal review, and compared digest-bound legacy and saved histories separately. No new write or migration authority.
+
+- Added MOOP Access to the 0.9.35 development source. A short-lived ownership signature and fresh mainnet balance guard the private dashboard and protected actions. Volunteering, planning, safety controls, cancellation and disconnect remain free. Both profiles passed targeted offline Edge checks with synthetic data.
+- Tightened publisher selection for local CAR readback, retained journal comparisons, identity checks around traffic observations and the connection between reviewed staging inputs and Windows package inspection. No native launch, build or release.
+
+- Restored the five-step Storage → Personal guide and guest summary in the wallet-free 0.9.35 source. Connect remains in development. Pinned the reviewed guest module and verified the walkthrough offline. Added same-PC isolation and integrity checks for operator review. Native acceptance remains on hold.
+
+- Added isolated Connect checks for retained reservations, direct and recursive pin state, bounded CAR readback, signed publication continuity and historical resource preferences. Strengthened Windows staging checks and Pages response validation. Rehearsed static withdrawal and restoration offline. The app remains read-only and the private 0.9.34 website is unchanged.
+
+- Prepared 0.9.34 for local review with new MIT-licensed SVG drawings. Removed wallet access and signing from the static build. Kept wallet-free drafts, unsigned feed preview and independent signed imports. Added a restricted snapshot preview and prevented rollback to wallet-enabled releases. No deployment.
+
+- Updated the Pin introduction for public candidate 0.9.33 to describe address inspection, manual pinning guidance and request preparation. Preserved the wallet-free Explore link. Storage improvements remain deferred.
+
+- Qualified synthetic wallet consent and wallet-free request and feed imports on the saved public candidate. Recorded the multiformats MIT selection, website logo permission, remaining SVG review, guest hosting requirements and Gate B status check.
+
+- Prepared a separate public 0.9.32 candidate. Its guest module replaces the legacy transport. The public page omits local pairing, native setup and dispatch controls. Added offline Edge checks for guest navigation, community fallback, storage, framing and responsive layouts. No deployment or native launch.
+
+- Fixed the native Resources dialog guard that rejected the Settings screen. Recheck identity and key validity before applying changes. Distinguish expired read keys from changed node identity.
+- Prevented retired measurements from entering a fresh website grant. Activity disclosure requires explicit consent and retains its original age across status reads. Native and browser acceptance pending.
+
+- Retired reflection-based native credential testing. Added an operator-led acceptance checklist and stricter synthetic proof, session and denial checks. Native qualification remains suspended.
+- Connected publication verification to bounded host readback. The shared validator checks exact feed bytes and signatures. A changed pairing, node or reviewed snapshot invalidates legacy publication evidence.
+- Added daemon continuity checks to CID review, protected reconciliation against journal changes during readback and kept the normal package read-only.
+- Invalidated prior readiness when changing or clearing a session key. Added received and sent totals to saved activity details. These Windows changes await build and qualification.
+
+- Added optional native session access for Kubo reads after a verified denial. Keep normal setup credential-free. Each request needs its own socket proof, and the website receives no credential. Shared Desktop provisioning and end-to-end interaction still require qualification.
+- Settings now distinguishes an unconfirmed activity save and keeps the original and pending files intact. History remains advisory.
+
+- Integrated the verified Kubo image and per-connection Windows ownership check in the normal read-only observer. Require a fresh private-pipe proof for each allowlisted request, with explicit denial handling and no retry.
+- Added opt-in saved activity under native Settings → Resources. The current Windows user can retain 30 completed manual samples with a combined MB warning. History stays local and does not confer website access or contribution credit.
+- Enabled local signed publication review in the bundled site and canonical CID alias search in the approved inventory. No publication or preservation writes were enabled.
+
+- Bound all authenticated receiver calls in an isolated private Kubo test to the connected process and reviewed image. Persisted a partial daemon-wide bandwidth interval with a verified process epoch. Added a host-only recursive preservation check for supported arbitrary roots. No write authorization or contribution credit.
+- Reused one native process per advisory snapshot for four independent Windows permission scans. Added stopped-update comparison of monitoring history, policy and retained journal evidence.
+- End local grants on browser controller changes. Retained both nested base-x copyright notices, added a notices-only regeneration option and pinned the local Node certificate and product version. Read-only development payload `58b84582dae71587` supersedes `43c3fd6662f9ccc2` for local checks. The previous MSIX remains historical.
+
+- Applied the MIT License to original PinHive and Connect source, copyright 2026 Geoff Stengel. Added the license to the 0.9.32 release layout and reproduced a private, read-only Windows payload and unsigned MSIX with all four notices. Asset rights and upstream provenance review remain open.
+- Restricted native authorization to the installed local interface. Tested the public guest page and frame refusal offline in Edge and exercised local discovery, consent and revocation with packaged assets and a test bridge.
+- Bound a disposable Kubo export to the owner of its connected loopback socket. Verified a generated directory under both CID versions. Added bounded review scheduling and a stopped-journal comparison for future lifecycle qualification.
+
+- Qualified authenticated bounded HTTP exports, late stream error rejection and session cancellation on three private disposable Kubo pairs. Confirmed incomplete caches and zero new pins.
+- Added bounded failure categories, mixed CIDv0 and CIDv1 coverage, retained uncertain-dispatch checks and offline public versus local trust tests. Documented the proposed GitHub Pages and installed-app separation.
+- Added component attribution and signed-package notice checks. Third-party redistribution requires separate ownership and notice evidence before release.
+
+- Added development-only Kubo export checks for late stream errors, incomplete CARs, cancellation and review budgets. Exercised saved local preferences and partial bandwidth history with synthetic observations.
+- Added independent hash retention for disposable journals and tested fresh-process recovery and coordinated receipt loss. The normal application remains read-only.
+- Rechecked private MSIX integrity, bounded stalled release reviews and prepared an offline HTTPS routing plan. Intercepted Edge passed. Public hosting, trusted signing and actual installation remain outstanding.
+
+- Verified complete, partial and cancelled retrieval between private disposable loopback Kubo peers. Independent CAR validation rejected incomplete output even on a successful CLI exit. No new pins or contribution credit.
+- Added an isolated resource-limited review for non-fixture CARs, a host-supplied journal prefix check and a read-only aggregate review of legacy bandwidth history.
+- Added independent payload verification to the Windows signing rehearsal and bounded the offline HTTPS trial with cancellation and an overall deadline. The regular package remains read-only.
+
+- Qualified the generated 100 MB site on disposable offline Kubo with a separately timed execution, three independent readbacks and one durable receipt. Added bounded import diagnostics and reduced temporary copies. Native writes remain isolated.
+- Reused verified local Founding Hive snapshots within the creation second, rejected submissions before expensive checks when full and added busy retry hints.
+- Hardened offline HTTPS response validation and rejected copied release verification results during manual Windows update rehearsal.
+
+- Added a disposable website preservation harness with deterministic nested files, bounded CAR admission, streamed independent verification and separate Kubo resource samples. Kept fresh consent and journal recovery checks. The ordinary application remains read-only.
+- Documented community scaling constraints and added an offline forward rollback rehearsal for withdrawn releases and retained installation history.
+
+- Qualified a single unpinned CAR import followed by explicit recursive pinning for 48 generated files on disposable offline Kubo. A cancelled import remained unresolved with zero credit. Kept all native writes outside the regular package.
+- Added an optional local pin size warning in Resource Protection. Contributor plans, wallet-free preservation and community wallet allowances remain independent.
+- Reproduced a read-only Windows candidate and two matching private unsigned MSIX packs. Kept separate pinned checks for the earlier package.
+
+- Qualified an eight-block nested directory on disposable offline Kubo through the local application. Added per-operation native byte limits to this isolated review and measured streaming across larger synthetic graphs.
+- Added an opt-in owner-only local journal witness for restart tests. Update rehearsal now rejects a changed installation baseline. Offline Edge verifies the signed HTTPS comparison and rejection path.
+
+- Adopted direct Kubo integration without a separate service. Added incremental CARv1 validation, operator-set offline review budgets, command exclusion during preflight, and separate delivered and admitted export counters. The normal application remains read-only.
+- Bound the HTTPS trial verifier to the reviewed manifest digest before its first request.
+
+- Added a deterministic offline HTTPS hosting manifest and cross-checks between release metadata and Windows inspection reports for manual update rehearsal.
+
+- Added bounded offline CARv1 validation for raw and UnixFS content and an isolated single-export readback per verification pass. Staging, native consent, independent audits and journal checks remain separate.
+
+- Qualified an individually approved five-block offline directory through the full local website in an isolated WinForms configuration. The private test adapter shares the application asset map and authentication client. The normal package remains read-only.
+- Extended bounded transient-file handling to numbered FlatFS temporary files and revalidated journal history after content checks. Added signed-package length and expiry gates and stricter HTTPS trial response checks.
+
+- Qualified the isolated WinForms and Edge accounting flow through two journal reopenings, verified display and automatic disconnect clearing. Distinguished missing, partial, unresolved and legacy evidence in the isolated contribution summaries.
+- Addressed observed offline Kubo file rotation races with one narrowly scoped complete storage rescan. Added a bootstrap-only diagnostic mode and bounded unresolved-operation diagnostics. No automatic command retries.
+- Added streaming checks for release withdrawal, expiry, cancellation and backward clock changes. The normal package remains read-only.
+
+- Fixed hidden native review windows in the isolated pin pilot. Only consent dialogs request visible launch. Recheck exact decision output and expiry when the helper returns.
+- Bound the offline release inspection result to the reviewed identity, publisher, architecture, length and expiry. Reject trust policy changes during validation.
+
+- Added a visible countdown and default rejection to the isolated pin dialog, plus a rejection-only return-path test. The combined consent workflow remains under qualification.
+
+- Connected the isolated WinForms website comparison panel to Edge and exercised aggregate receipt display using the existing contribution elements. Retained journal regression checks across sessions in the same worker and improved storage-monitor diagnostics.
+- Added a read-only signed MSIX inspection mode, clean-machine acceptance matrix and stricter offline release and HTTPS checks. The bundled read-only application remains unchanged.
+
+- Added an isolated Edge session for pin qualification, bounded offline Kubo readback by expected length and blocked journal regression within an open pilot. Native writes remain outside the normal package.
+- Prepared reproducible unsigned Windows packaging of the retained read-only payload, offline signed release metadata checks and an installation and recovery plan. No installer is publicly available.
+
+- Stage 39C binds the offline pin pilot to authenticated test page sessions. Add exclusive write-through journal records, private receipt-based contribution history, per-CID readback, disk monitoring and raw socket accounting. The new integration remains outside the retained application. No live or browser contribution credit.
+
+- Stage 39C extends the disabled Connect pin pilot with Windows approval for one raw CID, shared operation exclusion, bounded private recovery records and cancellable synthetic loopback transfers. The Stage 39B package stays read-only. Offline Kubo 0.43.1 passed corrected raw-block recovery and a fixed five-block directory with a multi-block file. The isolated driver coordinates the packaged observer with native-approved writes, checks scratch space and verifies FlatFS contents independently. An isolated WinForms build passed cancellation and interrupted directory staging with two independently verified chunks and no root pin. No live write profile or contribution credit.
+
+- Stage 39B adds in-page signed request refresh in Community Storage and a bounded second IPNS hint route for the configured publisher. Preserve the last verified publication on failure. Connect distinguishes clock, freshness and compatibility failures. The single-block pin intent harness remains synthetic and outside the read-only package.
+
+- Stabilize repeated Back clicks in Personal Storage setup. Add the official IPFS Desktop download link and explain that PinHive Connect has no public download yet.
+
+- Keep the last setup step awaiting authorization. Check connection reports this tab’s access. Expanding the guest preview no longer shifts the header and footer.
+
+- Add setup shortcuts, a collapsed guest Storage preview and a separate reconnection message. A verified reading opens the full dashboard in the approved tab. Connect now opens guest browsing directly and distinguishes Desktop detection from identity verification.
+
+- Restore the five-step Personal Storage setup guide and guest summary. Only native approval in the requesting tab unlocks local readings.
+
+- Restore the Stage 10 welcome and guest guidance in the unified read-only app. Show the difference between unavailable node readings and zero counts. Personal checks and browsing remain wallet-free.
+
+- Restore the original Personal Storage rings, metric cards, contribution plan and Resource Protection disclosure for guests and Connect. Use approved pin counts and optional interval averages, clear private readings on disconnect and mark history in seafoam.
+- Keep invalid CIDs inline, clear transient workspace notices on navigation and preserve important warnings. Ordinary success and information notices last about three and five seconds respectively.
+
+- Guide first-time users through node verification and separate read-only tab approval. Inspect addresses locally in Connect, distinguish wallet actions, keep refresh in place and label historical evidence across the four workspaces.
+
+- Keep authorized local readings searchable and clearly marked historical after 90 seconds. Disconnect, revocation, expiry, node change or document loss clears the private view. Refresh is explicit and cannot renew the eight-hour grant.
+- Separate compact refresh from storage navigation, show recovery actions in all three status popovers and retain sanitized connection-loss diagnostics. Native pinning and public website pairing remain unavailable.
+- Show verified local pin counts and repository measurements in PinHive Connect's authorized tab. Sharing individual CIDs or a recent activity sample requires separate native selection.
+- Give guests useful Pin, Explore, My Hive and Storage states before node authorization. Keep contribution planning available and preserve verified community publications during discovery failures.
+- Restrict Kubo 0.36.0 terminal behavior to isolated tests. Keep exact Kubo qualification and add a source-level Connect test command.
+
 ## [0.9.31] - 2026-12-09
 
-- Prepare a same-origin signed preservation checkpoint with exact CID, verifier, sequence and expiry checks. The public checkpoint and live audit source remain unset.
+- Prepare a same-origin signed preservation checkpoint with exact CID, verifier, sequence and expiry checks. The subsequent approved v0.9.31 artifact includes sequence 2. External audit discovery remains unset.
 - Share a rolling browser budget across automatic and manual publication discovery. Add cooldown feedback and authenticated companion limits for expensive observations.
 - Preserve the exact custom-domain CNAME during Pages updates and rollbacks. Keep hosting metadata outside the immutable IPFS site.
 

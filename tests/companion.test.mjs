@@ -22,6 +22,8 @@ const cid = "bafkreig6g5k5tu5k6vgwvwstzn6lzppjtoxzdzczb4fthrcfngetoz4klm";
 const otherCid = "QmRTV3h1jLcACW4FRfdisokkQAk4E4qDhUzGpgdrd4JAFy";
 const nodeId = "QmZWmkZfpK4XGRwF6NsnMx8CCE1QEndheLK1Aps36d4Yaz";
 const rpcWithoutIdentity = ({ route }) => route !== "/api/v0/id";
+const compatibilityProbe = { method: "POST", route: "/api/v0/version", query: {} };
+const isCompatibilityProbe = ({ route }) => route === compatibilityProbe.route;
 const statusPath = (value = cid) => `/pin-status?${new URLSearchParams({ cid: value })}`;
 
 test("companion enforces its authenticated observation budget and advertises Retry-After", async (t) => {
@@ -119,7 +121,8 @@ test("node activity exposes only authenticated aggregates and counts objects onl
   assert.equal((await send(route + "?repository=full", { token })).status, 429);
   assert.deepEqual(fake.calls.filter(({ route }) => route === "/api/v0/repo/stat").map(({ query }) => query["size-only"]), ["true", "false"]);
   assert.ok(fake.calls.every(({ route, method }) =>
-    method === "POST" && ["/api/v0/id", "/api/v0/stats/bw", "/api/v0/swarm/peers", "/api/v0/repo/stat"].includes(route)));
+    method === "POST" && ["/api/v0/version", "/api/v0/id", "/api/v0/stats/bw", "/api/v0/swarm/peers", "/api/v0/repo/stat"].includes(route)));
+  assert.deepEqual(fake.calls.filter(isCompatibilityProbe), [compatibilityProbe, compatibilityProbe]);
 });
 
 test("node activity bounds malformed and oversized results and discards readings from a changed node", async (t) => {
@@ -188,8 +191,11 @@ test("offline content routes require pairing, reject unsupported data, and bound
   assert.deepEqual(preview.body, bytes);
   assert.equal(preview.headers["content-disposition"], "attachment");
   assert.equal(preview.headers["x-content-type-options"], "nosniff");
-  assert.ok(fake.calls.every(({ route, query }) => route === "/api/v0/cat" && query.offline === "true" &&
-    Number(query.length) === LOCAL_PREVIEW_MAX_BYTES + 1 && query.arg === otherCid));
+  for (let index = 0; index < fake.calls.length; index += 2) {
+    assert.deepEqual(fake.calls[index], compatibilityProbe);
+    assert.deepEqual(fake.calls[index + 1], { method: "POST", route: "/api/v0/cat",
+      query: { offline: "true", timeout: "500ms", length: String(LOCAL_PREVIEW_MAX_BYTES + 1), arg: otherCid } });
+  }
   const address = await feedBlockCid(bytes);
   fake.blocks.set(address, bytes);
   const publication = await send(`/publication-bytes?cid=${address}`, { token });
@@ -198,7 +204,7 @@ test("offline content routes require pairing, reject unsupported data, and bound
   assert.equal(fake.calls.at(-1).query.offline, "true");
 });
 
-async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeoutMs = 500, bandwidthFile } = {}) {
+async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeoutMs = 500, bandwidthFile, isolatedFixture = true } = {}) {
   const fake = { calls: [], pins: new Map(), blocks: new Map(), files: new Map(), published: [], pinMode: "success", statusMode: "normal",
     reachable: true, nodeId };
   const announced = Promise.withResolvers();
@@ -225,7 +231,7 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
       const id = fake.idReplies?.length ? fake.idReplies.shift() : fake.nodeId;
       return id ? reply(200, { ID: id, Addresses: ["/ip4/127.0.0.1"] }) : reply(503, { Message: "Identity lookup failed" });
     }
-    if (url.pathname === "/api/v0/version") return reply(200, { Version: "0.36.0" });
+    if (url.pathname === "/api/v0/version") return reply(200, { Version: fake.version ?? "0.36.0" });
     const target = url.searchParams.get("arg");
     if (url.pathname === "/api/v0/block/put") {
       const chunks = [];
@@ -305,7 +311,7 @@ async function fixture(t, { readTimeoutMs = 500, pinTimeoutMs = 1_000, feedTimeo
   rpc.listen(0, "127.0.0.1");
   await once(rpc, "listening");
   const companion = await startCompanion({ siteOrigin, kuboOrigin: `http://127.0.0.1:${rpc.address().port}`,
-    phrase, port: 0, kuboTimeouts: { readTimeoutMs, pinTimeoutMs, feedTimeoutMs }, bandwidthFile });
+    phrase, port: 0, kuboTimeouts: { readTimeoutMs, pinTimeoutMs, feedTimeoutMs }, bandwidthFile, isolatedFixture });
   t.after(async () => {
     release.resolve();
     verificationRelease.resolve();
@@ -500,7 +506,7 @@ test("publication diagnostics distinguish Kubo pin-lookup and identity failures 
   assert.equal(body.diagnostic.rpcMethod, "id");
   assert.equal(body.diagnostic.rpcHttpStatus, 503);
   assert.deepEqual(fake.published, []);
-  assert.ok(fake.calls.every(({ route }) => ["/api/v0/id", "/api/v0/pin/ls"].includes(route)));
+  assert.ok(fake.calls.every(({ route }) => ["/api/v0/version", "/api/v0/id", "/api/v0/pin/ls"].includes(route)));
 });
 
 test("only exact IPv4 loopback origins with explicit ports are accepted", () => {
@@ -594,14 +600,46 @@ test("manual one-use CID confirmation invokes one recursive pin and then verifie
   const lookup = { method: "POST", route: "/api/v0/pin/ls", query: {
     arg: cid, type: "all", stream: "false", offline: "true", timeout: "500ms"
   } };
-  assert.deepEqual(fake.calls.filter(rpcWithoutIdentity), [lookup]);
+  assert.deepEqual(fake.calls.filter(rpcWithoutIdentity), [compatibilityProbe, lookup]);
   assert.deepEqual((await pin(token, review)).body, { state: "pinned", nodeId, performed: true });
   assert.equal((await pin(token, review)).status, 409);
   assert.deepEqual(fake.calls.filter(rpcWithoutIdentity), [
-    lookup, lookup,
+    compatibilityProbe, lookup, compatibilityProbe, lookup, compatibilityProbe,
     { method: "POST", route: "/api/v0/pin/add", query: { arg: cid, recursive: "true", progress: "false", timeout: "1000ms" } },
     lookup
   ]);
+});
+
+test("an unqualified Kubo can report its version but cannot use terminal operations", async (t) => {
+  const { fake, pair, send, intent, pin } = await fixture(t);
+  const token = await pair();
+  const review = await intent(token, cid);
+  fake.calls.length = 0;
+  fake.version = "0.43.1";
+  assert.equal((await pin(token, review)).status, 409);
+  for (const version of ["0.43.1", "0.43.2", "0.43.1-rc1"]) {
+    fake.version = version;
+    assert.deepEqual((await send("/node", { token })).body, {
+      state: "kubo-unavailable", reason: "unsupported-version", version
+    });
+    assert.equal((await send("/metrics", { token })).status, 409);
+    const response = await send("/pin-intent", { token, method: "POST", body: { cid } });
+    assert.equal(response.status, 409);
+    assert.equal(response.body.confirmation, undefined);
+  }
+  assert.ok(fake.calls.every(isCompatibilityProbe));
+  assert.equal(fake.calls.some(({ route }) => route === "/api/v0/pin/add"), false);
+});
+
+test("an installed legacy Kubo reports the version without any terminal operational access", async (t) => {
+  const { fake, pair, send } = await fixture(t, { isolatedFixture: false });
+  const token = await pair();
+  assert.deepEqual((await send("/node", { token })).body, {
+    state: "kubo-unavailable", reason: "unsupported-version", version: "0.36.0"
+  });
+  assert.equal((await send("/metrics", { token })).status, 409);
+  assert.equal((await send("/pin-intent", { token, method: "POST", body: { cid } })).status, 409);
+  assert.ok(fake.calls.every(isCompatibilityProbe));
 });
 
 test("incomplete or ambiguous DAG statistics never become measurements", async (t) => {
@@ -619,7 +657,7 @@ test("incomplete or ambiguous DAG statistics never become measurements", async (
     assert.equal(method, "POST");
     assert.deepEqual(query, { arg: cid, progress: "false", offline: "true", timeout: "500ms" });
   }
-  assert.ok(fake.calls.every(({ route }) => ["/api/v0/id", "/api/v0/dag/stat"].includes(route)));
+  assert.ok(fake.calls.every(({ route }) => ["/api/v0/version", "/api/v0/id", "/api/v0/dag/stat"].includes(route)));
 });
 
 test("diagnostics require pairing, limit each RPC, and return only typed storage evidence", async (t) => {
@@ -637,7 +675,8 @@ test("diagnostics require pairing, limit each RPC, and return only typed storage
     pins: { count: 2, recursive: 1, direct: 1, roots: [{ cid, type: "recursive" }, { cid: otherCid, type: "direct" }] }
   });
   assert.deepEqual((await send(`/cid-size?cid=${cid}`, { token })).body, { nodeId, size: { bytes: "600", blocks: "7" } });
-  assert.ok(fake.calls.every(({ route, query, method }) => ["/api/v0/id", "/api/v0/repo/stat", "/api/v0/dag/stat", "/api/v0/pin/ls"].includes(route) &&
+  assert.deepEqual(fake.calls.filter(isCompatibilityProbe), [compatibilityProbe, compatibilityProbe]);
+  assert.ok(fake.calls.filter(call => !isCompatibilityProbe(call)).every(({ route, query, method }) => ["/api/v0/id", "/api/v0/repo/stat", "/api/v0/dag/stat", "/api/v0/pin/ls"].includes(route) &&
     method === "POST" && query.offline === "true"));
   fake.emptyDirect = true;
   assert.equal((await send("/metrics", { token })).body.pins.count, 1);
@@ -676,7 +715,7 @@ test("an existing recursive pin prevents confirmation, including one added after
   fake.pins.set(cid, "recursive");
   assert.deepEqual((await pin(token, reviewed)).body, { state: "pinned", nodeId });
   assert.equal((await pin(token, reviewed)).status, 409);
-  assert.ok(fake.calls.filter(rpcWithoutIdentity).every(({ route }) => route === "/api/v0/pin/ls"));
+  assert.ok(fake.calls.filter(rpcWithoutIdentity).every(({ route }) => ["/api/v0/version", "/api/v0/pin/ls"].includes(route)));
 });
 
 test("Kubo can store only one CID spelling and equivalent DAG-PB roots still suppress confirmation", async (t) => {
@@ -766,7 +805,7 @@ test("unknown pin status blocks both preparation and the final write until Kubo 
   const reviewed = await intent(token);
   fake.statusMode = "error";
   assert.deepEqual((await pin(token, reviewed)).body, { state: "verification-unavailable", nodeId });
-  assert.ok(fake.calls.filter(rpcWithoutIdentity).every(({ route }) => route === "/api/v0/pin/ls"));
+  assert.ok(fake.calls.filter(rpcWithoutIdentity).every(({ route }) => ["/api/v0/version", "/api/v0/pin/ls"].includes(route)));
 });
 
 test("pin outcomes distinguish Kubo rejection from missing or unavailable verification", async (t) => {

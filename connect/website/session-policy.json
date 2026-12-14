@@ -1,0 +1,8 @@
+{
+  "approvalMs": 120000,
+  "launchMs": 120000,
+  "grantMs": 28800000,
+  "freshnessMs": 90000,
+  "refreshIntervalMs": 30000,
+  "refreshTimeoutMs": 22000
+}

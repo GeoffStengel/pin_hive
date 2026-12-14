@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { dashboardAccess } from "../js/node-activity.js";
 import { test } from "node:test";
 import { Wallet } from "ethers";
 import { CID, bases } from "multiformats/basics";
@@ -10,7 +11,7 @@ import {
   requireValidSignature, signRequest
 } from "../js/requests.js";
 import { createRequestStore, REQUEST_STORAGE_KEY } from "../js/request-store.js";
-import { createWalletSession, discoverWalletProviders } from "../js/wallet.js";
+import { accessDomain, accessTypes, accessLifetime, createWalletSession, discoverWalletProviders } from "../js/wallet.js";
 
 const cidV0 = "QmRTV3h1jLcACW4FRfdisokkQAk4E4qDhUzGpgdrd4JAFy";
 const cidV1 = "bafkreig6g5k5tu5k6vgwvwstzn6lzppjtoxzdzczb4fthrcfngetoz4klm";
@@ -187,6 +188,10 @@ test("unreadable storage and quota failures leave existing request data intact",
   const store = createRequestStore(() => storage, null);
   await assert.rejects(store.initialize(), /original data/);
   assert.equal(storage.getItem(REQUEST_STORAGE_KEY), null);
+  const ambiguous = '[{"id":"old","id":"new"}]';
+  storage.setItem(REQUEST_STORAGE_KEY, ambiguous);
+  await assert.rejects(store.saveDraft(content, signer.address), /original data/);
+  assert.equal(storage.getItem(REQUEST_STORAGE_KEY), ambiguous);
   storage.setItem(REQUEST_STORAGE_KEY, "[]");
   storage.setItem = () => { throw new Error("QuotaExceededError"); };
   await assert.rejects(store.saveDraft(content, signer.address), /could not save/);
@@ -207,6 +212,7 @@ test("wallet session fails stale preflight, checks the 1 MOOP boundary, and igno
     async request({ method, params }) {
       if (method === "eth_accounts") return [account];
       if (method === "eth_chainId") return chain;
+      if (method === "eth_signTypedData_v4") return signer.signTypedData(accessDomain, accessTypes, JSON.parse(params[1]).message);
       assert.equal(method, "eth_call");
       assert.equal(params[0].to, MOOP_CONFIG.tokenAddress);
       return word(params[0].data === "0x313ce567" ? 18n : balance);
@@ -215,8 +221,11 @@ test("wallet session fails stale preflight, checks the 1 MOOP boundary, and igno
   const wallet = createWalletSession(provider, (next) => { state = next; }, async (_, address) => {
     if (address === signer.address) return staleEns;
     throw new Error("ENS unavailable");
-  });
+  }, { origin: "https://fixture.invalid" });
   await wallet.start();
+  assert.equal(state.status, "ready");
+  await assert.rejects(wallet.checkForSigning(wallet.snapshot()), /Verify MOOP/);
+  await wallet.verifyAccess();
   assert.equal(state.status, "eligible");
   assert.equal((await wallet.checkForSigning(wallet.snapshot())).balance, String(balance));
   balance -= 1n;
@@ -237,6 +246,133 @@ test("wallet session fails stale preflight, checks the 1 MOOP boundary, and igno
   events.get("disconnect")();
   assert.equal(state.status, "disconnected");
   assert.equal(state.address, null);
+});
+
+test("MOOP Access binds one explicit ownership proof to a mainnet account, origin and bounded session", async () => {
+  const unit = 10n ** 18n;
+  let balance = unit - 1n, precision = 18n, clock = 1_800_000_000_000, tick = 0;
+  let chain = "0x1", account = null, signingWallet = signer, rpcDown = false, replay, hold;
+  const methods = [], events = new Map(), proofs = [];
+  const signingStarted = Promise.withResolvers();
+  const origin = "https://fixture.invalid";
+  const provider = {
+    on: (name, fn) => events.set(name, fn),
+    async request({ method, params }) {
+      methods.push(method);
+      if (method === "eth_accounts") return account ? [account] : [];
+      if (method === "eth_chainId") return chain;
+      if (method === "eth_call") {
+        if (rpcDown) throw Error("fixture offline");
+        assert.equal(params[0].to, "0x75965be2a4c8ba0e9003a512c1914b71e4101ef0");
+        assert.equal(params[1], "latest");
+        const decimals = params[0].data === "0x313ce567";
+        if (!decimals) assert.equal(params[0].data, "0x70a08231" + account.slice(2).toLowerCase().padStart(64, "0"));
+        return "0x" + (decimals ? precision : balance).toString(16).padStart(64, "0");
+      }
+      assert.equal(method, "eth_signTypedData_v4");
+      const payload = JSON.parse(params[1]);
+      assert.equal(payload.primaryType, "MoopAccess");
+      assert.equal(payload.message.origin, origin);
+      assert.equal(payload.message.account, account.toLowerCase());
+      assert.equal(payload.message.token, MOOP_CONFIG.tokenAddress);
+      assert.equal(Number(payload.domain.chainId), 1);
+      assert.match(payload.message.nonce, /^0x[0-9a-f]{64}$/);
+      assert.ok(!proofs.some(p => p.nonce === payload.message.nonce));
+      const signed = await signingWallet.signTypedData(accessDomain, accessTypes, payload.message);
+      proofs.push({ nonce: payload.message.nonce, signed });
+      if (hold) {
+        signingStarted.resolve();
+        await hold.promise;
+      }
+      return replay ?? signed;
+    }
+  };
+  const wallet = createWalletSession(provider, () => {}, async () => null, {
+    origin, now: () => clock, monotonic: () => tick
+  });
+  const status = () => wallet.current().status;
+  let localLease = "a".repeat(64);
+  const dashboard = () => dashboardAccess(() => localLease, () => wallet.snapshot().grant);
+  await wallet.start();
+  assert.equal(status(), "disconnected");
+  assert.equal(dashboard(), false);
+  await assert.rejects(wallet.verifyAccess());
+  account = signer.address;
+  await wallet.refresh();
+  assert.equal(status(), "ineligible");
+  await assert.rejects(wallet.verifyAccess());
+  assert.equal(proofs.length, 0);
+  precision = 6n;
+  balance = unit;
+  await wallet.refresh();
+  assert.equal(status(), "checkFailed");
+  precision = 18n;
+  await wallet.refresh();
+  signingWallet = anotherSigner;
+  await assert.rejects(wallet.verifyAccess());
+  assert.equal(wallet.hasAccess(), false);
+  signingWallet = signer;
+  const pending = wallet.verifyAccess();
+  assert.equal(wallet.verifyAccess(), pending);
+  await pending;
+  const session = wallet.snapshot();
+  const count = methods.length;
+  assert.equal(dashboard(), true);
+  localLease = null;
+  assert.equal(dashboard(), false);
+  assert.equal(wallet.hasAccess(), true);
+  localLease = "b".repeat(64);
+  assert.equal(dashboard(), true);
+  await wallet.verifyAccess();
+  wallet.assertAccess(session);
+  assert.equal(methods.length, count);
+  tick += accessLifetime;
+  assert.equal(dashboard(), false);
+  assert.equal(localLease, "b".repeat(64));
+  assert.throws(() => wallet.assertAccess(session));
+  assert.equal(status(), "expired");
+  replay = proofs.at(-1).signed;
+  await assert.rejects(wallet.verifyAccess());
+  replay = undefined;
+  balance = unit + 1n;
+  await wallet.verifyAccess();
+  assert.throws(() => wallet.assertAccess(session));
+  clock--;
+  assert.equal(wallet.hasAccess(), false);
+  await wallet.verifyAccess();
+  rpcDown = true;
+  await assert.rejects(wallet.checkForSigning(wallet.snapshot()));
+  assert.equal(status(), "checkFailed");
+  rpcDown = false;
+  await wallet.verifyAccess();
+  assert.equal(dashboard(), true);
+  balance = unit - 1n;
+  await wallet.refreshOnReturn();
+  assert.equal(dashboard(), false);
+  assert.equal(status(), "ineligible");
+  balance = unit;
+  await wallet.refreshOnReturn();
+  assert.equal(dashboard(), false);
+  await wallet.verifyAccess();
+  assert.equal(dashboard(), true);
+  chain = "0x89";
+  events.get("chainChanged")(chain);
+  assert.equal(dashboard(), false);
+  assert.equal(wallet.hasAccess(), false);
+  await wallet.refresh();
+  assert.equal(status(), "wrongNetwork");
+  chain = "0x1";
+  await wallet.refresh();
+  hold = Promise.withResolvers();
+  const interrupted = wallet.verifyAccess();
+  await signingStarted.promise;
+  events.get("disconnect")();
+  try {
+    await assert.rejects(Promise.race([interrupted, new Promise(resolve => setTimeout(resolve, 250))]));
+  } finally { hold.resolve(); }
+  assert.equal(status(), "disconnected");
+  assert.equal(wallet.hasAccess(), false);
+  assert.ok(methods.every(method => ["eth_call","eth_accounts","eth_chainId","eth_signTypedData_v4"].includes(method)));
 });
 
 test("passive checks coalesce without invalidating an unchanged reviewed wallet", async () => {

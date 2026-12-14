@@ -62,8 +62,37 @@ export function readHiveState(saved) {
 export function createHivePolicy({
   initialState, persist, checkEligibility, measureContent, limits = HIVE_LIMITS, now = currentUnixTime
 }) {
-  let state = readHiveState(initialState);
+  // Operators can lower admission limits and set independent contributor
+  // capacity. Never let configuration or a later object mutation raise MOOP limits.
+  limits = Object.freeze({ ...limits });
+  for (const key of ["wallet", "individual"]) {
+    if (typeof limits[key] !== "bigint" || limits[key] <= 0n || limits[key] > HIVE_LIMITS[key])
+      throw Error("Invalid community request limit.");
+  }
+  let state = readHiveState(structuredClone(initialState));
+  const restored = new Map(), owners = new Set(), pending = new Map();
+  const measured = new Map(state.reservations.map(row => [row.cid, row.bytes]));
+  let acceptedCount = 0;
+  const opened = now();
+  for (const row of state.requests) {
+    if (row.status === "cancelled" || row.envelope.request.expiresAt <= opened) continue;
+    const key = row.wallet + "/" + row.cid;
+    const used = (restored.get(row.wallet) ?? 0n) + recordBytes(row);
+    if (owners.has(key) || used > HIVE_LIMITS.wallet || recordBytes(row) > HIVE_LIMITS.individual)
+      throw Error("Conflicting active Hive request ledger.");
+    if (row.status === "accepted") {
+      if (++acceptedCount > MAX_FEED_REQUESTS || (measured.has(row.cid) && measured.get(row.cid) !== row.bytes))
+        throw Error("Conflicting accepted Hive request ledger.");
+      measured.set(row.cid, row.bytes);
+    } else {
+      pending.set(row.wallet, (pending.get(row.wallet) ?? 0) + 1);
+      if (pending.get(row.wallet) > maximumPending) throw Error("Conflicting pending Hive request ledger.");
+    }
+    restored.set(row.wallet, used);
+    owners.add(key);
+  }
   let busy = false;
+  let snapshot;
   const active = () => state.requests.filter(({ envelope, status }) =>
     status === "accepted" && envelope.request.expiresAt > now());
   const reservationsTotal = () => state.reservations.reduce((sum, entry) => sum + recordBytes(entry), 0n);
@@ -76,8 +105,9 @@ export function createHivePolicy({
     if (next.requests.length > maximumRecords || Buffer.byteLength(JSON.stringify(next.requests)) > limits.metadata) {
       throw new HiveError(507, "The publisher's metadata allowance is full. Try again after older requests expire.");
     }
-    await persist(next);
+    await persist(structuredClone(next));
     state = next;
+    snapshot = undefined;
   }
 
   async function change(perform) {
@@ -126,8 +156,20 @@ export function createHivePolicy({
     },
     async acceptedFeed() {
       const time = now();
+      // Reuse only a verified, unchanged publication in its creation second.
+      // Never reuse an eligibility decision, failed build or expired feed.
+      if (snapshot?.time === time) return snapshot.text;
+      snapshot = undefined;
+      const source = state;
       const requests = active();
-      return requests.length ? (await createFeed(requests.map(({ envelope }) => envelope), {}, time)).text : null;
+      if (!requests.length) return null;
+      const { text } = await createFeed(requests.map(({ envelope }) => envelope), {}, time);
+      const finished = now();
+      if (state !== source || finished < time || requests.some(({ envelope }) => envelope.request.expiresAt <= finished)) {
+        throw new HiveError(429, "The publisher snapshot changed. Refresh to check the latest requests.");
+      }
+      snapshot = { time, text };
+      return text;
     },
     submit(text) {
       return change(async () => {
@@ -143,6 +185,11 @@ export function createHivePolicy({
           throw new HiveError(409, "A different signed request already uses this ID.");
         }
         if (previous && previous.status !== "pending-size") return receipt(previous);
+        // Preserve idempotent receipts above. Avoid another eligibility lookup
+        // and local measurement when no additional request can be published.
+        if (active().length >= MAX_FEED_REQUESTS) {
+          throw new HiveError(507, "The publisher's active feed is full. Try again after a request expires.");
+        }
         const owned = current.filter((entry) => entry.wallet === wallet && entry !== previous);
         if (owned.some((entry) => entry.cid === cid && entry.status !== "cancelled")) {
           throw new HiveError(409, "This wallet already has an active or pending request for this content.");
@@ -151,15 +198,31 @@ export function createHivePolicy({
             owned.filter(({ status }) => status === "pending-size").length >= maximumPending) {
           throw new HiveError(429, "Too many pending or saved requests. Wait for another request to expire or be reviewed.");
         }
-        let eligible;
-        try { eligible = await checkEligibility(wallet); }
-        catch { throw new HiveError(503, "The publisher could not check MOOP eligibility. Try again later."); }
-        if (eligible !== true) throw new HiveError(403, "This wallet needs at least 1 MOOP on Ethereum mainnet.");
-        if (request.expiresAt <= now()) throw new HiveError(409, "This signed request expired during eligibility verification.");
+        // Charge no allowance on an old observation after a slow measurement.
+        // Time is in seconds. A clock rollback invalidates the observation too.
+        const verifyAdmission = async () => {
+          const started = now();
+          let eligible;
+          try { eligible = await checkEligibility(wallet); }
+          catch { throw new HiveError(503, "The publisher could not check MOOP eligibility. Try again later."); }
+          if (eligible !== true) throw new HiveError(403, "This wallet needs at least 1 MOOP on Ethereum mainnet.");
+          const checked = now();
+          if (request.expiresAt <= checked) throw new HiveError(409, "This signed request expired during eligibility verification.");
+          if (checked < started || checked - started >= 30) throw new HiveError(503, "MOOP verification expired.");
+          return started;
+        };
+        const verifiedAt = await verifyAdmission();
         let bytes;
         try { bytes = measurement(await measureContent(cid)); } catch { bytes = null; }
         if (request.expiresAt <= now()) throw new HiveError(409, "This signed request expired while it was being checked.");
+        if (now() < verifiedAt) throw new HiveError(503, "MOOP verification expired.");
+        if (bytes !== null && now() - verifiedAt >= 30) await verifyAdmission();
         if (bytes !== null) {
+          // One canonical content root has one measured DAG size, even when
+          // shared by several requesters or an existing donation reservation.
+          const known = state.reservations.find(entry => entry.cid === cid) ?? active().find(entry => entry.cid === cid);
+          if (known && recordBytes(known) !== bytes)
+            throw new HiveError(409, "The measured size conflicts with an existing record for this CID.");
           if (bytes > limits.individual) throw new HiveError(422, "This content exceeds the publisher's maximum size for a single request.");
           if (bytes > remaining(wallet)) throw new HiveError(422, "This content exceeds the wallet's remaining active request allowance.");
           if (active().length >= MAX_FEED_REQUESTS) throw new HiveError(507, "The publisher's active feed is full. Try again after a request expires.");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { on, once } from "node:events";
-import { mkdtemp, rm, rmdir } from "node:fs/promises";
+import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -151,6 +151,66 @@ test("balances are cumulative per wallet while aliases and independent requester
   assert.equal((await parseFeedJson(await policy.acceptedFeed(), epoch)).entries.length, 3);
 });
 
+test("cumulative allowance rejects one extra byte and releases only the cancelled share", async () => {
+  const { policy, sizes, submit } = fixture();
+  const [second, third] = await Promise.all([cidFor("boundary"), cidFor("one more")]);
+  sizes.set(alias, "99999999").set(second, "1").set(third, "1");
+  const first = await signed(alias);
+  await submit(first);
+  const last = await signed(second);
+  await submit(last);
+  assert.equal(policy.allowance(owner.address, null).remaining, "0");
+  const extra = await signed(third);
+  await assert.rejects(submit(extra), /remaining active request allowance/);
+  assert.equal(policy.overview().uniqueAcceptedBytes, "100000000");
+  await policy.manage("cancel", last.request.requestId);
+  assert.equal(policy.allowance(owner.address, null).remaining, "1");
+  await submit(extra);
+  assert.equal(policy.allowance(owner.address, null).remaining, "0");
+  assert.equal((await submit(last)).status, "cancelled");
+});
+
+test("community limits resist configuration changes and conflicting recovered requests", async () => {
+  for (const key of ["wallet", "individual"]) {
+    assert.throws(() => fixture({ limits: { ...HIVE_LIMITS, [key]: 100_000_001n } }), /limit/);
+  }
+  const limits = { ...HIVE_LIMITS, donation: 9_000_000_000n };
+  const first = fixture({ limits });
+  limits.wallet = 900_000_000n;
+  first.sizes.set(alias, "100000000");
+  await first.submit(await signed(alias));
+  assert.equal(first.policy.allowance(owner.address, null).remaining, "0");
+  assert.equal(first.policy.overview().donation, "9000000000");
+  const state = first.saved();
+  const restarted = fixture({ initialState: state });
+  state.requests[0].bytes = "100000001";
+  assert.throws(() => fixture({ initialState: state }), /Conflicting/);
+  assert.equal(restarted.policy.allowance(owner.address, null).remaining, "0");
+  state.requests[0].bytes = "1";
+  state.requests.push({ ...state.requests[0], envelope: await signed(originalCid) });
+  assert.throws(() => fixture({ initialState: state }), /Conflicting/);
+});
+
+test("shared content sizes stay consistent across requests, cancellation and restart", async () => {
+  const source = fixture();
+  source.sizes.set(alias, "4");
+  const first = await signed(originalCid);
+  const second = await signed(alias, other);
+  await source.submit(first);
+  source.sizes.set(alias, "3");
+  await assert.rejects(source.submit(second), /size conflicts/);
+  assert.equal(source.policy.overview().uniqueAcceptedBytes, "4");
+  await source.policy.manage("reserve", alias);
+  const saved = source.saved();
+  saved.reservations[0].bytes = "3";
+  assert.throws(() => fixture({ initialState: saved }), /Conflicting accepted/);
+  await source.policy.manage("cancel", first.request.requestId);
+  await assert.rejects(source.submit(second), /size conflicts/);
+  source.sizes.set(alias, "4");
+  assert.equal((await source.submit(second)).status, "accepted");
+  assert.equal(source.policy.overview().reserved, "4");
+});
+
 test("unknown and falsely declared sizes cannot be admitted or published", async () => {
   const { policy, sizes, submit } = fixture();
   const request = await signed(originalCid);
@@ -212,6 +272,45 @@ test("the enforced donation reservation is independent of admission and does not
   assert.equal(fullMetadata.policy.overview().accepted, 0);
 });
 
+test("full publication preserves replay receipts and refuses expensive checks until capacity returns", async t => {
+  let eligibility = 0, measurements = 0;
+  const { policy, submit } = fixture({
+    checkEligibility: async () => { eligibility++; return true; },
+    measureContent: async () => { measurements++; return "1"; }
+  });
+  const first = await signed(originalCid);
+  const receipt = await submit(first);
+  for (let i = 1; i < 100; i++) await submit(await signed(await cidFor("capacity-" + i)));
+  const waiting = await signed(await cidFor("waiting"), other);
+  await assert.rejects(submit(waiting), error => error.status === 507);
+  assert.deepEqual(await submit(first), receipt);
+  assert.equal(eligibility, 100);
+  assert.equal(measurements, 100);
+  const started = performance.now();
+  const full = await policy.acceptedFeed();
+  const built = performance.now();
+  assert.equal(await policy.acceptedFeed(), full);
+  t.diagnostic(JSON.stringify({ feedBytes: Buffer.byteLength(full),
+    buildMs: Math.round(built - started), reuseMs: Math.round(performance.now() - built) }));
+  assert.equal(JSON.parse(full).requests.length, 100);
+  await policy.manage("cancel", first.request.requestId);
+  assert.equal(JSON.parse(await policy.acceptedFeed()).requests.length, 99);
+  assert.equal((await submit(waiting)).status, "accepted");
+  assert.equal(eligibility, 101);
+  assert.equal(measurements, 101);
+});
+
+test("cached discovery cannot resurrect a cancelled or expired request", async () => {
+  const { policy, submit, sizes, time } = fixture();
+  sizes.set(alias, "100");
+  const entry = await signed(originalCid);
+  await submit(entry);
+  assert.ok(await policy.acceptedFeed());
+  time.value = entry.request.expiresAt;
+  assert.equal(await policy.acceptedFeed(), null);
+  assert.equal(policy.allowance(owner.address, null).remaining, bytes(100));
+});
+
 test("admission serializes overlapping work and preserves its prior state on failed commits", async () => {
   const gate = Promise.withResolvers();
   const start = Promise.withResolvers();
@@ -248,10 +347,15 @@ test("persisted request replay decisions survive restart and a stale process can
   const fresh = fixture({ initialState: restored.state, persist: restored.persist });
   assert.equal((await fresh.submit(signedRequest)).status, "accepted");
   assert.equal(fresh.policy.allowance(owner.address, null).remaining, bytes(60));
+  await writeFile(path, '{"version":1,"requests":[1],"requests":[],"reservations":[]}');
+  await assert.rejects(openHiveLedger(path, HIVE_LIMITS.metadata), /duplicate field/);
+  await writeFile(path, Buffer.from([0x22, 0xff, 0x22]));
+  await assert.rejects(openHiveLedger(path, HIVE_LIMITS.metadata), TypeError);
 });
 
 test("independent eligibility reads Ethereum mainnet and the configured token contract", async () => {
   let chain = "0x1";
+  let decimals = 18n;
   let balance = 10n ** 18n;
   let conflictingError = false;
   const calls = [];
@@ -260,12 +364,18 @@ test("independent eligibility reads Ethereum mainnet and the configured token co
     assert.equal(options.redirect, "error");
     const body = JSON.parse(options.body);
     calls.push(body);
-    const result = body.method === "eth_chainId" ? chain : `0x${balance.toString(16).padStart(64, "0")}`;
+    const value = body.params[0]?.data === "0x313ce567" ? decimals : balance;
+    const result = body.method === "eth_chainId" ? chain : `0x${value.toString(16).padStart(64, "0")}`;
     return Response.json({ jsonrpc: "2.0", id: 1, result, ...(conflictingError ? { error: { code: -32000 } } : {}) });
   });
   assert.equal(await verify(owner.address), true);
   assert.equal(calls[1].params[0].to, MOOP_CONFIG.tokenAddress);
-  assert.ok(calls[1].params[0].data.endsWith(owner.address.slice(2).toLowerCase()));
+  assert.equal(calls[1].params[0].data, "0x313ce567");
+  assert.equal(calls[2].params[0].to, MOOP_CONFIG.tokenAddress);
+  assert.ok(calls[2].params[0].data.endsWith(owner.address.slice(2).toLowerCase()));
+  decimals = 6n;
+  await assert.rejects(verify(owner.address), /precision/);
+  decimals = 18n;
   balance--;
   assert.equal(await verify(owner.address), false);
   conflictingError = true;
@@ -276,6 +386,18 @@ test("independent eligibility reads Ethereum mainnet and the configured token co
   assert.throws(() => createMoopCheck("http://rpc.example.org/"), /Use an HTTPS/);
   const denied = fixture({ checkEligibility: async () => false });
   await assert.rejects(denied.submit(await signed(originalCid)), /needs at least 1 MOOP/);
+});
+
+test("slow measurement rechecks MOOP before admission and refuses balance loss without a reservation", async () => {
+  let checks = 0;
+  const context = fixture({
+    checkEligibility: async () => ++checks === 1,
+    async measureContent() { context.time.value += 30; return "10"; }
+  });
+  await assert.rejects(context.submit(await signed(originalCid)), /at least 1 MOOP/);
+  assert.equal(checks, 2);
+  assert.equal(context.saved(), undefined);
+  assert.equal(context.policy.allowance(owner.address, null).remaining, "100000000");
 });
 
 test("a request expiring during independent eligibility never reaches measurement or persistence", async () => {
@@ -360,4 +482,15 @@ test("the development API requires exact origin, bounds the body, and protects o
   assert.equal((await post("/manage", { action: "cancel", value: id }, origin, operatorToken)).status, 200);
   const find = await fetch(`${origin}/api/hive/requests?${new URLSearchParams({ wallet: owner.address, id })}`);
   assert.equal((await find.json()).request.status, "cancelled");
+  let clock = 1000;
+  handler = createHiveHandler({ origin, operatorToken, policy, now: () => clock });
+  for (let i = 0; i < 20; i++) assert.equal((await post("/requests", envelope)).status, 200);
+  const busy = await post("/requests", envelope);
+  assert.equal(busy.status, 429);
+  assert.equal(busy.headers.get("retry-after"), "60");
+  clock += 59500;
+  assert.equal((await post("/requests", envelope)).headers.get("retry-after"), "1");
+  assert.equal((await (await lookup({ wallet: owner.address, id })).json()).request.status, "cancelled");
+  clock += 500;
+  assert.equal((await post("/requests", envelope)).status, 200);
 });

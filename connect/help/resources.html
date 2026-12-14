@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>PinHive Connect resources</title>
+  <link rel="stylesheet" href="compact.css">
+</head>
+<body>
+  <!-- START: Local activity guide -->
+  <main class="app-frame">
+    <header>
+      <img src="../../images/pin_hive_logo_128.png" width="48" height="48" alt="">
+      <h1>Resource settings</h1>
+    </header>
+    <p class="intro">After verifying your node, open <strong>View node activity</strong> to start or cancel a local check.</p>
+    <section aria-labelledby="sampling">
+      <h2 id="sampling">Activity check</h2>
+      <dl class="version-info">
+        <div><dt>Sampling</dt><dd>60 seconds, on demand</dd></div>
+        <div><dt>Pinned roots</dt><dd>Optional count</dd></div>
+        <div><dt>Earlier measurements</dt><dd>Timestamped and marked as historical</dd></div>
+      </dl>
+      <p>A failed or cancelled check keeps your last sample as historical. <strong>Forget node</strong> and <strong>Exit</strong> clear the session’s measurements.</p>
+      <p>After verifying your node, open <strong>Settings → Resources</strong> to save completed manual checks for this session. Connect keeps the latest 30 checks encrypted for your Windows account. Exit or Forget node ends saving. The saved history remains on this PC and is never sent to the website.</p>
+      <p>Set a combined traffic warning in decimal MB, or use 0 to disable warnings. It covers the saved checks only, excludes unsampled time and cannot limit network or disk use. Saving stops if the file cannot be verified.</p>
+    </section>
+    <nav aria-label="Connect help">
+      <a href="install.html">Installation and setup</a>
+    </nav>
+  </main>
+  <!-- END: Local activity guide -->
+</body>
+</html>

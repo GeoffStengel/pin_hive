@@ -57,6 +57,12 @@ export function dismissNotification(key) {
   visible.get(key)?.close();
 }
 
+export function clearWorkspaceNotifications() {
+  for (const item of visible.values()) {
+    if (!item.important) item.close();
+  }
+}
+
 function overlayRegion(scope) {
   let region = scope.querySelector(":scope > .notification-overlay");
   if (!region) {
@@ -78,7 +84,7 @@ function overlayRegion(scope) {
 }
 
 export function notify(message, { type = "info", key = message, pending = false, announce = true, duration, overlay = false,
-  anchor = document.activeElement } = {}) {
+  anchor = document.activeElement, important = false } = {}) {
   const popup = overlay && anchor?.closest("dialog[open], [popover]:popover-open");
   const region = popup ? overlayRegion(popup) : document;
   const stack = popup ? region.querySelector(".toast-stack") : document.getElementById("toast-stack");
@@ -90,8 +96,9 @@ export function notify(message, { type = "info", key = message, pending = false,
     toast.stack === stack && toast.message === message && toast.type === type && toast.pending === pending);
   if (duplicate) return duplicate.close;
   if (visible.size >= 3) {
-    const oldest = [...visible.values()].find((toast) => !toast.pending) ?? visible.values().next().value;
-    oldest.close();
+    const oldest = [...visible.values()].find((toast) => !toast.important && !toast.pending);
+    if (oldest) oldest.close();
+    else if (!important) return () => {};
   }
 
   const toast = document.createElement("div");
@@ -115,7 +122,8 @@ export function notify(message, { type = "info", key = message, pending = false,
     visible.delete(key);
     if (!popup) positionWorkspaceNotifications(stack);
   };
-  const timeout = duration ?? (type === "success" ? 4600 : type === "info" ? 5000 : type === "warning" ? 9000 : 0);
+  const timeout = important ? 0 : type === "success" ? Math.min(duration ?? 3000, 3000) :
+    duration ?? (type === "info" ? 5000 : type === "warning" ? 9000 : 0);
   let timer;
   function schedule() {
     clearTimeout(timer);
@@ -125,7 +133,7 @@ export function notify(message, { type = "info", key = message, pending = false,
   toast.addEventListener("focusin", () => clearTimeout(timer));
   toast.addEventListener("focusout", schedule);
   toast.append(text, dismiss);
-  visible.set(key, { message, type, pending, close, stack });
+  visible.set(key, { message, type, pending, important, close, stack });
   stack.append(toast);
   if (!popup) {
     stack.scrollTop = Math.max(0, toast.offsetTop - 1);

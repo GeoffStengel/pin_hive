@@ -20,7 +20,7 @@ const previewMessages = new Map([
 ]);
 
 /* START: Inline read-only Content Viewer */
-export function initializeContentViewer(companion) {
+export function initializeContentViewer(companion, access) {
   const template = document.getElementById("content-viewer-template");
   let active;
 
@@ -102,6 +102,8 @@ export function initializeContentViewer(companion) {
 
   async function openCID(input, trigger, { mount } = {}) {
     const { cid } = parseCidInput(input);
+    const ticket = access.require();
+    if (!ticket) return;
     const session = begin(trigger, mount ? "Content preview" : "Content Viewer", mount ? "input" : "card", cid, mount);
     if (!session) return;
     const { controller, contents, actions, status, spinner, preservation } = session;
@@ -113,6 +115,7 @@ export function initializeContentViewer(companion) {
     try {
       const bytes = await companion.previewContent(cid, controller.signal);
       if (!isCurrent(session)) return;
+      access.assert(ticket);
       const preview = parseLocalPreview(bytes);
       showMetadata(session, [
         ...(mount ? [] : [["Content CID", cid]]),

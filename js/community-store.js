@@ -209,7 +209,7 @@ function localCollection(key, label, maxItems, maxBytes, getStorage, locks, { ve
     if (raw === null) return readPrevious?.(storage) ?? [];
     try {
       if (raw.length > maxBytes || encoder.encode(raw).length > maxBytes) throw new Error("Collection too large");
-      const data = JSON.parse(raw);
+      const data = parseUniqueJson(raw);
       if (data?.version === version && Array.isArray(data.records) && data.records.length <= maxItems) return data.records;
     } catch {
       // Leave unrecognized data intact for recovery.

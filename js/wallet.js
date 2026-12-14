@@ -1,21 +1,29 @@
 import { MOOP_CONFIG } from "./config.js";
-import { BrowserProvider, getAddress } from "./vendor/ethereum-and-cid.js";
+/* WALLET ONLY */
+import { BrowserProvider, getAddress, TypedDataEncoder, verifyTypedData } from "./vendor/ethereum-and-cid.js";
+/* END WALLET ONLY */
 
-const { chainId, tokenAddress, decimals, minimumTokens } = MOOP_CONFIG;
+const { decimals } = MOOP_CONFIG;
 const tokenUnit = 10n ** BigInt(decimals);
+/* WALLET ONLY */
+const { chainId, tokenAddress, minimumTokens } = MOOP_CONFIG;
 const minimumBalance = minimumTokens * tokenUnit;
 const walletReadDeadline = 8_000;
 
-async function readProvider(provider, options) {
-  let timeout;
+async function readProvider(provider, options, deadline = walletReadDeadline, signal) {
+  let timeout, abort;
   try {
+    signal?.throwIfAborted();
     return await Promise.race([
-      provider.request(options),
       new Promise((_, reject) => {
-        timeout = setTimeout(() => reject(new Error("The wallet did not respond in time.")), walletReadDeadline);
-      })
+        abort = () => reject(new Error("Wallet selection changed."));
+        signal?.addEventListener("abort", abort, { once: true });
+        timeout = setTimeout(() => reject(new Error("The wallet did not respond in time.")), deadline);
+      }),
+      provider.request(options)
     ]);
   } finally {
+    if (abort) signal?.removeEventListener("abort", abort);
     clearTimeout(timeout);
   }
 }
@@ -59,6 +67,7 @@ async function readMoopBalance(provider, address) {
   const encodedAddress = address.slice(2).toLowerCase().padStart(64, "0");
   return readMoopContract(provider, `0x70a08231${encodedAddress}`);
 }
+/* END WALLET ONLY */
 
 export function formatMoopBalance(balance) {
   const whole = balance / tokenUnit;
@@ -67,9 +76,16 @@ export function formatMoopBalance(balance) {
   return displayedFraction ? `${whole}.${displayedFraction}` : String(whole);
 }
 
-function balanceState(balance) {
-  return { balance, status: balance >= minimumBalance ? "eligible" : "ineligible" };
-}
+/* WALLET ONLY */
+// A balance observation alone never authenticates an address. Use a distinct
+// EIP-712 purpose, fresh challenge and origin, separate from both request types.
+export const accessDomain = Object.freeze({ name: "PinHive MOOP Access", version: "1", chainId });
+export const accessTypes = Object.freeze({ MoopAccess: Object.freeze([
+  { name: "purpose", type: "string" }, { name: "origin", type: "string" },
+  { name: "account", type: "address" }, { name: "token", type: "address" },
+  { name: "nonce", type: "bytes32" }, { name: "expiresAt", type: "uint256" }
+].map(Object.freeze)) });
+export const accessLifetime = 5 * 60_000;
 
 async function lookupWalletEns(provider, address) {
   // ethers checks that the reverse record resolves forward to this address.
@@ -80,7 +96,9 @@ async function lookupWalletEns(provider, address) {
 /* END: Read-only wallet and MOOP checks */
 
 /* START: Wallet session and signing preflight */
-export function createWalletSession(initialProvider, onChange, lookupEns = lookupWalletEns) {
+export function createWalletSession(initialProvider, onChange, lookupEns = lookupWalletEns, {
+  origin = globalThis.location?.origin, now = Date.now, monotonic = () => performance.now()
+} = {}) {
   let provider = initialProvider;
   // Reviews track identity changes. The epoch also guards reads interrupted by provider events.
   let revision = 0;
@@ -93,11 +111,37 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
   let prompting = null;
   let rerun = false;
   let network = null;
+  let grant, expiryTimer, verification, proofController;
   let state = { address: null, ens: null, balance: null, network: null, status: "disconnected", connection: "disconnected", refreshing: false };
 
   function publish(changes) {
-    state = { ...state, ...changes };
+    if (changes.status && changes.status !== "eligible") {
+      clearTimeout(expiryTimer);
+      grant = undefined;
+    }
+    state = Object.freeze({ ...state, ...changes });
     onChange(state);
+  }
+
+  function fresh(record) {
+    const wall = now() - record.start;
+    const elapsed = monotonic() - record.tick;
+    return record.revision === revision && wall >= 0 && elapsed >= 0 &&
+      wall < accessLifetime && elapsed < accessLifetime && now() < record.end;
+  }
+
+  function hasAccess() {
+    if (!grant) return false;
+    if (fresh(grant) && state.status === "eligible" && state.network === mainnet &&
+        state.address === grant.address && state.balance >= minimumBalance) return true;
+    publish({ balance: null, status: "expired" });
+    return false;
+  }
+
+  function publishBalance(balance) {
+    if (balance < minimumBalance) publish({ balance, status: "ineligible" });
+    else if (!grant) publish({ balance, status: "ready" });
+    else if (hasAccess()) publish({ balance, status: "eligible" });
   }
 
   function reset(status, connection = status, address = null) {
@@ -106,6 +150,7 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
   }
 
   function invalidate() {
+    proofController?.abort();
     revision += 1;
     epoch += 1;
     rerun = false;
@@ -150,7 +195,11 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
     assertRevision(snapshot.revision, snapshot.address);
     let identity;
     try { identity = await readWalletIdentity(provider); }
-    catch { throw new Error("Could not confirm the selected wallet and network. Check your wallet and try again."); }
+    catch {
+      assertRevision(snapshot.revision, snapshot.address);
+      publish({ balance: null, status: "checkFailed" });
+      throw new Error("Could not confirm the selected wallet and network. Check your wallet and try again.");
+    }
     assertRevision(snapshot.revision, snapshot.address);
     if (identity.address !== snapshot.address || identity.network !== mainnet) {
       invalidate();
@@ -202,7 +251,7 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
           if (latest.address && latest.network === mainnet) publish({ status: "checkFailed" });
           return;
         }
-        publish(balanceState(balance));
+        publishBalance(balance);
       } catch {
         if (!current()) return;
         if (showAuthorizationStatus && !state.address) return;
@@ -228,7 +277,7 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
     disconnectedLocally = false;
     invalidate();
     const activeProvider = provider;
-    const operation = { epoch };
+    const operation = { epoch, controller: new AbortController() };
     prompting = operation;
     reset("connecting");
     operation.promise = (async () => {
@@ -237,7 +286,7 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
         const accounts = await readProvider(activeProvider, { method: "eth_accounts" });
         if (prompting !== operation || disconnectedLocally) return;
         if (!selectedAddress(accounts) && epoch === operation.epoch) {
-          await activeProvider.request({ method: "eth_requestAccounts" });
+          await readProvider(activeProvider, { method: "eth_requestAccounts" }, accessLifetime, operation.controller.signal);
         }
         succeeded = true;
       } catch (error) {
@@ -255,7 +304,73 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
     return operation.promise;
   }
 
+  async function proveOwnership(signal) {
+    if (!provider || !state.address || network !== mainnet || !origin ||
+        !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:|$))/.test(origin)) {
+      throw new Error("Connect Wallet on Ethereum mainnet to verify MOOP Access.");
+    }
+    const snapshot = { revision, address: state.address };
+    if (reading) await reading.promise;
+    else if (state.status !== "ready") await refresh();
+    else await confirmIdentity(snapshot);
+    assertRevision(snapshot.revision, snapshot.address);
+    if (state.status !== "ready") throw new Error("MOOP Access could not be verified.");
+    const start = now();
+    const expiresAt = Math.floor((start + accessLifetime) / 1000);
+    const record = { ...snapshot, start, end: expiresAt * 1000, tick: monotonic() };
+    const message = {
+      purpose: "Verify wallet ownership for PinHive only. No transfer or device access.",
+      origin, account: snapshot.address, token: tokenAddress, expiresAt,
+      nonce: "0x" + Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("")
+    };
+    const payload = TypedDataEncoder.getPayload(accessDomain, accessTypes, message);
+    try {
+      const signature = await readProvider(provider, { method: "eth_signTypedData_v4",
+        params: [snapshot.address, JSON.stringify(payload)] }, accessLifetime, signal);
+      assertRevision(snapshot.revision, snapshot.address);
+      if (typeof signature !== "string" || !/^0x[\da-f]{130}$/i.test(signature) ||
+          verifyTypedData(accessDomain, accessTypes, message, signature) !== snapshot.address) throw Error();
+      // A wallet prompt may have stayed open through a balance or identity change.
+      if (reading) await reading.promise;
+      assertRevision(snapshot.revision, snapshot.address);
+      await refresh();
+      assertRevision(snapshot.revision, snapshot.address);
+      if (state.status !== "ready" || !fresh(record)) {
+        if (state.status === "ready") publish({ balance: null, status: "expired" });
+        throw Error();
+      }
+      grant = Object.freeze(record);
+      expiryTimer = setTimeout(() => {
+        if (grant === record) publish({ balance: null, status: "expired" });
+      }, Math.max(0, Math.min(record.end - now(), accessLifetime - (monotonic() - record.tick))));
+      expiryTimer.unref?.();
+      publish({ status: "eligible" });
+    } catch (error) {
+      if (snapshot.revision === revision && state.status === "ready")
+        publish({ status: error?.code === 4001 ? "declined" : "checkFailed", balance: null });
+      throw new Error("Wallet ownership or MOOP Access could not be verified.");
+    }
+  }
+
+  function verifyAccess() {
+    if (hasAccess()) return Promise.resolve();
+    if (verification) return verification;
+    proofController = new AbortController();
+    verification = proveOwnership(proofController.signal).finally(() => {
+      verification = proofController = undefined;
+    });
+    return verification;
+  }
+
+  function assertAccess(snapshot) {
+    assertRevision(snapshot.revision, snapshot.address);
+    if (!hasAccess() || snapshot.grant !== grant) throw new Error("Verify MOOP Access again.");
+  }
+
   async function checkForSigning(snapshot) {
+    assertAccess(snapshot);
+    if (reading) await reading.promise;
+    assertAccess(snapshot);
     await confirmIdentity(snapshot);
     let balance;
     try {
@@ -267,12 +382,39 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
     }
     await confirmIdentity(snapshot);
     assertRevision(snapshot.revision, snapshot.address);
-    const checked = balanceState(balance);
-    publish(checked);
-    if (checked.status !== "eligible") {
-      throw new Error("Your wallet needs at least 1 MOOP to sign a pin request.");
+    assertAccess(snapshot);
+    publishBalance(balance);
+    if (balance < minimumBalance) {
+      throw new Error("Your wallet needs at least 1 MOOP to use this feature.");
     }
     return { balance: String(balance), ens: state.ens };
+  }
+
+  async function signHostChallenge(message, ticket, signal) {
+    const snapshot = { revision, address: state.address, grant: ticket };
+    assertAccess(snapshot);
+    const expires = message?.expiresAt * 1000;
+    if (!message || Object.keys(message).length !== 6 || message.origin !== origin ||
+        message.account !== snapshot.address || message.token !== tokenAddress ||
+        message.purpose !== "Verify wallet ownership for PinHive only. No transfer or device access." ||
+        typeof message.nonce !== "string" || !/^0x[0-9a-f]{64}$/.test(message.nonce) ||
+        !Number.isSafeInteger(message.expiresAt) || expires <= now() || expires > now() + accessLifetime)
+      throw Error("Invalid Connect ownership challenge.");
+    const challenge = Object.freeze({ ...message });
+    const payload = TypedDataEncoder.getPayload(accessDomain, accessTypes, challenge);
+    await confirmIdentity(snapshot);
+    assertAccess(snapshot);
+    const signature = await readProvider(provider, { method: "eth_signTypedData_v4",
+      params: [snapshot.address, JSON.stringify(payload)] }, Math.max(1, expires - now()), signal);
+    signal.throwIfAborted();
+    assertAccess(snapshot);
+    if (now() >= expires || typeof signature !== "string" || !/^0x[0-9a-fA-F]{130}$/.test(signature) ||
+        verifyTypedData(accessDomain, accessTypes, challenge, signature) !== snapshot.address)
+      throw Error("Connect verification failed.");
+    await checkForSigning(snapshot);
+    signal.throwIfAborted();
+    assertAccess(snapshot);
+    return signature;
   }
 
   function bindProvider() {
@@ -300,7 +442,10 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
       connect: () => void refresh(),
       disconnect() {
         invalidate();
-        if (prompting) prompting.disconnected = true;
+        if (prompting) {
+          prompting.disconnected = true;
+          prompting.controller.abort();
+        }
         reset("disconnected");
       }
     };
@@ -324,6 +469,7 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
       watchers = [];
       walletBinding = null;
       provider = nextProvider;
+      prompting?.controller.abort();
       reading = prompting = null;
       if (activate) disconnectedLocally = false;
       invalidate();
@@ -338,12 +484,24 @@ export function createWalletSession(initialProvider, onChange, lookupEns = looku
     connect,
     refresh,
     disconnectLocally() {
+      prompting?.controller.abort();
       disconnectedLocally = true;
       invalidate();
       reset("disconnected");
     },
-    snapshot: () => ({ revision, address: state.address }),
-    checkForSigning,
+    snapshot: () => ({ revision, address: state.address, grant: hasAccess() ? grant : undefined }),
+    hasAccess, verifyAccess, assertAccess,
+    endAccess() {
+      invalidate();
+      if (state.address) publish({ balance: null, status: "expired", refreshing: false });
+    },
+    refreshOnReturn() {
+      if (verification || reading || prompting || state.status === "expired" || disconnectedLocally) return;
+      // Returning from the wallet can change the balance without an account event.
+      if (grant && !hasAccess()) return;
+      if (state.status !== "expired") return refresh();
+    },
+    checkForSigning, signHostChallenge,
     confirmIdentity,
     assertCurrent: (snapshot) => assertRevision(snapshot.revision, snapshot.address)
   };
@@ -377,7 +535,7 @@ export function discoverWalletProviders(target, onProviders) {
     const hasNativeBrave = typeof nativeBrave?.request === "function";
     if (hasNativeBrave) add(nativeBrave, "Brave Wallet", undefined, "legacy:brave");
     const injected = target.ethereum;
-    const providers = Array.isArray(injected?.providers) && injected.providers.length ? injected.providers : [injected];
+    const providers = Array.isArray(injected?.providers) && injected.providers.length ? injected.providers.slice(0, 16) : [injected];
     for (const provider of providers) {
       if (hasNativeBrave && provider?.isBraveWallet) continue;
       add(provider, provider?.isBraveWallet ? "Brave Wallet" : provider?.isMetaMask ? "MetaMask" : "Browser wallet");
@@ -396,3 +554,4 @@ export function discoverWalletProviders(target, onProviders) {
   return scan;
 }
 /* END: Injected wallet discovery */
+/* END WALLET ONLY */

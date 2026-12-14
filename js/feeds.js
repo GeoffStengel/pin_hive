@@ -198,6 +198,7 @@ export async function createFeed(envelopes, {
   validateManifest(candidate);
   const problem = inspectRecords(candidate, now).find(({ status }) => !["verified", "expired"].includes(status));
   if (problem) throw new Error(`Request ${problem.position} could not be included. ${problem.message}`);
+  /* WALLET ONLY */
   if (publisherAddress) {
     Object.assign(candidate, {
       formatVersion: SIGNED_FEED_VERSION, sequence,
@@ -207,15 +208,21 @@ export async function createFeed(envelopes, {
     });
     validateManifest(candidate);
   }
+  /* END WALLET ONLY */
+  if ((publisherAddress || sign) && candidate.formatVersion !== SIGNED_FEED_VERSION) {
+    throw new Error("Publisher signing is unavailable here.");
+  }
   candidate.feedId = await identifyFeed(candidate);
   if (encoder.encode(encodeFeedJson(candidate)).byteLength > MAX_FEED_BYTES) {
     throw new Error("Feed JSON must be 256 KiB or smaller.");
   }
+  /* WALLET ONLY */
   if (publisherAddress) {
     candidate.publisherSignature = await sign(TypedDataEncoder.getPayload(
       publisherDomain, publisherTypes, publisherPayload(candidate.feedId)
     ));
   }
+  /* END WALLET ONLY */
   return parseFeedJson(encodeFeedJson(candidate), now);
 }
 /* END: Independent request verification */

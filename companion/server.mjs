@@ -14,6 +14,7 @@ import {
 import { createKuboClient, requireLoopbackOrigin } from "./kubo.mjs";
 import { createBandwidthAccounting } from "./bandwidth-accounting.mjs";
 import { ranges, validateSettings } from "./bandwidth-history.mjs";
+import { kuboCompatibility } from "../connect/kubo-compatibility.mjs";
 
 const MAX_BODY_BYTES = 2_048;
 const PAIRING_WINDOW_MS = 60_000;
@@ -150,12 +151,28 @@ function allowPreflight(request, response, method) {
 /* END: Strict HTTP and pairing boundaries */
 
 /* START: Companion service and one-at-a-time pinning */
-export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = COMPANION_PORT, kuboTimeouts, bandwidthFile }) {
+export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = COMPANION_PORT, kuboTimeouts, bandwidthFile, isolatedFixture = false }) {
+  if (isolatedFixture && (!process.env.NODE_TEST_CONTEXT || port !== 0 || new URL(kuboOrigin).port === "5001")) {
+    throw new Error("Legacy fixtures require the Node test runner and an isolated RPC listener.");
+  }
   const allowedOrigin = requireLoopbackOrigin(siteOrigin, "The PinHive site");
   if (!validPairingPhrase(phrase)) throw new Error("Choose a private pairing phrase of 24 to 128 characters.");
   const pairingHash = hash(phrase);
   const kubo = createKuboClient(kuboOrigin, kuboTimeouts);
-  const accounting = bandwidthFile ? await createBandwidthAccounting({ path: bandwidthFile, readSample: (signal) => kubo.bandwidthSample(signal) }) : null;
+  async function requireKuboCapability(capability) {
+    let version;
+    try { version = await kubo.version(); }
+    catch { throw new RequestError(503, "IPFS Desktop is unavailable. Check the connection and try again."); }
+    const profile = kuboCompatibility(version, isolatedFixture);
+    if (profile?.[capability] !== true) {
+      throw new RequestError(409, `Kubo ${version} has no approved ${capability === "terminalWrite" ? "pin or publication" : "terminal read"} profile. Check for a supported IPFS Desktop version.`);
+    }
+  }
+  const accounting = bandwidthFile ? await createBandwidthAccounting({ path: bandwidthFile, readSample: async (signal) => {
+    await requireKuboCapability("terminalRead");
+    signal.throwIfAborted();
+    return kubo.bandwidthSample(signal);
+  } }) : null;
   const observations = new Map(Object.entries({
     "/node": 48, "/metrics": 20, "/cid-size": 10, "/recursive-pins": 30,
     "/pin-status": 40, "/content-preview": 30, "/publication-bytes": 20, "/node-activity": 60
@@ -194,6 +211,9 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
     const cancel = () => controller.abort();
     response.once("close", cancel);
     try {
+      await requireKuboCapability("terminalRead");
+      if (response.destroyed) return;
+      if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
       let bytes;
       try { bytes = await (publication ? kubo.readFeedBytes(cid, controller.signal) : kubo.readPreview(cid, controller.signal)); }
       catch (error) {
@@ -271,7 +291,10 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
 
   async function nodeStatus() {
     try {
-      const [version, nodeId] = await Promise.all([kubo.version(), kubo.peerId()]);
+      const version = await kubo.version();
+      const profile = kuboCompatibility(version, isolatedFixture);
+      if (profile?.terminalRead !== true) return { state: "kubo-unavailable", reason: "unsupported-version", version };
+      const nodeId = await kubo.peerId();
       return { state: "kubo-connected", version, nodeId };
     } catch (error) {
       const reason = error.reason === "unreachable" ? "not-listening" :
@@ -327,8 +350,10 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
     const { identity, nodeId } = intent;
     activePin = { identity, nodeId, phase: "checking" };
     try {
+      await requireKuboCapability("terminalWrite");
       const existing = await observePin(cid, nodeId);
       if (!PIN_ELIGIBLE_STATES.includes(existing.state)) return existing;
+      await requireKuboCapability("terminalWrite");
       // A session may rotate while the final read-only checks are running.
       if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
       if (intent.expires <= Date.now()) throw new RequestError(409, "Open a fresh confirmation for this CID before pinning.");
@@ -355,6 +380,7 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
     reserveObservation(route);
     diagnosticsBusy = true;
     try {
+      await requireKuboCapability("terminalRead");
       let nodeId;
       try {
         nodeId = await kubo.peerId(signal);
@@ -449,6 +475,7 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
         throw new RequestError(400, "Every included request must have a valid signature and a unique identifier.");
       }
       const cid = await feedBlockCid(bytes);
+      await requireKuboCapability("terminalWrite");
       let nodeId;
       try {
         nodeId = await kubo.peerId();
@@ -503,9 +530,11 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
     publishing = true;
     const { bytes, cid, nodeId } = prepared;
     try {
+      await requireKuboCapability("terminalWrite");
       const existing = await observePin(cid, nodeId, "before");
       if (existing.state === "pinned") return await verifyFeedReadback(cid, nodeId, true);
       if (!PIN_ELIGIBLE_STATES.includes(existing.state)) return { state: existing.state, diagnostic: existing.diagnostic };
+      await requireKuboCapability("terminalWrite");
       if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
       if (prepared.expires <= Date.now()) throw new RequestError(409, "Review the feed again before publication.");
       try {
@@ -584,7 +613,11 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
         if (params.length !== 1 || params[0][0] !== "cid") throw new RequestError(400, "Supply one CID.");
         const cid = checkedCid(params[0][1]);
         if (readsContent) return await readContent(route, cid, request, response, authorization);
-        if (route === "/pin-status") reserveObservation(route);
+        if (route === "/pin-status") {
+          reserveObservation(route);
+          await requireKuboCapability("terminalRead");
+          if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
+        }
         return await sendObservation(request, response, authorization,
           route === "/pin-status" ? checkPin(cid) : runDiagnostics(route, cid));
       }
@@ -595,6 +628,7 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
       assertRoomForPin();
       if (route === "/pin-intent") {
         authorization.intent = null;
+        await requireKuboCapability("terminalWrite");
         const observed = await observePin(cid);
         if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
         assertRoomForPin();

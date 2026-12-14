@@ -45,7 +45,7 @@ function initializePreservationAudits() {
   const configured = PRESERVATION_AUDIT_SOURCE ?? PRESERVATION_AUDIT_SNAPSHOT;
   if (configured !== null) {
     try { source = configuredPreservationAudit(configured); }
-    catch { reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication",
+    catch { reportDiagnostic({ severity: "warning", component: "discovery", operation: "configure-audit-source",
       stage: "compatibility", code: "invalid-publication" }); }
   }
   const scope = source && JSON.stringify({ name: source.name, fingerprint: source.fingerprint, schema: source.schema });
@@ -94,27 +94,31 @@ function initializePreservationAudits() {
   function render() {
     clearTimeout(expiryTimer);
     const summary = summarizePreservationAudit(accepted);
+    const historical = (!summary?.verifiedCopies && lastGood) ?
+      summarizePreservationAudit(lastGood.audit, lastGood.audit.issuedAt) : null;
+    const shown = summary ?? (historical?.verifiedCopies ? historical : null);
     const values = {
-      "audit-nodes": summary?.nodes, "audit-roots": summary?.roots,
-      "audit-bytes": summary && formatStorageSize(summary.replicatedBytes),
-      "audit-copies": summary?.minimumCopies == null ? null :
-        summary.minimumCopies + (summary.minimumCopies === 1 ? " copy" : " copies"),
-      "hive-audit-nodes": summary?.nodes, "hive-audit-copies": summary?.verifiedCopies
+      "audit-nodes": shown?.nodes, "audit-roots": shown?.roots,
+      "audit-bytes": shown && formatStorageSize(shown.replicatedBytes),
+      "audit-copies": shown?.minimumCopies == null ? null :
+        shown.minimumCopies + (shown.minimumCopies === 1 ? " copy" : " copies"),
+      "hive-audit-nodes": shown?.nodes, "hive-audit-copies": shown?.verifiedCopies
     };
     for (const [id, value] of Object.entries(values)) {
       const field = get(id);
       field.textContent = value ?? "—";
+      const historicalValue = !summary && value != null;
+      field.toggleAttribute("data-historical-audit", historicalValue);
       if (value == null) field.setAttribute("aria-label", "Unavailable");
+      else if (historicalValue) field.setAttribute("aria-label", value + ", historical");
       else field.removeAttribute("aria-label");
     }
     const lastCheck = summary?.lastCheck || accepted?.copies.reduce((latest, copy) => Math.max(latest, copy.observedAt), 0);
-    const historical = (!summary?.verifiedCopies && lastGood) ?
-      summarizePreservationAudit(lastGood.audit, lastGood.audit.issuedAt) : null;
     for (const target of [note, hiveNote]) {
       if (!summary) target.textContent = accepted ? !accepted.copies.length && !accepted.complete ?
         "The audit covered only part of the pilot and verified no recent copies." :
-        "The last verified audit is stale and has no fresh observations." :
-        source ? "Current preservation audit unavailable." : "No public preservation audit is configured. Dashes mark unverified measurements.";
+        "No recent observations." :
+        source ? "Current preservation audit unavailable." : "No public preservation audit is configured. You can still browse signed preservation requests without a wallet.";
       else target.textContent = (refreshFailed ? "Refresh unavailable. " : "") + "Recently verified pilot sample. " +
         (accepted.complete ? "" : "Some enrolled nodes could not be checked. ") + formatStorageSize(summary.uniqueBytes) + " of unique content. " + (target === note ?
           "Storage sums copies and excludes physical disk usage. Redundancy shows the fewest verified copies per CID. Contributions are unverified." :
@@ -208,7 +212,7 @@ function initializePreservationAudits() {
         const audit = await verifyBundledPreservationAudit(text, source);
         await accept(audit, text);
       } catch {
-        reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication",
+        reportDiagnostic({ severity: "warning", component: "discovery", operation: "read-audit-checkpoint",
           stage: "compatibility", code: "invalid-publication" });
       }
     }
@@ -425,7 +429,8 @@ function reportCard(report, {
 
   const controls = element("div", null, "cid-actions compact-toolbar");
   if (onPublish) {
-    const publish = action(publication ? "Republish" : "Publish Pin Requests to IPFS", onPublish);
+    const publish = action(document.documentElement.dataset.localPinInterface === "native" ?
+      "Review publication" : publication ? "Republish" : "Publish Pin Requests to IPFS", onPublish);
     if (!publication) publish.classList.replace("button-outline", "button-primary");
     if (preview && !publication) {
       const next = element("div", null, "request-actions");
@@ -588,9 +593,10 @@ function communityRequestCard(entry, local, savedState, identity, status, volunt
   details.append(controls);
   const primary = element("div", null, "request-actions");
   primary.append(volunteer.primaryAction(request.cid, request.title, {
-    requester: request.requester, fingerprint: entry.fingerprint, fromExplore: true
+    requester: request.requester, fingerprint: entry.fingerprint, fromExplore: true, envelope: entry.envelope
   }), action("Copy Content CID", (event) => void copyText(request.cid, "CID", event.currentTarget)));
-  card.append(primary, details);
+    if (!entry.expired && !entry.conflict) volunteer.connectContribution?.(primary, request.cid, entry.envelope);
+    card.append(primary, details);
   return card;
 }
 /* END: Browse and add verified community requests */
@@ -628,6 +634,8 @@ export function initializeCommunityFeeds(
   const foundingDiscovery = get("founding-publication-discovery");
   const foundingStatus = get("founding-publication-status");
   const refreshFounding = get("refresh-founding-publication");
+  const refreshCommunity = get("refresh-community-publication");
+  const communityStatus = get("community-refresh-status");
   const sourceSelect = get("feed-request-source");
   const nextStage = get("feed-next-stage");
   const resumePreview = get("view-prepared-publication");
@@ -692,11 +700,14 @@ export function initializeCommunityFeeds(
   catch { /* Publisher names can still be used without browser storage. */ }
   if (FOUNDING_PUBLICATION_SOURCE !== null) {
     foundingDiscovery.hidden = false;
-    try { foundingSource = configuredPublisher(FOUNDING_PUBLICATION_SOURCE); }
+    try {
+      foundingSource = configuredPublisher(FOUNDING_PUBLICATION_SOURCE);
+      refreshCommunity.hidden = false;
+    }
     catch {
       showMessage(foundingStatus, "The site’s trusted Founding Hive source could not be validated.", true);
       refreshFounding.hidden = true;
-      reportDiagnostic({ component: "discovery", operation: "retrieve-publication", stage: "compatibility", code: "invalid-publication" });
+      reportDiagnostic({ component: "discovery", operation: "configure-publisher-source", stage: "compatibility", code: "invalid-publication" });
     }
   }
   hive.onOverview((accepted) => {
@@ -854,7 +865,7 @@ export function initializeCommunityFeeds(
       bundledCommunityReport = { ...report, source };
       renderCommunityStorage();
     } catch {
-      reportDiagnostic({ severity: "warning", component: "discovery", operation: "retrieve-publication",
+      reportDiagnostic({ severity: "warning", component: "discovery", operation: "read-publisher-checkpoint",
         stage: "compatibility", code: "invalid-publication" });
     }
   }
@@ -880,6 +891,7 @@ export function initializeCommunityFeeds(
   }
 
   function publishAction(report, status, context) {
+    if (companion.publicOnly) return;
     return (event) => void publication.review(report, event.currentTarget, status, context ? {
       publisher: context.publisher,
       validate: () => validatePrepared(context)
@@ -1114,7 +1126,8 @@ export function initializeCommunityFeeds(
       });
       card.panel.append(element("p", "Publication CID", "record-note muted-note"), reference);
       if (publication) card.panel.append(element("p", "Saved local verification receipt · Public reachability unverified", "record-note muted-note"));
-      card.panel.append(verify, message, details);
+    card.panel.append(verify, message, details);
+    if (publisherAddress) volunteer.connectPublication?.(card.panel, report, () => publicationCid(report));
       card.onExpand = undefined;
     };
     return card;
@@ -1245,9 +1258,11 @@ export function initializeCommunityFeeds(
     if (automatic) automaticFoundingCheck = controller;
     const opener = document.activeElement;
     refreshFounding.disabled = true;
+    refreshCommunity.disabled = true;
     showMessage(retrievalProgress, "Checking publication sources…");
     retrieval.hidden = false;
     const lookup = (kind, input, { reuseSaved = false, knownCid, timeoutMs } = {}) => discoverFeed(kind, input, { signal, knownCid, timeoutMs,
+      configuredName: foundingSource?.name,
       readLocal: reuseSaved ? async (cid, cancellation) => {
         const saved = reports.find(({ source, publication }) =>
           source?.cid === cid || (source?.kind === "ipfs" && source.address === cid) || publication?.cid === cid);
@@ -1274,7 +1289,7 @@ export function initializeCommunityFeeds(
     } finally {
       const restoreFocus = document.activeElement === cancelLookup;
       retrieval.hidden = true;
-      refreshFounding.disabled = false;
+      refreshFounding.disabled = refreshCommunity.disabled = discovering;
       gatewayOperation = null;
       if (automaticFoundingCheck === controller) automaticFoundingCheck = null;
       if (restoreFocus) requestAnimationFrame(() => {
@@ -1291,8 +1306,13 @@ export function initializeCommunityFeeds(
     showMessage(foundingStatus, `Founding Hive publication verified · version ${report.feed.sequence}.${active ? "" : " No active Founding Hive requests."}`);
   }
 
+  let discovering = false;
   async function discoverFoundingPublication(force = false) {
-    if (!foundingSource || gatewayOperation || (!force && (automaticLookupAttempted || document.hidden))) return;
+    if (!foundingSource || discovering || gatewayOperation || (!force && (automaticLookupAttempted || document.hidden))) return;
+    discovering = true;
+    refreshFounding.disabled = refreshCommunity.disabled = true;
+    communityStatus.hidden = false;
+    showMessage(communityStatus, "Checking the signed request publication…");
     automaticLookupAttempted = true;
     const { name, wallet, checkpoint } = foundingSource;
     let trusted = savedFoundingPublication();
@@ -1344,6 +1364,10 @@ export function initializeCommunityFeeds(
       const outcome = error.name === "AbortError" ? error.message : invalid ? `Publication verification failed. ${error.message}` : unavailable;
       showMessage(foundingStatus, trusted ? `Showing the last verified Founding Hive publication. ${outcome}` : outcome,
         error.name !== "AbortError");
+    } finally {
+      discovering = false;
+      refreshFounding.disabled = refreshCommunity.disabled = Boolean(gatewayOperation);
+      showMessage(communityStatus, foundingStatus.textContent, foundingStatus.classList.contains("error"));
     }
   }
   function showFoundingEvidence(report) {
@@ -1353,9 +1377,10 @@ export function initializeCommunityFeeds(
       Math.floor(report.source.lastRefreshAt / 1000))}` : "";
   }
   refreshFounding.addEventListener("click", () => void discoverFoundingPublication(true));
+  refreshCommunity.addEventListener("click", () => void discoverFoundingPublication(true));
 
   function updatePublicationVersion({ reset = false } = {}) {
-    const signed = signPublisher.checked;
+    const signed = Boolean(signPublisher?.checked);
     const manual = signed && manualVersion.checked;
     signingOptions.hidden = !signed;
     signingOptions.disabled = !manual;
@@ -1458,12 +1483,14 @@ export function initializeCommunityFeeds(
 
   function setPublicationStep(stage) {
     const steps = {
-      selection: [1, "Select Pin Requests"], identity: [2, "Identify publisher and sign"],
+      selection: [1, "Select Pin Requests"], identity: [2, signPublisher ? "Identify publisher and sign" : "Identify the publisher"],
       review: [3, "Review publication"], publish: [4, "Confirm and publish to IPFS"], result: [5, "Publication result"]
     };
     const [value, label] = steps[stage];
+    const total = companion.publicOnly ? 3 : 5;
+    get("publication-step-progress").max = total;
     get("publication-step-progress").value = value;
-    showMessage(get("publication-step-label"), `Step ${value} of 5 · ${label}`);
+    showMessage(get("publication-step-label"), `Step ${value} of ${total} · ${label}`);
   }
 
   function validateSelection() {
@@ -1643,7 +1670,13 @@ export function initializeCommunityFeeds(
     if (!validateSelection()) return;
     const expected = composerRevision;
     const ids = [...selections.keys()];
-    const publisher = signPublisher.checked ? preparePublisherSignature() : {};
+    let publisher = {};
+    /* WALLET ONLY */
+    if (signPublisher?.checked) publisher = preparePublisherSignature();
+    /* END WALLET ONLY */
+    if (!publisher.publisherAddress && get("sign-feed-publisher")?.checked) {
+      throw new Error("Publisher signing is unavailable here.");
+    }
     const records = publisherRecords ?? localRecords;
     const envelopes = ids.map((id) => records.get(id).envelope);
     const acceptedExpiry = publisherRecords ? Math.min(...envelopes.map(({ request }) => request.expiresAt)) : Infinity;
@@ -1651,6 +1684,7 @@ export function initializeCommunityFeeds(
     let options = { previousFeedId: previousId.value };
     let plan;
     let continuity = "Unsigned snapshot";
+    /* WALLET ONLY */
     if (publisher.publisherAddress) {
       if (manualVersion.checked) {
         const sequence = sequenceInput.valueAsNumber;
@@ -1678,6 +1712,7 @@ export function initializeCommunityFeeds(
       }
       showMessage(createStatus, "Approve the Pin Request Publisher signature in your wallet…");
     }
+    /* END WALLET ONLY */
     const context = { revision: expected, publisher: publisher.publisherAddress, plan, acceptedExpiry, continuity };
     const report = await createFeed(envelopes, {
       publisherName: name, ...options,
@@ -1872,9 +1907,9 @@ export function initializeCommunityFeeds(
       const walletChanged = identity.address !== address;
       identity = { address, ens };
       if (walletChanged) {
-        if (signPublisher.checked) composerChanged();
+        if (signPublisher?.checked) composerChanged();
         manualVersion.checked = false;
-        updatePublicationVersion({ reset: signPublisher.checked });
+        updatePublicationVersion({ reset: Boolean(signPublisher?.checked) });
       }
       renderRequests();
     },

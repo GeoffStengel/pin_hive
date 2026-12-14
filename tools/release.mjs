@@ -7,7 +7,19 @@ import { fileURLToPath } from "node:url";
 const project = fileURLToPath(new URL("../", import.meta.url));
 const siteDirectory = "site";
 const publicLogo = "images/pin_hive_logo_128.png";
+// One website. Guests and verified users share the primary inventory.
+export const primary = "wallet-enabled";
+export const fallback = "restricted-wallet-free";
+export function profileName(profile) {
+  if (profile !== primary && profile !== fallback) throw Error("Select wallet-enabled or restricted-wallet-free explicitly.");
+  return profile;
+}
+export function artifactName(version, profile) {
+  return "pinhive-" + profileName(profile) + "-v" + releaseVersion(version);
+}
+export const viewerFiles = Object.freeze(["js/viewer.js", "js/viewer-archive.js", "js/viewer-static.js"]);
 export const publicFiles = Object.freeze([
+  "LICENSE",
   "css/style.css",
   publicLogo,
   "index.html",
@@ -53,12 +65,15 @@ export const publicFiles = Object.freeze([
   "js/workspaces.js"
 ]);
 
+export const primaryFiles = Object.freeze([...publicFiles, ...viewerFiles]);
 // Retained artifacts still use their original, explicit asset list for verification and rollback.
-const previousPublicFiles = Object.freeze(publicFiles.filter((path) => path !== "js/resource-protection.js"));
+const beforeLicense = Object.freeze(publicFiles.filter(path => path !== "LICENSE"));
+const previousPublicFiles = Object.freeze(beforeLicense.filter((path) => path !== "js/resource-protection.js"));
 const legacyPublicFiles = Object.freeze(previousPublicFiles.map((path) =>
   path === publicLogo ? "images/pin_hive_logo_transparent_BKGD.png" : path));
 export const filesForRelease = (version) => ["0.9.26", "0.9.27"].includes(version) ? legacyPublicFiles :
-  ["0.9.28", "0.9.29", "0.9.30"].includes(version) ? previousPublicFiles : publicFiles;
+  ["0.9.28", "0.9.29", "0.9.30"].includes(version) ? previousPublicFiles :
+  version === "0.9.31" ? beforeLicense : publicFiles;
 const preserveOriginalLineEndings = new Set(["0.9.26", "0.9.27", "0.9.28"]);
 const privateDirectories = new Set([".aws", ".pinhive", ".ssh"]);
 const privateRootDirectories = new Set(["backup", "backups", "credentials", "diagnostic-exports", "keys", "recovery", "secrets"]);
@@ -111,6 +126,7 @@ const mediaTypes = Object.freeze({
   ".png": "image/png",
   ".txt": "text/plain; charset=utf-8"
 });
+export const releaseMediaType = file => mediaTypes[file === "LICENSE" || file === "/LICENSE" ? ".txt" : extname(file)];
 const metadataFile = "headers.json";
 const manifestFile = "manifest.json";
 const policyTag = /^  <meta http-equiv="Content-Security-Policy" content="[^"\r\n]+">(?=\r?$)/gm;
@@ -140,6 +156,93 @@ function siteDocument(bytes) {
   return html.replace(policyTag, stagePolicyTag);
 }
 
+// Package the guest implementation at the stable import path. Desktop and the
+// development server read their own source files, never this public substitution.
+export const guestSource = "js/public-pinning.js";
+export const verificationSource = "js/vendor/verification.js";
+const vendorPath = "js/vendor/ethereum-and-cid.js";
+const verificationDigest = "466c20a51515d8964e7ef81252c686a323bb70b0d494cb69aaec1bc9fa0b0120";
+// Only these retained guest versions ever included a provider. New versions default closed.
+const legacyGuest = new Set(["0.9.32", "0.9.33"]);
+const walletSections = new Map([
+  ["index.html", 10], ["js/script.js", 14], ["js/workspaces.js", 5], ["js/wallet.js", 3],
+  ["js/requests.js", 1], ["js/community.js", 2], ["js/feeds.js", 2], ["js/hive.js", 1]
+]);
+
+// The public adapter builds controls at run time, outside the static HTML check.
+// Review its canonical bytes separately whenever the guest interface changes.
+function assertWalletFree(path, bytes, version) {
+  if (path === "js/local-pinning.js") {
+    const guestDigest = version === "0.9.34" ?
+      "ccc0b1261ffc9122609566853910e8746411d311856c751f4e49d1521bb62b63" :
+      "74704cc434cc9720534958b571325a860aef51361e46c88c2a904d43bcd1a2f2";
+    if (createHash("sha256").update(bytes).digest("hex") !== guestDigest)
+      throw Error("Review the public guest adapter for this release.");
+  }
+  if (path === vendorPath && createHash("sha256").update(bytes).digest("hex") !== verificationDigest)
+    throw Error("Review the pinned verification-only dependency bundle.");
+  if (path !== "index.html" && !path.endsWith(".js")) return;
+  const text = bytes.toString("utf8");
+  if (/data-verify-access|verifyAccess\s*\(|MoopAccess|accessDomain|accessTypes/.test(text))
+    throw Error("Wallet access control in a wallet-free release.");
+  if (/WALLET ONLY|BrowserProvider|eth_(?:sign|requestAccounts|accounts|chainId|call|send)|personal_sign|eip6963:|braveEthereum|\.ethereum\b|wallet_(?:switch|add|request)|discoverWalletProviders|createWalletSession|checkForSigning|signRequest\b|\.provider\(\)|await sign\(/i.test(text) ||
+      (path === "index.html" && /id="(?:connect-wallet-button|wallet-dropdown|request-wallet-action|sign-request-button|sign-feed-publisher|check-moop-balance)"/.test(text)))
+    throw Error("Wallet capability in public release: " + path);
+}
+
+// Positive section counts catch missing markers. Reject nested or unmatched boundaries.
+function withoutWallet(path, input) {
+  if (!walletSections.has(path)) return input;
+  const html = path === "index.html";
+  const start = html ? "<!-- WALLET ONLY -->" : "/* WALLET ONLY */";
+  const end = html ? "<!-- END WALLET ONLY -->" : "/* END WALLET ONLY */";
+  let inside = false, count = 0;
+  const kept = [];
+  for (const line of input.toString("utf8").split("\n")) {
+    const token = line.trim();
+    if (token === start && !inside) {
+      inside = true;
+      count++;
+    } else if (token === end && inside) {
+      inside = false;
+    } else if (line.includes("WALLET ONLY")) {
+      throw Error("Malformed wallet boundary in " + path);
+    } else if (!inside) kept.push(line);
+  }
+  if (inside || count !== walletSections.get(path)) throw Error("Review wallet boundaries in " + path);
+  const stripped = kept.join("\n");
+  if (!html) return Buffer.from(stripped);
+  let messages = 0;
+  const document = stripped.replace(/ data-public-copy="([^"<>&]+)">[^<]+<\/p>/g, (_, copy) => {
+    messages++;
+    return ">" + copy + "</p>";
+  });
+  if (messages !== 3 || document.includes("data-public-copy")) throw Error("Review public availability messages.");
+  return Buffer.from(document);
+}
+
+function publicDocument(bytes) {
+  const html = siteDocument(bytes).replace(/<!-- LOCAL ONLY -->[\s\S]*?<!-- END LOCAL ONLY -->/g, "");
+  if (/LOCAL ONLY|local-companion-phrase|submit-local-pin|setup-access|feed-publication-dialog|companion\/start\.mjs|127\.0\.0\.1|PinHiveConnect\.exe/i.test(html))
+    throw Error("Unexpected local controls in public HTML.");
+  return Buffer.from(html);
+}
+
+function guestAsset(path, bytes) {
+  if (path === "index.html") return publicDocument(bytes);
+  if (path === "js/local-pinning.js" && /fetch\s*\(|XMLHttpRequest|WebSocket|127\.0\.0\.1|companionCall|sessionStorage/.test(bytes))
+    throw Error("Unexpected local transport in public build.");
+  if (path === "js/companion-config.js") {
+    // Only these numeric limits are imported by the shared display modules.
+    const limits = bytes.toString("utf8").split("\n").filter(line =>
+      /^export const (LOCAL_PREVIEW_MAX_BYTES|PIN_EVIDENCE_MAX_AGE_MS) = [0-9_* ]+;$/.test(line));
+    if (new Set(limits.map(line => line.split(" ")[2])).size !== 2 || limits.length !== 2)
+      throw Error("Review the guest display limits.");
+    return Buffer.from(limits.join("\n") + "\n");
+  }
+  return bytes;
+}
+
 function canonicalFile(version, path, bytes) {
   if (preserveOriginalLineEndings.has(version) || extname(path) === ".png" || !bytes.includes(13)) return bytes;
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -150,7 +253,10 @@ function entry(path, bytes) {
   return { path, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
 }
 
-function manifest(version, files, headers) {
+function manifest(version, files, headers, profile) {
+  if (profile !== undefined) return { schema: 2, version, profile: profileName(profile),
+    target: profile === primary ? "production" : "recovery", stage: "read-only", root: siteDirectory,
+    files, responseHeaders: headers };
   return { schema: 1, version, stage: "read-only", root: siteDirectory, files, responseHeaders: headers };
 }
 
@@ -164,30 +270,73 @@ function stampSize(html, bytes) {
     `data-release-bytes="${String(bytes).padStart(digits.length, "0")}"`);
 }
 
-async function releaseContents(source, version, developmentIndex) {
+function profileInventory(version, profile) {
+  if (profile === undefined) {
+    if (!/^0\.9\.(?:2[6-9]|3[0-5])$/.test(version)) throw Error("Unknown historical website.");
+    return filesForRelease(version);
+  }
+  profileName(profile);
+  if (filesForRelease(version) !== publicFiles || legacyGuest.has(version)) throw Error("Historical release only.");
+  return profile === primary ? primaryFiles : publicFiles;
+}
+
+function checkPrimary(path, bytes, version) {
+  if (path === "js/local-pinning.js") assertWalletFree(path, bytes, version);
+  const required = {
+    "index.html": ['id="connect-wallet-button"', 'id="verify-access"'],
+    "js/wallet.js": ["createWalletSession", "accessDomain", "eth_call"],
+    "js/viewer.js": ["inspectViewerBytes", "inspect-offline-cid"],
+    "js/script.js": ["createWalletSession"]
+  };
+  if (required[path]?.some(token => !bytes.includes(token)) || (path === vendorPath &&
+      createHash("sha256").update(bytes).digest("hex") !== "066922c8131d0260d24ad0937fb9b71ede7e5d608658f123fdde728e85944671"))
+    throw Error("Incomplete wallet-enabled profile in " + path);
+}
+
+function checkAppVersion(bytes, version) {
+  const declarations = bytes.toString("utf8").match(/^export const APP_VERSION\b.*$/gm);
+  if (declarations?.length !== 1 || declarations[0] !== 'export const APP_VERSION = "' + version + '";')
+    throw Error("Release version differs from the current public source in js/config.js.");
+}
+
+export async function releaseContents(source, version, profile) {
   releaseVersion(version);
+  profileName(profile);
   await requireDirectory(resolve(source));
   const contents = new Map();
-  const allowed = filesForRelease(version);
+  const allowed = profileInventory(version, profile);
+  const walletFree = profile === fallback;
   assertNoPrivateReleasePaths(allowed);
   for (const path of allowed) {
-    const input = path === "index.html" && developmentIndex ? developmentIndex : await readPublicFile(source, path);
-    const bytes = canonicalFile(version, path, input);
-    contents.set(path, path === "index.html" ? Buffer.from(siteDocument(bytes)) : bytes);
+    const sourcePath = path === "js/local-pinning.js" ? guestSource :
+      walletFree && path === vendorPath ? verificationSource : path;
+    const input = await readPublicFile(source, sourcePath);
+    let bytes = canonicalFile(version, path, input);
+    if (walletFree) bytes = withoutWallet(path, bytes);
+    bytes = guestAsset(path, bytes);
+    if (walletFree) assertWalletFree(path, bytes, version);
+    else checkPrimary(path, bytes, version);
+    contents.set(path, bytes);
   }
+  checkAppVersion(contents.get("js/config.js"), version);
   const totalBytes = [...contents.values()].reduce((total, bytes) => total + bytes.length, 0);
-  const html = (developmentIndex ?? contents.get("index.html")).toString("utf8");
+  const html = contents.get("index.html").toString("utf8");
   // A fixed-width marker records the final site size without changing it.
   contents.set("index.html", Buffer.from(stampSize(html, totalBytes)));
   return contents;
 }
 
 export async function sizeDevelopmentIndex(source, version, html) {
-  return (await releaseContents(source, version, html)).get("index.html");
+  const contents = await releaseContents(source, version, primary);
+  const size = [...contents.values()].reduce((total, bytes) => total + bytes.length, 0);
+  return Buffer.from(stampSize(html.toString("utf8"), size));
 }
 
-export async function verifyReleaseSource(source, { version, files }) {
-  const contents = await releaseContents(source, version);
+export async function verifyReleaseSource(source, { schema, profile, version, files }) {
+  if (schema === 1 && ["0.9.34", "0.9.35"].includes(version) && profile === undefined) profile = fallback;
+  const contents = await releaseContents(source, version, profile);
+  if (files.length !== contents.size || new Set(files.map(file => file.path)).size !== contents.size)
+    throw Error("Incomplete source inventory.");
   for (const { path, bytes, sha256 } of files) {
     const current = entry(path, contents.get(path));
     if (current.bytes !== bytes || current.sha256 !== sha256) {
@@ -197,8 +346,8 @@ export async function verifyReleaseSource(source, { version, files }) {
 }
 
 /* START: Build only from individually approved public files */
-export async function buildRelease({ source = project, output, version }) {
-  const contents = await releaseContents(source, version);
+export async function buildRelease({ source = project, output, version, profile }) {
+  const contents = await releaseContents(source, version, profile);
   await mkdir(output);
   const headers = Buffer.from(json(productionHeaders));
   const files = [];
@@ -209,7 +358,7 @@ export async function buildRelease({ source = project, output, version }) {
     files.push(entry(path, bytes));
   }
   await writeFile(join(output, metadataFile), headers, { flag: "wx" });
-  const record = manifest(version, files, entry(metadataFile, headers));
+  const record = manifest(version, files, entry(metadataFile, headers), profile);
   await writeFile(join(output, manifestFile), json(record), { flag: "wx" });
   return record;
 }
@@ -233,9 +382,9 @@ async function verifyDirectory(root, paths, prefix = "") {
   }
 }
 
-export async function verifyRelease(output, version) {
+export async function verifyRelease(output, version, profile) {
   releaseVersion(version);
-  const allowed = filesForRelease(version);
+  const allowed = profileInventory(version, profile);
   const paths = allowed.map((path) => `${siteDirectory}/${path}`);
   await verifyDirectory(output, [metadataFile, manifestFile, ...paths]);
   const headers = await readRegularFile(join(output, metadataFile));
@@ -245,6 +394,11 @@ export async function verifyRelease(output, version) {
   for (const path of allowed) {
     const bytes = await readPublicFile(join(output, siteDirectory), path);
     if (!bytes.equals(canonicalFile(version, path, bytes))) throw new Error("Release text must use canonical LF line endings.");
+    if ((allowed === publicFiles || allowed === primaryFiles) && !bytes.equals(guestAsset(path, bytes)))
+      throw Error("Release contains local-only assets or a changed guest policy.");
+    if (allowed === publicFiles && !legacyGuest.has(version)) assertWalletFree(path, bytes, version);
+    if (profile === primary) checkPrimary(path, bytes, version);
+    if (profile && path === "js/config.js") checkAppVersion(bytes, version);
     if (path === "index.html") {
       const html = siteDocument(bytes);
       if (!bytes.equals(Buffer.from(html))) throw new Error("Release HTML does not enforce the read-only connection policy.");
@@ -252,7 +406,7 @@ export async function verifyRelease(output, version) {
     }
     files.push(entry(path, bytes));
   }
-  const record = manifest(version, files, entry(metadataFile, headers));
+  const record = manifest(version, files, entry(metadataFile, headers), profile);
   if ((await readRegularFile(join(output, manifestFile))).toString("utf8") !== json(record)) {
     throw new Error("Release files do not match the manifest.");
   }
@@ -263,33 +417,69 @@ export async function verifyRelease(output, version) {
 }
 
 // Local verification harness. The public host must implement the same header and route rules.
-export function releaseHandler(output, version) {
-  const allowed = filesForRelease(version);
+export async function releaseHandler(output, version, profile) {
+  if (profile !== fallback) throw Error("Use the intercepted synthetic preview for wallet-enabled review.");
+  const record = await verifyRelease(output, version, profileName(profile));
+  const allowed = new Map(record.files.map(file => [file.path, file.sha256]));
+  const headers = Object.freeze({ ...productionHeaders, "Cache-Control": "no-store" });
   return async (request, response) => {
     const path = request.url.split("?")[0];
     const file = path === "/" ? "index.html" : path.slice(1);
     if (!["GET", "HEAD"].includes(request.method)) {
-      return response.writeHead(405, { ...productionHeaders, Allow: "GET, HEAD" }).end();
+      return response.writeHead(405, { ...headers, Allow: "GET, HEAD" }).end();
     }
-    if (!allowed.includes(file)) return response.writeHead(404, productionHeaders).end();
+    if (!allowed.has(file)) return response.writeHead(404, headers).end();
     try {
       const bytes = await readPublicFile(join(output, siteDirectory), file);
-      response.writeHead(200, { ...productionHeaders,
-        "Content-Type": mediaTypes[extname(file)], "Content-Length": bytes.length });
+      if (entry(file, bytes).sha256 !== allowed.get(file)) return response.writeHead(404, headers).end();
+      response.writeHead(200, { ...headers,
+        "Content-Type": releaseMediaType(file), "Content-Length": bytes.length });
       return response.end(request.method === "HEAD" ? undefined : bytes);
     } catch {
-      return response.writeHead(404, productionHeaders).end();
+      return response.writeHead(404, headers).end();
     }
+  };
+}
+
+const previewPort = 8034;
+const previewHost = "127.0.0.1";
+
+// Serve a verified snapshot only. Preview never grants access to the development tree.
+export async function previewHandler(output, version, source = project, profile = fallback) {
+  if (profile !== fallback) throw Error("Use the intercepted synthetic preview for wallet-enabled review.");
+  if (filesForRelease(version) !== publicFiles || legacyGuest.has(version)) throw Error("Preview requires a wallet-free release.");
+  const record = await verifyRelease(output, version, profile);
+  await verifyReleaseSource(source, record);
+  const snapshot = new Map();
+  for (const file of record.files) {
+    const data = await readPublicFile(join(output, siteDirectory), file.path);
+    if (data.length !== file.bytes || createHash("sha256").update(data).digest("hex") !== file.sha256)
+      throw Error("The preview changed during verification.");
+    snapshot.set("/" + file.path, data);
+  }
+  const headers = {
+    ...productionHeaders, "Cache-Control": "no-store",
+    "Content-Security-Policy": productionHeaders["Content-Security-Policy"].replace(/connect-src [^;]+/, "connect-src 'none'")
+  };
+  return (request, response) => {
+    if (request.headers.host !== previewHost + ":" + previewPort) return response.writeHead(403, headers).end();
+    if (!["GET", "HEAD"].includes(request.method)) return response.writeHead(405, { ...headers, Allow: "GET, HEAD" }).end();
+    const name = request.url === "/" ? "/index.html" : request.url;
+    const data = snapshot.get(name);
+    if (!data) return response.writeHead(404, headers).end();
+    response.writeHead(200, { ...headers, "Content-Length": data.length,
+      "Content-Type": releaseMediaType(name) });
+    response.end(request.method === "HEAD" ? undefined : data);
   };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const { version: currentVersion } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
-    const [command, requestedVersion, ...extra] = process.argv.slice(2);
-    if (!["build", "verify", "check-paths"].includes(command) || extra.length ||
-        (command !== "verify" && requestedVersion !== undefined)) {
-      throw new Error("Use release:build, release:verify [version], or node tools/release.mjs check-paths.");
+    const [command, profile, requestedVersion, ...extra] = process.argv.slice(2);
+    if (!["build", "verify", "preview", "check-paths"].includes(command) || extra.length ||
+        (command === "check-paths" && profile !== undefined) || (command !== "verify" && requestedVersion !== undefined)) {
+      throw new Error("Use build or verify with an explicit profile, preview restricted-wallet-free, or check-paths.");
     }
     if (command === "check-paths") {
       checkTrackedPaths();
@@ -297,15 +487,23 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     } else {
       const version = releaseVersion(requestedVersion ?? currentVersion);
       const directory = join(project, "release");
-      const output = join(directory, `pinhive-v${version}`);
+      const output = join(directory, artifactName(version, profile));
       if (command === "build") {
         checkTrackedPaths();
         await mkdir(directory, { recursive: true });
       }
       await requireDirectory(directory);
-      if (command === "build") await buildRelease({ output, version });
-      const record = await verifyRelease(output, version);
-      console.log(`Verified ${record.files.length} public files in release/pinhive-v${version}/site.`);
+      if (command === "build") await buildRelease({ output, version, profile });
+      if (command === "preview") {
+        if (version !== currentVersion) throw Error("Preview the current release only.");
+        const { createServer } = await import("node:http");
+        const server = createServer(await previewHandler(output, version, project, profile));
+        server.once("error", () => { console.error("Public preview could not listen on the dedicated loopback port."); process.exitCode = 1; });
+        server.listen(previewPort, previewHost, () => console.log(`Public preview http://${previewHost}:${previewPort}/ · Ctrl+C to stop`));
+      } else {
+        const record = await verifyRelease(output, version, profile);
+        console.log(`Verified ${record.files.length} ${profile} files in release/${artifactName(version, profile)}/site. No deployment approval.`);
+      }
     }
   } catch (error) {
     console.error(error.code === "EEXIST" ? "The release directory already exists. Retain or move it before building again." : error.message);

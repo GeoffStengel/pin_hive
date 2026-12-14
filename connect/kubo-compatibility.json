@@ -1,0 +1,6 @@
+{
+  "versions": {
+    "0.36.0": { "profile": "desktop-rpc-v1", "qualification": "legacy-development", "connectRead": false, "terminalRead": false, "terminalWrite": false },
+    "0.43.1": { "profile": "desktop-rpc-v1", "qualification": "read-only-pilot", "connectRead": true, "connectInventory": true, "terminalRead": false, "terminalWrite": false }
+  }
+}

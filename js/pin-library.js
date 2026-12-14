@@ -54,6 +54,7 @@ export function initializePinLibrary(localPinning, inspectHealth) {
   const coverage = get("pin-library-coverage");
   const scopeSummary = get("pin-library-scope-summary");
   const empty = get("pin-library-empty");
+  const resetSearch = get("pin-library-reset");
   const nameStatus = get("pin-name-storage-message");
   const store = createContentNameStore();
   const cards = new Map();
@@ -131,6 +132,7 @@ export function initializePinLibrary(localPinning, inspectHealth) {
     countDescription.textContent = currentTotal == null ? "Local pin count unavailable" : currentTotal + " " + kind + " on the connected node";
     refresh.disabled = previous.disabled = next.disabled = !connectedNode || browsing || historical;
     refresh.setAttribute("aria-busy", String(browsing));
+    list.setAttribute("aria-busy", String(browsing));
     previous.hidden = historical || !inventory?.offsets.at(-1);
     next.hidden = historical || inventory?.nextOffset == null;
     status.textContent = historical && connectedNode ? "Viewing contribution history. Select the connected node to see its inventory." :
@@ -182,6 +184,7 @@ export function initializePinLibrary(localPinning, inspectHealth) {
     grid.render(visible);
     showMore.hidden = matches.length <= visibleCount;
     empty.hidden = Boolean(matches.length || browsing);
+    resetSearch.hidden = empty.hidden || (!term && filter.value === "all");
     empty.textContent = term || filter.value !== "all" ? "No matches in the available results." :
       inventory && !historical && !stale ? "No pinned content or contributions to show." : "No recorded contributions in this view.";
   }
@@ -252,6 +255,13 @@ export function initializePinLibrary(localPinning, inspectHealth) {
   }
 
   bindSearchToolbar(search, filter, () => { visibleCount = displayPageSize; render(); });
+  resetSearch.addEventListener("click", () => {
+    search.value = "";
+    filter.value = "all";
+    visibleCount = displayPageSize;
+    render();
+    search.focus();
+  });
   showMore.addEventListener("click", () => {
     const firstNew = visibleCount;
     visibleCount += displayPageSize;

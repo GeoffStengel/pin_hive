@@ -57,6 +57,7 @@ export function parseRequestContent(cid, title) {
   return { ...parseCid(cid), title: cleanTitle };
 }
 
+/* WALLET ONLY */
 export function createRequest(content, requester, now = currentUnixTime()) {
   return Object.freeze({
     requester: getAddress(requester),
@@ -96,6 +97,7 @@ export async function signRequest(provider, request) {
   }
   return makeSignedEnvelope(request, signature);
 }
+/* END WALLET ONLY */
 /* END: EIP-712 protocol */
 
 /* START: Signature verification and import */

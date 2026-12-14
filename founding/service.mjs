@@ -3,70 +3,22 @@ import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/prom
 import { dirname, resolve } from "node:path";
 import { Buffer } from "node:buffer";
 import { createKuboClient } from "../companion/kubo.mjs";
-import { MOOP_CONFIG } from "../js/config.js";
+import { createMoopCheck } from "./eligibility.mjs";
+export { createMoopCheck };
 import { parseUniqueJson } from "../js/json-input.js";
 import { MAX_JSON_BYTES } from "../js/requests.js";
 import { createHivePolicy, HiveError, HIVE_LIMITS, MAX_RESERVATION_METADATA } from "./policy.mjs";
 
-const rpcByteLimit = 4_096;
-const deadlineMs = 6_000;
 const routes = new Set(["/api/hive", "/api/hive/requests", "/api/hive/feed", "/api/hive/manage"]);
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const tokenPattern = /^[a-f0-9]{64}$/;
-
-/* START: Independent, bounded eligibility verification */
-export function createMoopCheck(input, fetcher = globalThis.fetch) {
-  let endpoint;
-  try { endpoint = new URL(input); } catch { throw new Error("Set PINHIVE_ETHEREUM_RPC to a trusted Ethereum mainnet RPC URL."); }
-  if ((endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && endpoint.hostname === "127.0.0.1")) ||
-      endpoint.username || endpoint.password || endpoint.hash) {
-    throw new Error("Use an HTTPS Ethereum RPC URL or an HTTP RPC on 127.0.0.1.");
-  }
-  async function rpc(method, params = []) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deadlineMs);
-    try {
-      const response = await fetcher(endpoint, {
-        method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: controller.signal
-      });
-      if (!response.ok || !response.body || Number(response.headers.get("content-length")) > rpcByteLimit) {
-        throw new Error("The Ethereum RPC did not return a valid response.");
-      }
-      const chunks = [];
-      let size = 0;
-      for await (const chunk of response.body) {
-        size += chunk.byteLength;
-        if (size > rpcByteLimit) throw new Error("The Ethereum RPC response is too large.");
-        chunks.push(chunk);
-      }
-      const result = parseUniqueJson(decoder.decode(Buffer.concat(chunks, size)));
-      if (result?.jsonrpc !== "2.0" || result.id !== 1 || typeof result.result !== "string" || Object.hasOwn(result, "error")) {
-        throw new Error("The Ethereum RPC did not return a result.");
-      }
-      return result.result;
-    } finally {
-      clearTimeout(timer);
-      controller.abort();
-    }
-  }
-
-  return async (wallet) => {
-    if (await rpc("eth_chainId") !== "0x1") throw new Error("The configured RPC is not on Ethereum mainnet.");
-    const data = `0x70a08231${wallet.slice(2).toLowerCase().padStart(64, "0")}`;
-    const result = await rpc("eth_call", [{ to: MOOP_CONFIG.tokenAddress, data }, "latest"]);
-    if (!/^0x[0-9a-f]{64}$/i.test(result)) throw new Error("Invalid MOOP balance.");
-    return BigInt(result) >= MOOP_CONFIG.minimumTokens * 10n ** BigInt(MOOP_CONFIG.decimals);
-  };
-}
-/* END: Independent, bounded eligibility verification */
 
 /* START: Atomic local persistence */
 export async function openHiveLedger(file, maximumBytes) {
   async function read() {
     try {
       if ((await stat(file)).size > maximumBytes) throw new Error("The Founding Hive ledger exceeds its configured bound.");
-      const content = await readFile(file, "utf8");
+      const content = decoder.decode(await readFile(file));
       if (Buffer.byteLength(content) > maximumBytes) throw new Error("The Founding Hive ledger exceeds its configured bound.");
       return content;
     } catch (error) {
@@ -77,7 +29,7 @@ export async function openHiveLedger(file, maximumBytes) {
 
   let previous = await read();
   return {
-    state: previous === null ? null : JSON.parse(previous),
+    state: previous === null ? null : parseUniqueJson(previous, "Invalid Hive ledger."),
     async persist(next) {
       const text = JSON.stringify(next);
       if (Buffer.byteLength(text) > maximumBytes) throw new HiveError(507, "The publisher's metadata allowance is full.");
@@ -89,7 +41,7 @@ export async function openHiveLedger(file, maximumBytes) {
       const temporary = `${file}.${randomUUID()}.tmp`;
       try {
         if (await read() !== previous) throw new HiveError(503, "Another process changed the Hive ledger. Restart this publisher.");
-        await writeFile(temporary, text, { flag: "wx", mode: 0o600 });
+      await writeFile(temporary, text, { flag: "wx", mode: 0o600, flush: true });
         await rename(temporary, file);
         previous = text;
       } finally {
@@ -163,7 +115,11 @@ export function createHiveHandler({ origin, policy, operatorToken, now = Date.no
       } else if (request.method === "POST" && path === "/api/hive/requests" && !url.search) {
         const time = now();
         attempts = attempts.filter((attempt) => time - attempt < 60_000);
-        if (submissionOpen || attempts.length >= 20) throw new HiveError(429, "The publisher is busy. Try again shortly.");
+        if (submissionOpen || attempts.length >= 20) {
+          const seconds = attempts.length >= 20 ? Math.max(1, Math.ceil((attempts[0] + 60_000 - time) / 1000)) : 1;
+          response.setHeader("Retry-After", String(Math.min(60, seconds)));
+          throw new HiveError(429, "The publisher is busy. Try again shortly.");
+        }
         attempts.push(time);
         submissionOpen = true;
         try {
@@ -202,6 +158,8 @@ export async function startLocalHive(origin, environment = process.env) {
     if (configured === undefined) continue;
     if (!/^[1-9]\d{0,17}$/.test(configured)) throw new Error(`PINHIVE_HIVE_${name} must be a positive byte count.`);
     limits[key] = BigInt(configured);
+    if (key !== "donation" && limits[key] > HIVE_LIMITS[key])
+      throw Error("Community request limits cannot exceed 100,000,000 bytes.");
   }
   const metadata = environment.PINHIVE_HIVE_METADATA_BYTES;
   if (metadata !== undefined) {

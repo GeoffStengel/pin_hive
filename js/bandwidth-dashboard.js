@@ -60,7 +60,7 @@ function averageRate(bytes, covered) {
   return formatBandwidthRate(Number(bytes) * 1000 / covered);
 }
 
-export function initializeBandwidthDashboard(companion) {
+export function initializeBandwidthDashboard(companion, access) {
   const get = (id) => document.getElementById(id);
   const panel = get("node-activity");
   const protection = get("resource-protection");
@@ -84,7 +84,8 @@ export function initializeBandwidthDashboard(companion) {
   const eventsSeen = new Set();
 
   function visible() {
-    return active && panel.open && (protection.open || range.value !== "live") &&
+    return active && (protection.open && get("contributor-tools").open ||
+      panel.open && access.current() && range.value !== "live") &&
       !document.hidden && companion.canReadBandwidthAccounting;
   }
 
@@ -95,7 +96,7 @@ export function initializeBandwidthDashboard(companion) {
     get("bandwidth-range-field").hidden = !supported;
     get("node-live-history").hidden = !get("bandwidth-range-field").hidden && selection !== "live";
     get("accounting-history").hidden = !get("node-live-history").hidden;
-    const history = paired && historyRange === selection ? view?.history : null;
+    const history = paired && access.current() && historyRange === selection ? view?.history : null;
     const plot = accountingHistoryPlot(history);
     get("accounting-plot-in").setAttribute("d", plot.incoming);
     get("accounting-plot-out").setAttribute("d", plot.outgoing);
@@ -203,13 +204,14 @@ export function initializeBandwidthDashboard(companion) {
     if (!visible() || saving || pending) return;
     const request = new AbortController();
     pending = request;
-    const selection = range.value === "live" ? "1h" : range.value;
+    const ticket = access.current();
+    const selection = !ticket || range.value === "live" ? "1h" : range.value;
     render();
     try {
       const response = await companion.bandwidthAccounting(selection, request.signal);
       if (request !== pending || !visible()) return;
-      view = response;
-      historyRange = selection;
+      view = ticket && access.current() === ticket ? response : { ...response, history: null };
+      historyRange = view.history ? selection : null;
       failed = false;
       for (const event of Array.isArray(response?.events) ? response.events.slice(-16) : []) {
         if (!date(event?.at) || (!Object.hasOwn(issues, event.code) && event.code !== "service-recovered")) continue;
@@ -293,9 +295,27 @@ export function initializeBandwidthDashboard(companion) {
   });
   range.addEventListener("change", () => { stopRead(); synchronize(); });
   panel.addEventListener("toggle", synchronize);
+  get("contributor-tools").addEventListener("toggle", synchronize);
+  document.addEventListener("pinhive:access-change", () => {
+    stopRead();
+    historyRange = null;
+    if (view) view = { ...view, history: null };
+    synchronize();
+  });
   protection.addEventListener("toggle", synchronize);
   document.addEventListener("visibilitychange", synchronize);
-  companion.onBandwidthConnection(synchronize);
+  let session = companion.accountingSession;
+  companion.onBandwidthConnection(() => {
+    if (session !== companion.accountingSession) {
+      session = companion.accountingSession;
+      stopRead();
+      historyRange = view = undefined;
+      alertsSeen.clear();
+      eventsSeen.clear();
+      checkedOnce = false;
+    }
+    synchronize();
+  });
   render();
   return { setActive(value) { active = value; synchronize(); } };
 }

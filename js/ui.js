@@ -49,7 +49,7 @@ function confirmCopy(button, attempt, label) {
     check.setAttribute("data-copy-check", "");
     check.setAttribute("aria-hidden", "true");
     const path = document.createElementNS(check.namespaceURI, "path");
-    path.setAttribute("d", "m5 12 4 4L19 6");
+    path.setAttribute("d", "M4 12.5L9.25 17.75L20 7");
     check.append(path);
     original.replaceWith(check);
   }
@@ -112,6 +112,7 @@ export function contentViewLink(cid) {
 
 export function contentPreviewButton(cid) {
   const button = element("button", "Preview content", "button button-outline button-small");
+  button.hidden = document.documentElement.dataset.publicSite === "true";
   button.type = "button";
   button.dataset.contentPreview = cid;
   button.setAttribute("aria-expanded", "false");

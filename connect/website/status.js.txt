@@ -1,0 +1,704 @@
+(() => {
+  "use strict";
+  const site = "http://127.0.0.1:49769";
+  const pagePath = "/";
+  const mode = "synthetic";
+  const lifecycle = null;
+  const api = "http://127.0.0.1:49768";
+  const protocol = "pinhive-status-1";
+  const get = id => document.getElementById("connect-trial-" + id);
+  const text = message => { get("status").textContent = message; };
+  const encode = value => new TextEncoder().encode(value);
+  const hex = bytes => Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
+  const unhex = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair, 16));
+  const isHex = (value, length) => typeof value === "string" && value.length === length && /^[0-9a-f]+$/.test(value);
+  const digest = async value => hex(await crypto.subtle.digest("SHA-256", encode(value)));
+  const atTrialPage = location.origin === site && location.pathname === pagePath && !location.search && top === self;
+  const fragment = location.hash;
+  if (fragment.startsWith("#connect=")) history.replaceState(null, "", location.pathname);
+  if (!atTrialPage) return;
+  // A launch belongs to a new, top-level tab. Do not hand the ticket to
+  // an existing page controller or an opener-controlled browsing context.
+  const isolated = () => top === self && !self.opener && !self.navigator?.serviceWorker?.controller &&
+    location.origin === site && location.pathname === pagePath && !location.search;
+  if (fragment.startsWith("#connect=") && !isolated()) return;
+  let launch = /^#connect=(04[a-f0-9]{128})\.([a-f0-9]{64})$/.exec(fragment);
+  let verifier, instance, pageKeys, page, id, serial, lease, controller, expiry, ageTimer, readingsTimer, busy, disconnecting, snapshotState;
+  let activeIcon = "website";
+  let formatBytes, copyText, cidIdentity, renderNodeSnapshot, sharedInventory, lastReading, lastActivity, grantExpiresAt, grantDeadline;
+  let lastTermination;
+  const labels = { drive: "IPFS Desktop", identity: "Node identity", website: "Website access" };
+  const disconnected = "Disconnected. Choose Connect to PinHive in the desktop app to reconnect.";
+  const refreshControls = () => [get("refresh"), ...document.querySelectorAll("[data-connect-refresh]")];
+  const endReasons = {
+    "absolute-expiry": "Website access reached its eight-hour limit.",
+    "browser-disconnected": "Website access was disconnected.",
+    "native-revoked": "Website access was ended in PinHive Connect.",
+    "desktop-exit": "PinHive Connect was closed.",
+    "node-changed": "IPFS Desktop changed or stopped."
+  };
+
+  function reportTermination(code) {
+    void import("./js/logger.js").then(({ reportDiagnostic }) => reportDiagnostic({
+      component: "pinhive-connect", operation: "website-session", severity: "warning", stage: "transport", code
+    })).catch(() => { /* The local recovery message remains visible. */ });
+  }
+
+  function reportFailure(operation, error) {
+    if (mode !== "verified-local") return;
+    const transport = error?.transport === true;
+    void import("./js/logger.js").then(({ reportDiagnostic }) => reportDiagnostic({
+      component: "pinhive-connect", operation, severity: "warning",
+      stage: transport ? "transport" : "compatibility",
+      code: transport ? "connect-service-unreachable" : "connect-response-unverified",
+      reason: transport ? "network-error" : undefined
+    })).catch(() => { /* The visible recovery message still works if diagnostics are unavailable. */ });
+  }
+
+  function paintIndicators() {
+    if (!get("icons")) return;
+    const recent = !!id && snapshotState === "ready";
+    const states = {
+      drive: recent ? "Detected at last check" : snapshotState ? "Historical" : "Not checked",
+      identity: recent ? "Verified at last check" : snapshotState ? "Historical" : "Unverified",
+      website: id ? "Authorized" : busy ? "Connecting" : "Disconnected"
+    };
+    for (const name of Object.keys(labels)) {
+      const button = get(name);
+      const label = labels[name] + " · " + states[name];
+      button.dataset.confirmed = String(name === "website" ? !!id : recent);
+      button.dataset.freshness = name !== "website" && snapshotState === "historical" ? "historical" : "";
+      button.setAttribute("aria-label", label);
+      button.querySelector(".connect-tip").textContent = label;
+    }
+    const summary = document.getElementById("local-companion-summary");
+    summary.textContent = "IPFS Desktop\n" + (recent ? "Detected" : snapshotState ? "Historical" : "Not checked");
+    const indicator = document.getElementById("companion-indicator");
+    indicator.dataset.connected = String(recent);
+    indicator.dataset.state = recent ? "connected" : snapshotState ? "expired" : "disconnected";
+    get("heading").textContent = labels[activeIcon];
+    const access = activeIcon === "website";
+    const badge = get("state");
+    badge.textContent = states[activeIcon];
+    badge.dataset.confirmed = get(activeIcon).dataset.confirmed;
+    badge.dataset.freshness = get(activeIcon).dataset.freshness;
+    // The approving tab also needs visible confirmation of the first signed reading.
+    get("reading").hidden = !id;
+    get("status").hidden = !access && !id && !busy && !lastTermination;
+    get("detail").textContent = activeIcon === "drive" ? id ? "Check IPFS Desktop and update local readings." :
+      "Start IPFS Desktop, then open PinHive Connect." : activeIcon === "identity" ? id ? "Check the previously approved node identity." :
+      lastTermination === "node-changed" ? "Check the node ID in PinHive Connect Settings. Compare the Peer ID before approving a new connection." :
+        "Verify your public Peer ID in PinHive Connect before connecting." : id ?
+        "This approval shares readings only. Other operations need separate approval." : "Your wallet is separate. Browse without connecting either.";
+    get("expiration").hidden = activeIcon !== "website" || !grantExpiresAt;
+    get("disconnect").hidden = activeIcon !== "website" || !id;
+    get("reconnect").hidden = !!id || busy;
+    updateRefreshLabel();
+  }
+
+  function remainingFreshness(observation) {
+    if (!observation) return 0;
+    const age = Date.now() - observation.observedAt;
+    return age < 0 ? 0 : Math.min(observation.deadline - performance.now(), lifecycle.freshnessMs - age);
+  }
+
+  // Only the authenticated status flow can change the dashboard mode.
+  let sharedDashboard = false;
+  let canReadDashboard = () => false;
+  function updateDashboardMode() {
+    if (sharedDashboard === Boolean(id)) return;
+    sharedDashboard = Boolean(id);
+    const dashboard = document.getElementById("storage-dashboard");
+    const reconnect = document.getElementById("setup-reconnect");
+    document.getElementById("node-walkthrough").hidden = true;
+    // Native consent alone cannot unlock the personal dashboard.
+    dashboard.open = sharedDashboard && canReadDashboard(currentLease);
+    reconnect.hidden = sharedDashboard;
+    if (sharedDashboard) {
+      // Respect navigation during approval. Never redirect on refresh or age changes.
+      if (!location.hash) location.replace("#storage/personal");
+    } else {
+      reconnect.querySelector("p").textContent = lastTermination === "node-changed"
+        ? "Your node changed. Check the Peer ID in Connect settings before reconnecting."
+        : "Private readings cleared. Choose Connect to PinHive in the app and approve a new tab.";
+      if (reconnect.getClientRects().length) {
+        reconnect.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
+
+  function ageReadings() {
+    if (lastReading) lastReading.deadline = 0;
+    if (lastActivity) lastActivity.deadline = 0;
+  }
+
+  function paintReadings() {
+    if (mode !== "verified-local" || (id && !grantIsCurrent())) return;
+    clearTimeout(readingsTimer);
+    const storage = get("storage-readings");
+    storage.replaceChildren();
+    const metadata = lastReading?.metadata;
+    const sample = lastActivity;
+    const readingRemaining = remainingFreshness(lastReading);
+    const activityRemaining = remainingFreshness(sample);
+    const historical = !!lastReading && (snapshotState !== "ready" || readingRemaining <= 0);
+    const checkedAt = lastReading && new Date(lastReading.observedAt).toLocaleString();
+    const checked = checkedAt ? (historical ? "Historical · " : "") + "Checked " + checkedAt + ". " : "";
+    const bytes = value => formatBytes(value);
+    updateDashboardMode();
+    for (const guide of document.querySelectorAll(".guest-setup")) {
+      guide.hidden = Boolean(id);
+      if (id) guide.open = false;
+    }
+    const summary = !id ? "—  Pin count unavailable. Share counts from Connect, or include pinned CIDs to search them. Requests and publications are saved in this browser." :
+      !lastReading ? "No readings available. Choose Refresh readings to check again." :
+      !metadata ? "The node could not return a complete inventory within the local check limits." :
+      metadata.recursive.count === 0 && metadata.direct.count === 0 ? "This node reported zero recursive and zero direct pins." :
+      lastReading.shareCids ? "Showing shared CIDs only. Counts cover all pin records." :
+      "Counts only. To see addresses, reconnect and select Include pinned CIDs in the desktop app.";
+    get("inventory-summary").textContent = checked + summary;
+    get("count-guide").hidden = !metadata;
+    if (!metadata) get("count-guide").open = false;
+    const summaryStatus = document.getElementById("node-activity-status");
+    summaryStatus.textContent = !id ?
+      "Set a contribution plan below. Dashes mean unmeasured. Zero means a check returned zero." :
+      checked + (metadata ? "Kubo " + lastReading.kuboVersion : "Repository and pin readings unavailable.");
+    for (const item of [get("inventory-summary"), summaryStatus]) {
+      item.toggleAttribute("data-historical", historical);
+    }
+    const compact = get("compact-status");
+    const defaultSummary = document.getElementById("frame-contributions");
+    compact.hidden = !id;
+    compact.dataset.freshness = historical ? "historical" : "";
+    get("compact-refresh").hidden = !id;
+    defaultSummary.hidden = Boolean(id);
+    compact.textContent = !id ? "" : metadata ? (historical ? "Historical · " : "") +
+      metadata.recursive.records.toLocaleString() + " recursive · " + metadata.direct.records.toLocaleString() + " direct · " +
+      bytes(metadata.repository.bytes) + " in repository" :
+      "Node readings unavailable";
+    compact.title = compact.textContent;
+    const brief = get("brief");
+    brief.hidden = !id;
+    brief.textContent = !id ? "" : metadata ?
+      (historical ? "Historical · " : "") +
+      (metadata.recursive.records + metadata.direct.records).toLocaleString() + " pins · " + bytes(metadata.repository.bytes) + " used" :
+      "Usage unavailable";
+    brief.toggleAttribute("data-historical", historical);
+    const sampleAged = Boolean(sample && (activityRemaining <= 0 || snapshotState !== "ready"));
+    const privateView = canReadDashboard(currentLease);
+    renderNodeSnapshot?.(privateView ? metadata : null, privateView ? sample : null, historical, sampleAged);
+    storage.toggleAttribute("data-historical", sampleAged);
+    if (privateView && sample) {
+      add(storage, "strong", sampleAged ? "Historical sample" : "Activity sample");
+      storage.append(" · " + (sample.intervalMs / 1000).toFixed(1) + " seconds · " + new Date(sample.observedAt).toLocaleString());
+    } else if (privateView) {
+      storage.textContent = lastReading?.shareActivity ? "No activity sample available. Run an activity check in Connect." :
+        "For transfer readings, run a check in Connect and include the activity sample when approving.";
+    }
+    paintPinCount(metadata, historical);
+    if (sharedInventory !== metadata) {
+      sharedInventory = metadata;
+      renderInventory();
+    }
+    const next = Math.min(...[readingRemaining, activityRemaining].filter(value => value > 0));
+    if (id && Number.isFinite(next)) readingsTimer = setTimeout(paintReadings, Math.ceil(next));
+  }
+
+  document.addEventListener("pinhive:access-change", paintReadings);
+
+  function add(parent, tag, value = "") {
+    const element = document.createElement(tag);
+    element.textContent = value;
+    parent.append(element);
+    return element;
+  }
+
+  function paintPinCount(metadata, historical) {
+    const badge = get("pins-count");
+    badge.hidden = !metadata;
+    badge.textContent = metadata ? (metadata.recursive.records + metadata.direct.records).toLocaleString() : "";
+    const description = get("pins-description");
+    badge.dataset.freshness = historical ? "historical" : "";
+    description.textContent = metadata ? badge.textContent + (historical ? " historical local pin records" : " local pin records") : "";
+    document.getElementById("my-pins-tab").setAttribute("aria-describedby",
+      metadata ? description.id : "hive-pins-count-description");
+  }
+
+  function renderInventory() {
+    const inventory = get("inventory");
+    const search = get("inventory-search");
+    const type = get("inventory-type");
+    const match = get("inventory-match");
+    const controls = get("inventory-controls");
+    inventory.replaceChildren();
+    const groups = sharedInventory ? [
+      ["recursive", "Recursive", sharedInventory.recursive], ["direct", "Direct", sharedInventory.direct]
+    ] : [];
+    const shown = groups.reduce((total, [, , pins]) => total + (pins.cids?.length ?? 0), 0);
+    controls.hidden = match.hidden = shown === 0;
+    match.textContent = "";
+    if (!shown) search.value = type.value = "";
+    const query = search.value.trim();
+    // Full CID lookups use the same canonical key as the observer. A
+    // partial search is only a filter over the shared inventory.
+    let root;
+    if (query && cidIdentity) {
+      try { root = cidIdentity(query); } catch { /* Keep partial text search. */ }
+    }
+    let matches = 0;
+    for (const [kind, label, pins] of groups) {
+      if (type.value && type.value !== kind) continue;
+      add(inventory, "h3", label + " pins · " + pins.records.toLocaleString() + (pins.records === 1 ? " record" : " records"));
+      add(inventory, "p", pins.count.toLocaleString() + (pins.count === 1 ? " unique root" : " unique roots"));
+      if (pins.cids && pins.cids.length < pins.count) {
+        add(inventory, "p", "Limited to " + pins.cids.length + " of " + pins.count.toLocaleString() + " unique CIDs.");
+      }
+      for (const cid of pins.cids ?? []) {
+        if (root ? cid !== root : !cid.toLowerCase().includes(query.toLowerCase())) continue;
+        matches++;
+        const row = add(inventory, "details");
+        row.className = "connect-inventory-row";
+        const title = add(row, "summary", label + " · ");
+        add(title, "code", cid.slice(0, 14) + "…" + cid.slice(-8));
+        add(add(row, "p"), "code", cid);
+        const actions = add(row, "div");
+        actions.className = "request-actions";
+        const copy = add(actions, "button", "Copy CID");
+        copy.type = "button";
+        copy.className = "button button-outline button-small";
+        copy.addEventListener("click", event => {
+          if (event.isTrusted && row.isConnected && grantIsCurrent()) void copyText(cid, "CID", copy);
+        });
+      }
+    }
+    if (shown) match.textContent = matches ? matches + " of " + shown + " shown · Expand an address to copy it." : "No matching shared CIDs.";
+  }
+
+  function controls() {
+    if (mode === "synthetic") get("connect").disabled = !launch || !!id || busy === true;
+    get("disconnect").hidden = !id;
+    for (const button of refreshControls()) {
+      button.hidden = !id;
+      button.disabled = busy === true;
+      if (lifecycle) button.textContent = busy && id ? "Checking…" : "Refresh readings";
+    }
+    if (lifecycle) {
+      get("compact-refresh").disabled = !!busy;
+      get("compact-refresh").setAttribute("aria-busy", String(!!busy && !!id));
+      get("compact-refresh").setAttribute("aria-label", busy && id ? "Checking node…" : "Refresh readings");
+    }
+    paintIndicators();
+  }
+  function updateRefreshLabel() {
+    const actions = { drive: "Check node status", identity: "Verify node again", website: "Refresh readings" };
+    get("refresh").textContent = busy && id ? "Checking…" : actions[activeIcon];
+  }
+  function currentLease() { return grantIsCurrent() ? id : null; }
+  function grantIsCurrent() {
+    if (!id) return false;
+    if (!isolated()) {
+      endContext();
+      return false;
+    }
+    if (lifecycle && (Date.now() >= grantExpiresAt || performance.now() >= grantDeadline)) {
+      clear("Access expired. Connect again from the desktop app.");
+      return false;
+    }
+    return true;
+  }
+  let attachOperations;
+  function clear(message, reason) {
+    attachOperations?.();
+    clearTimeout(expiry);
+    clearTimeout(ageTimer);
+    clearTimeout(readingsTimer);
+    controller?.abort();
+    const reader = lease;
+    lease = controller = verifier = pageKeys = page = id = null;
+    reader?.cancel().catch(() => {});
+    busy = false;
+    disconnecting = false;
+    snapshotState = null;
+    lastReading = lastActivity = grantExpiresAt = grantDeadline = null;
+    lastTermination = reason;
+    if (lifecycle) {
+      get("expires-at").textContent = "";
+      get("expires-at").removeAttribute("datetime");
+      get("reconnect").open = false;
+    }
+    get("reading").textContent = "";
+    paintReadings();
+    text(message);
+    controls();
+  }
+  const transcript = (action, number, nonce = "") =>
+    JSON.stringify([protocol, site, api, instance, action, page, id ?? "", number, nonce]);
+  const sign = async message => hex(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pageKeys.privateKey, encode(message)));
+
+  async function watchLease(reader, tail, authentic, grant) {
+    if (!lifecycle) {
+      try { await reader.read(); } catch { /* Trial authorization ends on either kind of close. */ }
+      if (lease === reader) clear(disconnecting ? disconnected : "Access expired or was revoked. Connect again from the desktop app.");
+      return;
+    }
+    let reason;
+    let failure = "connect-stream-closed";
+    try {
+      while (!tail.includes("\n")) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (tail.length + value.length > 256 || value.some(byte => byte > 127)) throw Error("Terminal frame limit");
+        tail += new TextDecoder().decode(value);
+      }
+      if (tail) {
+        failure = "connect-end-unverified";
+        const ended = JSON.parse(tail);
+        if (tail.length > 256 || !tail.endsWith("\n") || !Object.hasOwn(endReasons, ended.reason) || !isHex(ended.proof, 128)) throw Error("Terminal frame");
+        const message = JSON.stringify([protocol, site, api, instance, "ended", grant, ended.reason]);
+        if (await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, authentic, unhex(ended.proof), encode(message))) reason = ended.reason;
+      }
+    } catch { /* A lost or invalid stream cannot establish why access ended. */ }
+    if (lease !== reader) return;
+    if (!disconnecting && (!reason || reason === "node-changed")) reportTermination(reason ? "connect-node-changed" : failure);
+    clear(disconnecting ? disconnected : (endReasons[reason] ?? "The connection to PinHive Connect ended unexpectedly.") +
+      " Connect again from the desktop app.", reason);
+  }
+
+  async function send(route, data, signal, opening = false) {
+    if (!isolated()) {
+      endContext();
+      throw Error("Interrupted connection");
+    }
+    const serialized = JSON.stringify(data);
+    const authentic = verifier;
+    let response;
+    try {
+      response = await fetch(api + route, {
+        method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
+        headers: { "Content-Type": "application/json" }, body: serialized, signal
+      });
+    } catch {
+      throw Object.assign(Error("Local bridge unreachable"), { transport: true });
+    }
+    const reader = response.body?.getReader();
+    let held = false;
+    try {
+      const signature = response.headers.get("X-PinHive-Proof");
+      if (!reader || !isHex(signature, 128)) throw Error("Unverified response");
+      const streaming = opening && response.ok;
+      let frame = "";
+      let tail = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const limit = mode === "verified-local" && route === "/operation" ?
+          (["viewer", "cache"].includes(data.command.action) ? 11186000 : 4096) :
+          mode === "verified-local" && ["/status", "/refresh"].includes(route) ? 12288 : 1024;
+        if (frame.length + value.length > limit || value.some(byte => byte > 127)) throw Error("Response limit");
+        frame += new TextDecoder().decode(value);
+        if (streaming && frame.includes("\n")) {
+          const end = frame.indexOf("\n") + 1;
+          tail = frame.slice(end);
+          frame = frame.slice(0, end);
+          break;
+        }
+      }
+      const message = JSON.stringify([protocol, site, api, instance, route, serialized, response.status, frame]);
+      if (!await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, authentic, unhex(signature), encode(message))) {
+        throw Error("Invalid proof");
+      }
+      if (!isolated()) endContext();
+      if (authentic !== verifier || signal.aborted) throw Error("Interrupted connection");
+      if (!response.ok) throw Object.assign(Error("Request denied"), { status: response.status, route });
+      const result = JSON.parse(frame);
+      if (!streaming) return result;
+      if (!isHex(result.id, 64) || !frame.endsWith("\n") ||
+          (lifecycle ? result.seconds !== lifecycle.grantMs / 1000 || !Number.isSafeInteger(result.expiresAt) ||
+            result.expiresAt <= Date.now() || result.expiresAt > 8640000000000000 :
+            result.seconds !== 60 || Object.hasOwn(result, "expiresAt"))) throw Error("Invalid grant");
+      held = true;
+      lease = reader;
+      void watchLease(reader, tail, authentic, result.id);
+      return result;
+    } finally {
+      if (!held) reader?.cancel().catch(() => {});
+    }
+  }
+
+  async function connect() {
+    if (busy || id || !launch) return;
+    busy = true;
+    controls();
+    const attempt = controller = new AbortController();
+    let approvalTimer;
+    const [, point, token] = launch;
+    launch = null;
+    const bounded = ms => AbortSignal.any([attempt.signal, AbortSignal.timeout(ms)]);
+    try {
+      text("Verifying PinHive Connect…");
+      instance = await digest(point);
+      verifier = await crypto.subtle.importKey("raw", unhex(point), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
+      const found = await send("/discover", { launch: token, nonce }, bounded(5000));
+      if (found.nonce !== nonce || found.service !== "PinHive Connect" || found.protocol !== protocol || found.mode !== mode) {
+        throw Error("Unexpected service");
+      }
+      pageKeys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+      page = hex(await crypto.subtle.exportKey("raw", pageKeys.publicKey));
+      const challenge = await send("/challenge", { launch: token, instance, page }, bounded(5000));
+      if (!isHex(challenge.nonce, 64)) throw Error("Invalid challenge");
+      const message = transcript("connect", 0, challenge.nonce);
+      const code = (await digest(message)).slice(0, 8).toUpperCase();
+      text("Open PinHive Connect from the taskbar or tray. Compare " + site + " and code ");
+      add(get("status"), "strong", code).className = "connect-code";
+      get("status").append("Approve only if both match.");
+      approvalTimer = setTimeout(() => attempt.abort(), (lifecycle?.approvalMs ?? 30_000) + 2000);
+      // The approval deadline is cleared after the signed grant. The open stream then tracks revocation.
+      const grant = await send("/review", { nonce: challenge.nonce, proof: await sign(message) }, attempt.signal, true);
+      if (controller !== attempt) return;
+      id = grant.id;
+      serial = 0;
+      const duration = lifecycle ? Math.min(lifecycle.grantMs, grant.expiresAt - Date.now()) : grant.seconds * 1000;
+      if (lifecycle) {
+        grantExpiresAt = grant.expiresAt;
+        grantDeadline = performance.now() + duration;
+        const time = new Date(grantExpiresAt);
+        get("expires-at").textContent = time.toLocaleString();
+        get("expires-at").dateTime = time.toISOString();
+      }
+      expiry = setTimeout(() => clear("Access expired. Connect again from the desktop app."), duration);
+      text(mode === "synthetic" ? "Connected to the synthetic trial. Access expires in 60 seconds." :
+        "Readings become historical after 90 seconds. Refresh does not extend access.");
+    } catch (error) {
+      if (controller !== attempt) return;
+      const invalidLaunch = (error.route === "/discover" || error.route === "/challenge") &&
+        (error.status === 401 || error.status === 409);
+      if (!invalidLaunch && !attempt.signal.aborted && ![403, 408, 412].includes(error.status)) reportFailure("authorize-website", error);
+      const message = invalidLaunch ? "This one-time link is no longer valid." :
+        error.status === 403 ? "Access was declined or cancelled." :
+        error.status === 412 ? "The node check expired." :
+        error.status === 408 || attempt.signal.aborted ? "Approval expired." :
+          error.transport ? "PinHive could not reach the connection service." : "PinHive could not verify this connection.";
+      clear(message + " Start a fresh connection in PinHive Connect when you’re ready.");
+    } finally {
+      clearTimeout(approvalTimer);
+      if (controller === attempt) {
+        busy = false;
+        controls();
+      }
+    }
+    if (id && (mode === "verified-local" || !document.hidden)) await action("status");
+  }
+
+  function refreshFeedback(message, type) {
+    text(message);
+    if (lifecycle && !get("panel").matches(":popover-open")) {
+      const grant = id;
+      void import("./js/notifications.js").then(({ notify }) => {
+        if (grant === id && grantIsCurrent()) notify(message, { type, key: "connect-refresh" });
+      }).catch(() => { /* The popover retains the result. */ });
+    }
+  }
+
+  async function operation(command, signal) {
+    signal.throwIfAborted();
+    if (command.action === "stop" && id && (busy || snapshotState !== "ready")) {
+      clear(disconnected);
+      return;
+    }
+    if (!lifecycle || !grantIsCurrent() || busy || snapshotState !== "ready") throw Error("Unavailable");
+    const grant = id;
+    busy = true;
+    controls();
+    try {
+      const serialized = JSON.stringify(command);
+      if (encode(serialized).length > 390000) throw Error("Request too large");
+      const commitment = await digest(serialized);
+      const number = serial + 1;
+      const proof = await sign(transcript("operation", number, commitment));
+      signal.throwIfAborted();
+      if (id !== grant || !grantIsCurrent()) throw Error("Expired");
+      serial = number;
+      const result = await send("/operation", { id: grant, number, proof, command: JSON.parse(serialized) },
+        AbortSignal.any([controller.signal, signal, AbortSignal.timeout(35000)]));
+      if (id !== grant || !grantIsCurrent() || snapshotState !== "ready") throw Error("Expired");
+      return result;
+    } catch (error) {
+      // Ambiguous delivery must not reuse a counter or repeat a write.
+      if (id === grant && ![403, 408].includes(error.status))
+        clear("Operation interrupted. Reconnect before checking its outcome.");
+      throw Error("Operation unavailable");
+    } finally {
+      if (id === grant) { busy = false; controls(); }
+    }
+  }
+
+  async function action(route) {
+    if (!grantIsCurrent()) return;
+    if (busy) {
+      if (route === "disconnect") clear(disconnected);
+      return;
+    }
+    const grant = id;
+    busy = true;
+    disconnecting = route === "disconnect";
+    controls();
+    try {
+      const requestedAt = performance.now();
+      const number = ++serial;
+      const proof = await sign(transcript(route, number));
+      if (id !== grant || !grantIsCurrent()) return;
+      const timeout = route === "refresh" && lifecycle ? lifecycle.refreshTimeoutMs + 2000 : 5000;
+      const result = await send("/" + route, { id: grant, number, proof }, AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)]));
+      if (id !== grant || !grantIsCurrent()) return;
+      if (route === "disconnect") return clear(disconnected);
+      if (mode === "verified-local" && result.readings && !formatBytes) {
+        const [storage, ui, activity, addresses] = await Promise.all([
+          import("./js/storage-size.js"), import("./js/ui.js"), import("./js/node-activity.js"), import("./js/cid.js")
+        ]);
+        cidIdentity = addresses.cidIdentity;
+        renderNodeSnapshot = activity.renderNodeSnapshot;
+        canReadDashboard = activity.canReadDashboard;
+        formatBytes = storage.formatStorageSize;
+        copyText = ui.copyText;
+        if (id !== grant || !grantIsCurrent()) return;
+      }
+      if (!["ready", "stale"].includes(result.state) || typeof result.version !== "string" ||
+          !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(result.version) || !Number.isSafeInteger(result.observedAt) ||
+          result.observedAt <= 0 || result.observedAt > 8640000000000000 ||
+          (mode === "verified-local" ? !/^[0-9]{1,3}(?:\.[0-9]{1,3}){2}$/.test(result.kuboVersion) || !Number.isSafeInteger(result.validForMs) ||
+            result.validForMs < 0 || result.validForMs > lifecycle.freshnessMs :
+            Object.hasOwn(result, "kuboVersion") || Object.hasOwn(result, "validForMs"))) throw Error("Invalid status");
+      const stamp = new Date(result.observedAt).toLocaleTimeString();
+      const display = state => {
+        if (!grantIsCurrent()) return;
+        snapshotState = state;
+        if (state !== "ready") attachOperations?.();
+        get("reading").textContent = mode === "synthetic" ?
+          "Synthetic status: " + state + ". Connect v" + result.version + " · sampled " + stamp :
+          (state === "ready" ? "Node identity verified at " : "Historical identity check at ") + stamp +
+            " · Kubo " + result.kuboVersion + " · Connect v" + result.version;
+        paintReadings();
+        paintIndicators();
+      };
+      clearTimeout(ageTimer);
+      const freshness = lifecycle?.freshnessMs ?? 30_000;
+      const wallRemaining = freshness - (Date.now() - result.observedAt);
+      const remaining = mode === "synthetic" ? wallRemaining :
+        Math.min(wallRemaining, result.validForMs - (performance.now() - requestedAt));
+      if (result.state === "stale" || remaining <= 0 || wallRemaining > freshness) display("historical");
+      else {
+        if (lifecycle && result.readings) {
+          const readings = result.readings;
+          // Re-reading an unchanged observation cannot renew its lifetime.
+          const observed = (row, previous) => ({
+            ...row, deadline: Math.min(previous?.observedAt === row.observedAt ? previous.deadline : Infinity,
+              performance.now() + Math.max(0, freshness - (Date.now() - row.observedAt)))
+          });
+          if (readings.metadata || !lastReading) lastReading = observed({ ...readings, kuboVersion: result.kuboVersion }, lastReading);
+          else lastReading.deadline = 0;
+          if (readings.sample) lastActivity = observed(readings.sample, lastActivity);
+          else if (lastActivity) lastActivity.deadline = 0;
+        } else if (lifecycle) ageReadings();
+        display("ready");
+        if (lifecycle && Array.isArray(result.operations)) {
+          attachOperations ??= (await import("./js/connect-actions.js")).attachOperations;
+          if (id !== grant || !grantIsCurrent()) return;
+          attachOperations(result.operations, operation);
+        }
+        ageTimer = setTimeout(() => display("historical"), remaining);
+      }
+      if (route === "refresh") {
+        if (result.readings?.metadata && snapshotState === "ready") refreshFeedback("Read-only readings updated.", "success");
+        else refreshFeedback("No new inventory was available. Check the observation time before relying on earlier readings.", "warning");
+      }
+    } catch (error) {
+      if (id === grant) {
+        if (route === "refresh" && [429, 503].includes(error.status)) {
+          if (error.status === 503 && lifecycle) {
+            ageReadings();
+            paintReadings();
+          }
+          refreshFeedback(error.status === 429 ? "Wait 30 seconds between node checks." :
+            "The node check could not finish. Check IPFS Desktop and try again shortly.", "warning");
+          return;
+        }
+        if (error.status !== 401) reportFailure("read-website-status", error);
+        clear("Access unavailable. Connect again from the desktop app.");
+      }
+    } finally {
+      if (id === grant) {
+        busy = false;
+        controls();
+      }
+    }
+  }
+
+  function endContext() {
+    launch = null;
+    clear("Connect again from the desktop app.");
+  }
+  // A controller may claim an already loaded page. Discard even a pending
+  // ticket and close the signed response stream without a new request.
+  if (launch) self.navigator?.serviceWorker?.addEventListener("controllerchange", () => {
+    if (launch && document.readyState === "loading" && !controller) launch = null;
+    else endContext();
+  }, { once: true });
+  addEventListener("pagehide", endContext);
+  if (lifecycle) document.addEventListener("visibilitychange", () => {
+    if (grantIsCurrent() && !document.hidden) paintReadings();
+  });
+  function bindControls() {
+    if (mode === "synthetic") get("connect").addEventListener("click", connect);
+    for (const button of refreshControls()) button.addEventListener("click", (event) => {
+      if (event.isTrusted) void action(lifecycle ? "refresh" : "status");
+    });
+    get("disconnect").addEventListener("click", () => action("disconnect"));
+    if (get("icons")) {
+      get("compact-refresh").addEventListener("click", (event) => {
+        if (event.isTrusted) void action("refresh");
+      });
+      get("inventory-search").addEventListener("input", renderInventory);
+      get("inventory-type").addEventListener("change", renderInventory);
+      const panel = get("panel");
+      function reflectExpanded() {
+        const open = panel.matches(":popover-open");
+        for (const name of Object.keys(labels)) get(name).setAttribute("aria-expanded", String(open && name === activeIcon));
+      }
+      let opener;
+      function open(name, event) {
+        grantIsCurrent();
+        activeIcon = name;
+        opener = event?.currentTarget;
+        get("reconnect").open = false;
+        paintIndicators();
+        if (!panel.matches(":popover-open")) panel.showPopover();
+        reflectExpanded();
+        if (event?.detail === 0) get("close").focus();
+      }
+      for (const name of Object.keys(labels)) get(name).addEventListener("click", event => open(name, event));
+      document.getElementById("setup-access")?.addEventListener("click", event => open("website", event));
+      const indicator = document.getElementById("companion-indicator");
+      indicator.addEventListener("click", event => open("drive", event));
+      function restoreOpener() {
+        opener?.focus({ preventScroll: true });
+        if (opener?.id === "setup-access") opener.scrollIntoView({ block: "nearest" });
+      }
+      get("close").addEventListener("click", restoreOpener);
+      panel.addEventListener("keydown", event => {
+        if (event.key === "Escape") restoreOpener();
+      });
+      panel.addEventListener("toggle", reflectExpanded);
+      // A native launch supplies one capability. Normal pages and in-page navigation have none.
+      if (mode === "verified-local" && launch) {
+        open("website");
+        void connect();
+      }
+    }
+    if (mode === "synthetic" && launch) text("Connect to request permission from the native app.");
+    paintReadings();
+    controls();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindControls, { once: true });
+  else bindControls();
+})();

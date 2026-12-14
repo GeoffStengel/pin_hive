@@ -1,0 +1,358 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { compareInspection, compareInstalledState, compareUnsignedBuilds, compareDownloadChannels,
+  reviewPayloadInputs, verifyReleaseRecord } from "../packaging/release-record.mjs";
+import { readFile, readdir } from "node:fs/promises";
+import { block, parent } from "../../tests/viewer-fixture.mjs";
+
+test("release input pins agree on the retained runtime and original project license", async () => {
+  const source = path => readFile(new URL("../../" + path, import.meta.url), "utf8");
+  const builder = await source("connect/build.ps1");
+  const inspector = await source("connect/packaging/private-msix.ps1");
+  const inputs = [
+    ["runtime/node.exe", "0F5ADBD4CE3862A1E2105A32F0EEEF8343CE57292547CA2E41B2F82FFB86DC73"],
+    ["notices/Node-LICENSE.txt", "CBC91DBA25C546898544155E1C0FCE897F00E3F1DF0AFC795B8DA891D38F92D9"]
+  ];
+  for (const [path, expected] of inputs) {
+    assert.ok(builder.includes(expected) && inspector.includes("'" + path + "' = '" + expected + "'"), path);
+  }
+  assert.ok(builder.includes("'runtime/node.exe' = $runtimeHash"));
+  assert.ok(builder.includes("$runtimeHash = '" + inputs[0][1] + "'"));
+  const license = await source("LICENSE");
+  assert.match(license, /^MIT License\r?\n\r?\nCopyright \(c\) 2026 Geoff Stengel\r?\n/);
+  const pin = sha(license).toUpperCase();
+  assert.ok(builder.includes("'notices/PinHive-LICENSE.txt' = '" + pin + "'"));
+  assert.ok(inspector.includes("$licensePin = '" + pin + "'"));
+});
+
+test("distribution attribution covers every locked production package and exact installed license", async () => {
+  const read = path => readFile(new URL("../../" + path, import.meta.url), "utf8");
+  const { packages } = JSON.parse(await read("package-lock.json"));
+  const attribution = (await read("connect/packaging/ATTRIBUTION.txt")).replaceAll("\r\n", "\n");
+  const inspector = await read("connect/packaging/private-msix.ps1");
+  const notices = [];
+  for (const [path, metadata] of Object.entries(packages)) {
+    if (!path || metadata.dev) continue;
+    assert.match(path, /^node_modules\/(?:@[a-z0-9-]+\/)?[a-z0-9-]+$/);
+    const folder = new URL("../../" + path + "/", import.meta.url);
+    const name = path.slice("node_modules/".length);
+    const installed = JSON.parse(await read(path + "/package.json"));
+    assert.equal(installed.name, name);
+    assert.equal(installed.version, metadata.version);
+    const matches = (await readdir(folder)).filter(file => /^licen[sc]e(?:\.|$)/i.test(file));
+    assert.equal(matches.length, 1);
+    notices.push(name + " " + metadata.version + "\n\n" + await read(path + "/" + matches[0]));
+    assert.ok(attribution.split("\n").some(line => line.replace(/ +/g, " ") ===
+      [name, metadata.version, metadata.license].join(" ")), name);
+  }
+  assert.equal(notices.length, 10);
+  const vendor = await read("js/vendor/LICENSES.txt");
+  const upstream = await read("node_modules/multiformats/src/vendor/base-x.js");
+  const nested = upstream.split(/\r?\n/).slice(2, 6).map(line => line.slice(3));
+  assert.deepEqual(nested.slice(0, 2), ["Copyright (c) 2018 base-x contributors",
+    "Copyright (c) 2014-2018 The Bitcoin Core developers (base58.cpp)"]);
+  const permission = (await read("LICENSE")).replaceAll("\r\n", "\n").split("\n").slice(4).join("\n");
+  notices.push(["base-x (vendored in multiformats)", "", ...nested, "", permission].join("\n"));
+  assert.equal(vendor, notices.join("\n\n---\n\n"));
+  const builder = await read("connect/build.ps1");
+  assert.ok(builder.includes(sha(vendor).toUpperCase()));
+  for (const content of [vendor, attribution]) assert.ok(inspector.includes(sha(content).toUpperCase()));
+});
+
+/* START: Ephemeral test keys and synthetic bytes only. No release credentials. */
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+const sha = value => createHash("sha256").update(value).digest("hex");
+const source = Buffer.from("synthetic package data");
+const now = 1800000000000;
+const root = sha(publicKey.export({ type: "spki", format: "der" }));
+const trust = { root, identity: "Example.Connect", publisher: "CN=Fixture", repository: "example/fixture", withdrawn: new Set() };
+const floor = { version: "1.0.0.9", sequence: 10 };
+const valid = { product: "PinHive Connect", channel: "stable", architecture: "x64", identity: trust.identity,
+  publisher: trust.publisher, version: "1.0.0.10", sequence: 11, issued: now - 1000, expires: now + 1000,
+  bytes: source.length, sha256: sha(source),
+  url: "https://github.com/example/fixture/releases/download/connect-v1.0.0.10/PinHive-Connect-1.0.0.10-win-x64.msix",
+  mirror: null };
+
+function check(changes = {}, options = {}, serialize = JSON.stringify) {
+  const record = Buffer.from(serialize({ ...valid, ...changes }));
+  return verifyReleaseRecord({ publicKey, record, signature: sign(null, record, privateKey), trust, floor,
+    now, source: [source], ...options });
+}
+async function stagingFixture() {
+  const read = path => readFile(new URL("../../" + path, import.meta.url));
+  const runtime = "0f5adbd4ce3862a1e2105a32f0eeef8343ce57292547ca2e41b2f82ffb86dc73";
+  const rows = [["runtime/node.exe", runtime],
+    ["notices/Node-LICENSE.txt", "cbc91dba25c546898544155e1c0fce897f00e3f1df0afc795b8da891d38f92d9"],
+    ["notices/PinHive-LICENSE.txt", sha(await read("LICENSE"))],
+    ["notices/ATTRIBUTION.txt", sha(await read("connect/packaging/ATTRIBUTION.txt"))],
+    ["notices/Vendor-LICENSES.txt", sha(await read("js/vendor/LICENSES.txt"))]];
+  for (const name of ["AppxManifest.xml", "PinHiveConnect.exe", "observer.cjs", "website.cjs",
+    "Assets/Square44x44Logo.png", "Assets/StoreLogo.png", "Assets/Square150x150Logo.png"]) {
+    rows.push([name, sha("synthetic-" + name)]);
+  }
+  return { rows, runtime, text: runtime + "  win-x64/node.exe\n" };
+}
+test("staging inventory requires all four notices and one matching upstream Windows runtime entry", async () => {
+  const installer = await readFile(new URL("../packaging/private-msix.ps1", import.meta.url), "utf8");
+  const { rows, runtime, text } = await stagingFixture();
+  for (const [, hash] of rows.slice(0, 5)) assert.ok(installer.includes(hash.toUpperCase()));
+  const review = (entries = rows, list = text, digest = sha(list)) =>
+    reviewPayloadInputs(entries, Buffer.from(list), digest);
+  const result = review();
+  assert.equal(result.state, "staging-comparison-only");
+  assert.equal(result.files, 12);
+  const candidate = [...rows, ["operations.cjs", sha("synthetic operations")]];
+  const current = entries => reviewPayloadInputs(entries, Buffer.from(text), sha(text), "connect41");
+  assert.throws(() => current(rows));
+  assert.throws(() => review(candidate));
+  assert.throws(() => current([...candidate, candidate.at(-1)]));
+  assert.equal(current(candidate).files, 13);
+  assert.notEqual(current(candidate).payloadSha256, result.payloadSha256);
+  assert.equal(result.installAuthorized, false);
+  assert.equal(result.upstreamSignatureChecked, false);
+  const expected = rows.toSorted(([left], [right]) => left < right ? -1 : left === right ? 0 : 1)
+    .map(([path, hash]) => hash + "  " + path + "\n").join("");
+  assert.equal(result.payloadSha256, sha(expected));
+  assert.deepEqual(review(rows.toReversed()), result);
+  for (const [path] of rows.slice(0, 5)) {
+    assert.throws(() => review(rows.map(row => row[0] === path ? [path, sha("different")] : row)), /Untrusted/);
+  }
+  for (const entries of [rows.slice(1), [...rows, rows[0]], [...rows.slice(1), rows[1]],
+    [...rows.slice(1), ["runtime/Node.exe", runtime]]]) assert.throws(() => review(entries), /Untrusted/);
+  for (const list of [text + text, text + text.toUpperCase(), text.replace("x64", "arm64"),
+    text.replace(runtime, sha("other")), text.replace("win-x64", "../win-x64"), text.trim()]) {
+    assert.throws(() => review(rows, list), /Untrusted/);
+  }
+  assert.throws(() => review(rows, text, sha("other")), /Untrusted/);
+});
+
+test("unsigned comparison needs distinct inputs, equal staging and independent byte ranges", async () => {
+  const { rows, text } = await stagingFixture();
+  const build = (inputs = rows) => ({ staging: reviewPayloadInputs(inputs, Buffer.from(text), sha(text)),
+    bytes: Buffer.from(source) });
+  const first = build(), second = build(rows.toReversed());
+  const result = compareUnsignedBuilds(first, second);
+  assert.equal(result.sha256, sha(source));
+  assert.equal(result.signingAuthorized, false);
+  assert.equal(result.independentBuildsVerified, false);
+  for (const other of [{ ...second, staging: first.staging }, { ...second, staging: { ...second.staging } },
+    { ...second, bytes: first.bytes.subarray() }, { ...second, bytes: Buffer.alloc(source.length) },
+    build(rows.map(([name, hash]) => [name, name === "website.cjs" ? sha("changed") : hash]))]) {
+    assert.throws(() => compareUnsignedBuilds(first, other), /Untrusted/);
+  }
+});
+
+test("valid record only qualifies metadata and exact bytes", async () => {
+  const result = await check({}, { source: [source.subarray(0, 3), source.subarray(3)] });
+  assert.equal(result.state, "metadata-and-bytes-only");
+  assert.equal(result.requiresWindowsVerification, true);
+  assert.ok(Object.isFrozen(result));
+  for (const field of ["identity", "publisher", "architecture", "version", "sequence", "sha256", "bytes", "expires"]) {
+    assert.equal(result[field], valid[field]);
+  }
+});
+test("manual update rehearsal binds both reports and rechecks rollback and withdrawal", async () => {
+  const record = await check({}, { clock: () => now });
+  const { rows, text } = await stagingFixture();
+  const staging = reviewPayloadInputs(rows, Buffer.from(text), sha(text));
+  const policy = { ...trust, signerSha256: sha("certificate"), manifestSha256: sha("synthetic-AppxManifest.xml"),
+    payloadSha256: staging.payloadSha256, projectLicenseSha256: rows[2][1], reviewedSumsSha256: sha(text) };
+  const report = { ...record, stage: "signature-manifest-payload-only", installAuthorized: false,
+    signerSha256: policy.signerSha256, manifestSha256: policy.manifestSha256, payloadSha256: policy.payloadSha256,
+    projectLicenseSha256: policy.projectLicenseSha256 };
+  const compare = (changes, minimum = floor, time = now, pins = policy) =>
+    compareInspection(record, { ...report, ...changes }, pins, minimum, time, staging);
+  assert.equal(compare({}).installAuthorized, false);
+  const direct = { location: "https://pinhive.xyz/downloads/connect-v1.0.0.10/PinHive-Connect-1.0.0.10-win-x64.msix",
+    bytes: Buffer.from(source) };
+  const github = { location: valid.url, bytes: Buffer.from(source) };
+  const channels = (copies, evidence = compare({}), timestamp = now, pins = policy) =>
+    compareDownloadChannels(evidence, copies, pins, floor, timestamp);
+  const listing = channels([direct, github]);
+  assert.equal(listing.github, github.location);
+  assert.equal(listing.distributionAuthorized, false);
+  assert.equal(listing.installAuthorized, false);
+  assert.equal(listing.mirror, null);
+  // Derive an offline UnixFS file CID for the same synthetic package bytes.
+  const mirror = (await parent([["", await block(source)]], false)).cid.toString();
+  const mirrored = await check({ mirror }, { clock: () => now });
+  const reviewed = compareInspection(mirrored, report, policy, floor, now, staging);
+  const replica = { location: "ipfs://" + mirror, bytes: Buffer.from(source) };
+  assert.throws(() => channels([direct, github], reviewed));
+  assert.throws(() => channels([direct, github, { ...replica, location: replica.location + "/file" }], reviewed));
+  assert.equal(channels([direct, github, replica], reviewed).mirror, mirror);
+  for (const copies of [[github], [github, github], [direct, { ...github, bytes: direct.bytes.subarray() }],
+    [direct, { ...github, location: valid.url + "?redirect" }], [direct, { ...github, bytes: Buffer.alloc(source.length) }],
+    [direct, github, { location: "ipfs://extra", bytes: Buffer.from(source) }]]) assert.throws(() => channels(copies));
+  assert.throws(() => channels([direct, github], { ...compare({}) }));
+  assert.throws(() => channels([direct, github], compare({}), valid.expires));
+  assert.throws(() => channels([direct, github], compare({}), now, { ...policy, withdrawn: new Set([valid.sha256]) }));
+  for (const evidence of [undefined, { ...staging }, Object.create(staging),
+    reviewPayloadInputs(rows.map(([path, hash]) => [path, path === "website.cjs" ? sha("changed") : hash]),
+      Buffer.from(text), sha(text))]) {
+    assert.throws(() => compareInspection(record, report, policy, floor, now, evidence));
+  }
+  assert.throws(() => compare({}, floor, now, { ...policy, reviewedSumsSha256: sha("another runtime list") }));
+  assert.throws(() => compareInspection(record, Object.create(report), policy, floor, now, staging));
+  assert.throws(() => compare({ stage: "signature-and-manifest-only" }));
+  assert.throws(() => compare({ payloadSha256: sha("different runtime") }));
+  assert.throws(() => compare({}, floor, now, { ...policy, payloadSha256: undefined }));
+  for (const copy of [JSON.parse(JSON.stringify(record)), Object.freeze({ ...record }), Object.create(record)]) {
+    assert.throws(() => compareInspection(copy, report, policy, floor, now, staging), /Untrusted release/);
+  }
+  for (const key of ["identity", "publisher", "architecture", "version", "bytes", "sha256", "expires",
+    "stage", "signerSha256", "manifestSha256", "payloadSha256", "projectLicenseSha256", "installAuthorized"]) {
+    assert.throws(() => compare({ [key]: null }));
+  }
+  assert.throws(() => compare({}, floor, valid.expires));
+  assert.throws(() => compare({}, floor, now - 1));
+  assert.throws(() => compare({}, floor, now, { ...policy, root: sha("replacement") }));
+  assert.throws(() => compare({}, { ...floor, version: valid.version }));
+  assert.throws(() => compare({}, { ...floor, sequence: valid.sequence }));
+  assert.throws(() => compare({}, { ...floor, sequence: floor.sequence - 1 }));
+  assert.throws(() => compare({}, { ...floor, version: "1.0.0.8" }));
+  assert.throws(() => compare({}, floor, now, { ...policy, withdrawn: new Set([valid.sha256]) }));
+  const inherited = { ...report };
+  delete inherited.stage;
+  Object.setPrototypeOf(inherited, { stage: report.stage });
+  assert.throws(() => compareInspection(record, inherited, policy, floor, now, staging));
+  const measured = { ...report, packageSha256: record.sha256, trustVerified: true, consentReset: true };
+  const inspect = () => compare({}, floor, now + 10);
+  const after = (review, fields = {}, pins = policy, time = now + 11, base = floor) =>
+    compareInstalledState(review, { ...measured, ...fields }, pins, base, time);
+  const review = inspect();
+  assert.throws(() => after({ ...review }));
+  const result = after(review);
+  assert.deepEqual(result.proposedFloor, { sequence: valid.sequence, version: valid.version });
+  assert.equal(result.commitAuthorized, false);
+  assert.throws(() => after(review));
+  for (const field of ["packageSha256", "identity", "publisher", "architecture", "version", "trustVerified",
+    "signerSha256", "manifestSha256", "payloadSha256", "projectLicenseSha256", "consentReset"]) {
+    const original = inspect();
+    assert.throws(() => after(original, { [field]: null }));
+    assert.throws(() => after(original));
+  }
+  assert.throws(() => after(inspect(), {}, policy, now + 9));
+  assert.throws(() => after(inspect(), {}, policy, valid.expires));
+  assert.throws(() => after(inspect(), {}, policy, now + 11, { ...floor, sequence: 9 }));
+  assert.throws(() => after(inspect(), {}, { ...policy, signerSha256: sha("different signer") }));
+  assert.throws(() => after(inspect(), {}, { ...policy, withdrawn: new Set([valid.sha256]) }));
+});
+test("forward rollback needs fresh bytes, signed version and sequence above the retained floor", async () => {
+  const installed = await check();
+  // Carry the high-water marks across removal of the installed package.
+  const retained = { version: installed.version, sequence: installed.sequence };
+  const pins = { ...trust, withdrawn: new Set([installed.sha256]) };
+  const version = "1.0.0.11";
+  const forward = { version, sequence: 12, url: valid.url.replaceAll(valid.version, version) };
+  const rebuilt = Buffer.from("rebuilt known-good package");
+  const candidate = { ...forward, sha256: sha(rebuilt), bytes: rebuilt.length };
+  const options = { trust: pins, floor: retained, source: [rebuilt] };
+  await assert.rejects(check({}, { floor: retained }));
+  await assert.rejects(check(forward, { trust: pins, floor: retained }));
+  await assert.rejects(check({ ...candidate, sequence: retained.sequence }, options));
+  await assert.rejects(check({ ...candidate, url: valid.url }, options));
+  const result = await check(candidate, options);
+  assert.equal(result.baseVersion, installed.version);
+  assert.equal(result.baseSequence, installed.sequence);
+  assert.equal(result.requiresWindowsVerification, true);
+  assert.equal(result.sha256, sha(rebuilt));
+});
+test("changed trust inputs cannot cross the Windows inspection boundary", async () => {
+  for (const key of ["root", "repository", "identity", "publisher"]) {
+    const policy = { ...trust };
+    async function* transfer() {
+      yield source;
+      policy[key] = "changed";
+    }
+    await assert.rejects(check({}, { trust: policy, source: transfer() }));
+  }
+  for (const identity of ["Invalid Name", "a".repeat(51), "Connect.Lab"]) {
+    await assert.rejects(check({ identity }, { trust: { ...trust, identity } }));
+  }
+});
+test("installed state rollback stops package consumption even if candidate is still newer", async () => {
+  for (const change of [{ sequence: floor.sequence - 1 }, { version: "1.0.0.8" }]) {
+    const localFloor = { ...floor };
+    let continued = false;
+    async function* transfer() {
+      yield source.subarray(0, 1);
+      Object.assign(localFloor, change);
+      yield source.subarray(1, 2);
+      continued = true;
+      yield source.subarray(2);
+    }
+    await assert.rejects(check({}, { floor: localFloor, source: transfer() }));
+    assert.equal(continued, false);
+  }
+});
+test("reject expiry, withdrawal and a newer installation during verification", async () => {
+  for (const action of ["expire", "withdraw", "advance", "rewind"]) {
+    const localTrust = { ...trust, withdrawn: new Set() }, localFloor = { ...floor };
+    let at = now;
+    async function* transfer() {
+      yield source;
+      if (action === "expire") at = valid.expires;
+      if (action === "rewind") at--;
+      if (action === "withdraw") localTrust.withdrawn.add(valid.sha256);
+      if (action === "advance") Object.assign(localFloor, { sequence: valid.sequence, version: valid.version });
+    }
+    await assert.rejects(check({}, { clock: () => at, source: transfer(), trust: localTrust, floor: localFloor }));
+  }
+});
+test("expired, withdrawn and cancelled streams stop before requesting more bytes", async () => {
+  for (const mode of ["expiry", "withdrawal", "cancel", "rewind"]) {
+    let at = now, closed = false, requestedMore = false;
+    const cancel = new AbortController(), policy = { ...trust, withdrawn: new Set() };
+    async function* transfer() {
+      try {
+        at += 20;
+        yield source.subarray(0, 1);
+        if (mode === "expiry") at = valid.expires;
+        if (mode === "rewind") at--;
+        if (mode === "withdrawal") policy.withdrawn.add(valid.sha256);
+        if (mode === "cancel") cancel.abort();
+        yield source.subarray(1, 2);
+        requestedMore = true;
+        yield source.subarray(2);
+      } finally { closed = true; }
+    }
+    await assert.rejects(check({}, { clock: () => at, trust: policy, signal: cancel.signal, source: transfer() }));
+    assert.equal(requestedMore, false);
+    assert.equal(closed, true);
+  }
+});
+test("a stalled package stops at cancellation or expiry even when iterator cleanup hangs", async () => {
+  for (const cancel of [false, true]) {
+    const controller = new AbortController();
+    let requested = 0, closed = 0;
+    const stalled = {
+      [Symbol.asyncIterator]() { return this; },
+      next() {
+        requested++;
+        if (cancel) queueMicrotask(() => controller.abort());
+        return new Promise(() => {});
+      },
+      return() { closed++; return new Promise(() => {}); }
+    };
+    await assert.rejects(check({ expires: now + (cancel ? 1000 : 40) },
+      { signal: controller.signal, source: stalled }), /transfer stopped/);
+    assert.equal(requested, 1);
+    assert.equal(closed, 1);
+  }
+});
+test("reject untrusted keys, signature changes, altered bytes, truncation and overflow", async () => {
+  for (const options of [{ signature: Buffer.alloc(64) }, { trust: { ...trust, root: "0".repeat(64) } },
+    { source: [Buffer.alloc(source.length)] }, { source: [] }, { source: [source, source] },
+    { trust: { ...trust, withdrawn: new Set([valid.sha256]) } }]) await assert.rejects(check({}, options));
+});
+test("reject stale, ambiguous, downgraded and substituted metadata even with a valid signature", async () => {
+  for (const change of [{ issued: now + 1 }, { expires: now }, { expires: now + 8 * 86400000 },
+    { version: floor.version }, { sequence: floor.sequence }, { version: "1.65536.0.1" }, { extra: true },
+    { architecture: "arm64" }, { identity: "Other" }, { publisher: "CN=Other" }, { mirror: "ipfs://bad" },
+    { url: valid.url.replace("example", "elsewhere") }]) await assert.rejects(check(change));
+  await assert.rejects(check({}, {}, value => '{"sequence":1,' + JSON.stringify(value).slice(1)));
+  await assert.rejects(check({}, { floor: { ...floor, version: "2.0.0.0" } }));
+});
+/* END: Ephemeral test keys and synthetic bytes only */

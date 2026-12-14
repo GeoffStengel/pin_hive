@@ -116,7 +116,11 @@ The plan guides voluntary contributions. Physical disk protection would independ
 
 ## Node Activity
 
-Keep Node Activity as a disclosure inside Storage, separate from contribution planning. Use green for the measured repository share of its configured target, cyan for incoming traffic, amber for outgoing traffic, soft red for an exceeded target, and muted gray for unknown values. The bandwidth ratio compares incoming with the sum of both counters. The outbound graph uses a dashed stroke so the series remain distinguishable by line style. Keep the chart, ratios, and grid dimensions stable as samples refresh.
+Preserve the [six approved setup references](../connect/DEVELOPMENT.md#stage-39a1-personal-storage-guide). Keep the Node Activity rings, reading cards and adjacent plan in the same positions in the collapsed guest preview and full authorized dashboard. Keep cyan and lavender for incoming and outgoing traffic. The incoming ratio uses both directions over the same interval.
+
+Use lime (#a8e578) for primary actions, verified and completed states, seafoam (#79bdb8) for information, active steps and history, gray (#82999c) for inactive or unavailable states, amber (#ffc778) for warnings and red (#ef7373) for errors. Pair color with text. Completing instructions alone grants no access.
+
+Connect shows recursive and direct records and unique roots instead of peers, object scans, free disk and uptime. Transfer values and average rates require a separately shared sample. Dashes mean unavailable. Only the terminal profile can supply time series and period accounting. Keep its dashed outbound line and preserve gaps. Never derive contributed storage from repository bytes or infer monthly usage from one interval.
 
 Zero means the measurement succeeded with a result of zero. Show a dash for unmeasured or unknown values and explain the reason nearby. Announce loading and failure through the shared status for the instrument panel. Mark retained observations as stale in their cards and in the chart. Start measurement only while the disclosure is open in the visible Storage workspace. [Sampling behavior and limits](LOCAL_COMPANION.md#node-activity)
 
@@ -126,7 +130,9 @@ Label the ring **Data allowance used** and describe coverage as the share of tim
 
 ## Help & How-to Guides
 
-Use community access and MOOP eligibility for requesting preservation, and followed publishers for free publication following. In About and Getting started, explain that PinHive has no recurring or request fees, requests leave MOOP balances unchanged, and volunteers choose whether to preserve content. Acquiring MOOP and running a node can involve outside costs. Personal pinning, browsing, local preview and volunteering remain wallet-free. Keep provider usage and equipment costs separate from PinHive's tracking settings.
+Use **MOOP Access**, **Hold at least 1 MOOP to unlock this feature.**, **Connect Wallet** and **MOOP Verified**. Show the prompt when a protected tool is requested. Storage → Personal keeps the five-step guide and guest summary available ahead of verification. Keep planning, safety limits, cancellation and disconnect separate from the private dashboard. In the temporary public profile explain that verification is unavailable and omit the wallet action. See the [complete access policy](SECURITY.md#moop-access).
+
+In About and Getting started, explain that PinHive has no recurring or request fees, requests leave MOOP balances unchanged, and volunteers choose whether to preserve content. Acquiring MOOP and running a node can involve outside costs. Keep provider usage and equipment costs separate from PinHive's tracking settings.
 
 Keep Help in Settings and keep the footer shortcut. Use native topic disclosures, one open at a time. Contextual buttons open the matching topic and focus its summary. Closing Settings returns focus to the control that opened it. Use a single guide for each subject and preserve the direct manual pinning shortcut. Keep technical procedures in developer documentation and make in-app guides available without IPFS Desktop or a wallet.
 
@@ -134,7 +140,7 @@ Keep Help in Settings and keep the footer shortcut. Use native topic disclosures
 
 Communicate results close to the control that produced them. A successful copy highlights the button border and briefly shows a green check in the icon's place or in the corner of a text button. Keep its label, size and focus, announce success in a polite screen-reader region, and return the button to its original appearance after about two seconds. A clipboard failure can still show an actionable alert. Reserve floating notifications for events that require attention, and keep important pin and publication results available on their original screens.
 
-Color only the IPFS Desktop status dot. Green means connected, soft red means disconnected or unavailable, amber means pairing expired, and muted gray means checking or unknown. Keep the status wording and standard text color. An expired pairing keeps the existing reconnection controls and a sanitized warning in Diagnostics.
+In Connect, keep the icon group borderless and preserve each control’s focus and hover treatment. Node checks age to seafoam independently of the website grant. Gray indicates unavailable status. Keep input errors inline. Clear transient notices on workspace changes, allow about three seconds for ordinary success and five for information, and retain important security warnings until dismissed or resolved.
 
 ## Future community reporting
 

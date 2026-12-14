@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { loadApprovedSite, preparePages, verifyDevelopment, verifyGitSnapshot, verifyPagesWorktree,
-  verifyParents, verifyLiveSite } from "../tools/pages.mjs";
-import { buildRelease, filesForRelease, publicFiles } from "../tools/release.mjs";
+import { checkSelection, requireDeployment, loadReviewSite, planPages, verifyDevelopment, verifyGitSnapshot, verifyPagesWorktree,
+  verifyParents, verifyLiveSite, verifyWithdrawal, withdrawalDocument } from "../tools/pages.mjs";
+import { artifactName, primary, primaryFiles, buildRelease, filesForRelease, guestSource, productionHeaders, publicFiles, releaseContents,
+  releaseMediaType } from "../tools/release.mjs";
 import { APP_VERSION } from "../js/config.js";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -19,6 +21,25 @@ const priorCommit = "a".repeat(40);
 const source = new URL("../", import.meta.url);
 const packageVersion = APP_VERSION;
 const oldLogo = "images/pin_hive_logo_transparent_BKGD.png";
+const production = { target: "production", profile: primary };
+
+test("profiles bind production and restricted recovery without implicit publication approval", async () => {
+  const digest = "0".repeat(64);
+  const fallback = "restricted-wallet-free";
+  for (const [target, profile] of [["production", primary], ["recovery", fallback]]) {
+    assert.doesNotThrow(() => checkSelection(target, profile));
+    for (const rollback of [true, false])
+      assert.throws(() => requireDeployment(target, profile, packageVersion, digest, rollback), /approval/);
+  }
+  for (const [target, profile] of [["production", fallback], ["recovery", primary],
+    ["production", "guest"], ["production", undefined], [undefined, primary], ["other", fallback]])
+    await assert.rejects(loadReviewSite(".", packageVersion, digest, { target, profile }), /deployment target/);
+  await assert.rejects(loadReviewSite(".", packageVersion, digest, { ...production, retained: true }), /Historical/);
+  await assert.rejects(releaseContents(".", packageVersion), /explicitly/);
+  await assert.rejects(releaseContents(".", packageVersion, "guest"), /explicitly/);
+});
+const loadApprovedSite = (root, version, hash, options) =>
+  loadReviewSite(root, version, hash, { ...production, ...options });
 
 function gitSnapshot(files, staged = false) {
   return [...files].map(([path, bytes]) =>
@@ -45,35 +66,39 @@ async function writeSite(root, files) {
 
 test("Pages uses only the reviewed current artifact and requires explicit verified rollback", async (t) => {
   const root = await scratch(t);
-  for (const path of [...publicFiles, oldLogo, "package.json"]) {
+  for (const path of [...primaryFiles, guestSource, "js/vendor/verification.js", "package.json"]) {
     await writeSite(root, [[path, await readFile(new URL(path, source))]]);
   }
   await mkdir(join(root, "release"));
-  for (const version of ["0.9.27", packageVersion]) {
-    await buildRelease({ source: root, output: join(root, "release", "pinhive-v" + version), version });
-  }
-  const manifestHash = async (version) => sha256(await readFile(join(root, "release", "pinhive-v" + version, "manifest.json")));
-  const approved = await manifestHash(packageVersion);
-  const previous = await manifestHash("0.9.27");
+  const folder = join(root, "release", artifactName(packageVersion, primary));
+  await buildRelease({ source: root, output: folder, version: packageVersion, profile: primary });
+  const approved = sha256(await readFile(join(folder, "manifest.json")));
+  const previous = "0".repeat(64);
   const files = await loadApprovedSite(root, packageVersion, approved);
-  assert.equal(files.size, publicFiles.length + 2);
+  assert.equal(files.size, primaryFiles.length + 2);
   assert.deepEqual(files.get(cname), domain);
   assert.equal(files.get(marker).length, 0);
   assert.equal(files.has("headers.json"), false);
   assert.equal(files.has("manifest.json"), false);
+  assert.deepEqual(files.get("LICENSE"), await readFile(join(root, "LICENSE")));
   await assert.rejects(loadApprovedSite(root, packageVersion, "0".repeat(64)), /reviewed SHA-256/);
   await assert.rejects(loadApprovedSite(root, "0.9.27", previous), /requires --rollback/);
-  const rollback = await loadApprovedSite(root, "0.9.27", previous, { rollback: true });
-  assert.ok(rollback.has(oldLogo));
-  assert.deepEqual(rollback.get(cname), domain);
+  await assert.rejects(loadApprovedSite(root, "0.9.27", previous, { rollback: true }), /Historical/);
+  await writeFile(join(root, "package.json"), JSON.stringify({ version: "99.0.0" }));
+  const rollback = await loadApprovedSite(root, packageVersion, approved, { rollback: true });
+  assert.deepEqual(rollback, files);
+  await assert.rejects(loadApprovedSite(root, packageVersion, "0".repeat(64), { rollback: true }), /reviewed SHA-256/);
+  await writeFile(join(root, "package.json"), await readFile(new URL("package.json", source)));
   await assert.rejects(loadApprovedSite(root, packageVersion, approved, { rollback: true }), /requires --rollback/);
   await assert.rejects(loadApprovedSite(root, "../0.9.27", approved), /exact release version/);
   await assert.rejects(loadApprovedSite(root, "99.0.0", approved), /current master/);
   await writeFile(join(root, "js", "config.js"), "changed source");
   await assert.rejects(loadApprovedSite(root, packageVersion, approved), /differs from the current public source/);
   await writeFile(join(root, "js", "config.js"), await readFile(new URL("js/config.js", source)));
-  const artifact = join(root, "release", "pinhive-v" + packageVersion, "site");
+  const artifact = join(folder, "site");
   await writeFile(join(artifact, "js", "config.js"), "modified release");
+  await assert.rejects(loadApprovedSite(root, packageVersion, approved), /Release version differs/);
+  await writeFile(join(artifact, "js", "config.js"), 'export const APP_VERSION = "' + packageVersion + '";\n');
   await assert.rejects(loadApprovedSite(root, packageVersion, approved), /manifest/);
   await rm(join(artifact, "js", "config.js"));
   await assert.rejects(loadApprovedSite(root, packageVersion, approved), /allowlist/);
@@ -139,24 +164,22 @@ test("development and worktree gates reject wrong branches, remote identity, lin
   await assert.rejects(verifyPagesWorktree(dev, site, runGit), /separate history/);
 });
 
-test("preparation writes an exact site to an empty worktree and refuses extra files, staged files, or an unexpected base", async (t) => {
+test("preparation plans an exact site for an empty worktree and refuses extra files, staged files, or an unexpected base", async (t) => {
   const target = await scratch(t);
   const files = new Map([["index.html", Buffer.from("site\n")], [marker, Buffer.alloc(0)], [cname, domain]]);
   await writeFile(join(target, ".git"), "synthetic worktree marker");
   const emptyIndex = () => "";
-  await assert.rejects(preparePages(target, files, { ...first, remote: priorCommit }, emptyIndex), /from origin/);
+  await assert.rejects(planPages(target, files, { ...first, remote: priorCommit }, emptyIndex), /from origin/);
   const dirtyIndex = () => gitSnapshot(files, true);
-  await assert.rejects(preparePages(target, files, first, dirtyIndex), /index already contains changes/);
+  await assert.rejects(planPages(target, files, first, dirtyIndex), /index already contains changes/);
   await writeFile(join(target, ".env"), "test only");
-  await assert.rejects(preparePages(target, files, first, emptyIndex), /unexpected or missing files/);
+  await assert.rejects(planPages(target, files, first, emptyIndex), /unexpected or missing files/);
   await rm(join(target, ".env"));
-  await preparePages(target, files, first, emptyIndex);
-  assert.deepEqual(await readFile(join(target, "index.html")), files.get("index.html"));
-  assert.deepEqual(await readFile(join(target, marker)), files.get(marker));
+  assert.equal((await planPages(target, files, first, emptyIndex)).size, 0);
   assert.equal(await readFile(join(target, ".git"), "utf8"), "synthetic worktree marker");
 });
 
-test("updates reject a modified prior worktree and remove an obsolete allowlisted asset", async (t) => {
+test("updates reject a modified prior worktree and identify an obsolete allowlisted asset", async (t) => {
   const target = await scratch(t);
   const [logo] = publicFiles.filter((path) => path.startsWith("images/"));
   const current = new Map(publicFiles.map((path) => [path, Buffer.from(path + "\n")]));
@@ -167,15 +190,14 @@ test("updates reject a modified prior worktree and remove an obsolete allowliste
   const state = { ...first, head: priorCommit, remote: priorCommit };
   const priorGit = (_cwd, [command]) => gitSnapshot(previous, command === "ls-files");
   await writeSite(target, previous);
-  await assert.rejects(preparePages(target, new Map(current).set(cname, Buffer.from("wrong.example")),
+  await assert.rejects(planPages(target, new Map(current).set(cname, Buffer.from("wrong.example")),
     state, priorGit), /approved CNAME/);
   await writeFile(join(target, "index.html"), "index.html\r\n");
-  await assert.rejects(preparePages(target, current, state, priorGit), /modified files or checkout byte conversions/);
+  await assert.rejects(planPages(target, current, state, priorGit), /modified files or checkout byte conversions/);
   await writeFile(join(target, "index.html"), previous.get("index.html"));
-  await preparePages(target, current, state, priorGit);
-  await assert.rejects(readFile(join(target, oldLogo)), { code: "ENOENT" });
-  assert.deepEqual(await readFile(join(target, logo)), current.get(logo));
-  assert.deepEqual(await readFile(join(target, cname)), domain);
+  const prior = await planPages(target, current, state, priorGit);
+  assert.ok(prior.has(oldLogo) && !current.has(oldLogo) && current.has(logo));
+  assert.deepEqual(await readFile(join(target, oldLogo)), previous.get(oldLogo));
 });
 
 test("staged and committed Git blobs must match exact bytes and a single approved parent", () => {
@@ -196,19 +218,121 @@ test("staged and committed Git blobs must match exact bytes and a single approve
   assert.throws(() => verifyParents(head + " " + priorCommit + " " + head, { head, remote: priorCommit }), /exactly one verified commit/);
 });
 
+function hosted(url, body, type = "text/html; charset=utf-8", status = body === null ? 404 : 200) {
+  const response = new Response(body, { status, headers: {
+    ...productionHeaders, "Cache-Control": "max-age=0, must-revalidate", "Content-Type": type
+  } });
+  return Object.defineProperty(response, "url", { value: url });
+}
+
+const siteFixture = body => new Map(["index.html", ...publicFiles].map(path => [path, Buffer.from(body)]));
+const siteResponse = (url, body) => hosted(url, body, releaseMediaType(new URL(url).pathname.slice(1) || "index.html"));
+
 test("live verification checks HTTPS site bytes and requires 404 for development paths without following redirects", async () => {
-  const files = new Map([["index.html", Buffer.from("site\n")], [marker, Buffer.alloc(0)], [cname, domain]]);
+  const files = siteFixture("site\n").set(marker, Buffer.alloc(0)).set(cname, domain);
   let checks = 0;
   await verifyLiveSite(files, async (url, options) => {
     assert.ok(url.startsWith("https://pinhive.xyz/"));
     assert.equal(options.redirect, "error");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.headers["Accept-Encoding"], "identity");
+    assert.equal(options.referrerPolicy, "no-referrer");
     assert.ok(!url.endsWith(marker) && !url.endsWith(cname));
     checks++;
-    return options.method === "HEAD" ? new Response(null, { status: 404 }) : new Response("site\n");
+    return siteResponse(url, options.method === "HEAD" ? null : "site\n");
   });
   assert.ok(checks > 1);
-  await assert.rejects(verifyLiveSite(files, async () => new Response("extra\n")), /exceeds its approved size/);
-  await assert.rejects(verifyLiveSite(files, async () => new Response("bad\n")), /does not match the approved bytes/);
-  await assert.rejects(verifyLiveSite(files, async (_url, options) =>
-    options.method === "HEAD" ? new Response(null, { status: 200 }) : new Response("site\n")), /did not return 404/);
+  await assert.rejects(verifyLiveSite(files, async url => hosted(url, "extra\n")), /exceeds its approved size/);
+  await assert.rejects(verifyLiveSite(files, async url => hosted(url, "bad\n")), /does not match the approved bytes/);
+  await assert.rejects(verifyLiveSite(files, async url => siteResponse(url, "site\n")), /did not return 404/);
+});
+
+test("Pages recovery refuses partial, changed or misdirected inventories and stops before late headers", async () => {
+  const files = siteFixture("site");
+  let calls = 0;
+  const serve = async (url, options) => {
+    calls++;
+    return siteResponse(url, options.method === "GET" ? "site" : null);
+  };
+  for (const candidate of [new Map(), new Map([...files].slice(1)), new Map(files).set("extra", Buffer.alloc(1)),
+    new Map(files).set(marker, Buffer.alloc(0)), new Map(files).set(marker, Buffer.alloc(0)).set(cname, Buffer.from("other")),
+    new Map(files).set("js/config.js", Buffer.alloc(0))]) {
+    await assert.rejects(verifyLiveSite(candidate, serve), /inventory/);
+  }
+  assert.equal(calls, 0);
+  await assert.rejects(verifyLiveSite(files, (...args) => {
+    files.get("js/config.js")[0] = 0;
+    return serve(...args);
+  }), /inventory changed/);
+  for (const verify of [verifyWithdrawal, (fetcher, signal) => verifyLiveSite(siteFixture("site"), fetcher, signal)]) {
+    const controller = new AbortController();
+    const pending = Promise.withResolvers();
+    let cancelled = false;
+    const attempt = verify(() => { controller.abort(); return pending.promise; }, controller.signal);
+    await assert.rejects(attempt, { name: "AbortError" });
+    pending.resolve(new Response(new ReadableStream({ cancel() { cancelled = true; } })));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(cancelled);
+  }
+});
+
+test("Pages response policy rejects incomplete success and error headers, stale cache, side effects and idle reads", async () => {
+  const files = siteFixture("site");
+  for (const name of Object.keys(productionHeaders)) {
+    for (const method of ["GET", "HEAD"]) {
+      await assert.rejects(verifyLiveSite(files, async (url, options) => {
+        const response = siteResponse(url, options.method === "GET" ? "site" : null);
+        if (options.method === method) response.headers.delete(name);
+        return response;
+      }), new RegExp(name));
+    }
+  }
+  for (const [name, value, reason] of [
+    ["Content-Security-Policy", "default-src 'self'", /Content-Security-Policy/],
+    ["Cache-Control", "max-age=0", /stale/], ["Cache-Control", "no-cache, stale-if-error=60", /stale/],
+    ["Cache-Control", "public, private, no-store", /stale/],
+    ["Content-Type", "text/plain", /MIME/], ["Content-Length", "5", /size/],
+    ["Content-Encoding", "gzip", /transfer/], ["Content-Range", "bytes 0-3/6", /transfer/],
+    ["Clear-Site-Data", '"storage"', /side effect/], ["Set-Cookie", "test=1", /side effect/],
+    ["Link", "</other>; rel=preload", /side effect/], ["Refresh", "0", /side effect/]
+  ]) {
+    await assert.rejects(verifyLiveSite(files, async url => {
+      const response = hosted(url, "site");
+      response.headers.set(name, value);
+      return response;
+    }), reason);
+  }
+  await assert.rejects(verifyLiveSite(files, async url => hosted(url + "other", "site")), /origin/);
+  let cancelled = false;
+  const stop = new AbortController();
+  const idle = new ReadableStream({ cancel() { cancelled = true; } });
+  const pending = verifyLiveSite(files, async url => hosted(url, idle), stop.signal);
+  await new Promise(resolve => setImmediate(resolve));
+  stop.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(cancelled, true);
+});
+
+test("Pages withdrawal removes every application asset and restoration refuses a mixed version", async () => {
+  const files = await releaseContents(fileURLToPath(source), packageVersion, primary);
+  const maintenance = new Map([["index.html", Buffer.from(withdrawalDocument)]]);
+  assert.doesNotMatch(withdrawalDocument, /<(script|link|img|a|form|iframe|style)\b|\bon\w+=|https?:/i);
+  let current = files;
+  const seen = [];
+  const serve = async (url, { method }) => {
+    const path = new URL(url).pathname.slice(1) || "index.html";
+    seen.push([path, method]);
+    const data = current.get(path);
+    return hosted(url, data && method === "GET" ? data : null, releaseMediaType(path), data ? 200 : 404);
+  };
+  await verifyLiveSite(files, serve);
+  current = maintenance;
+  await verifyWithdrawal(serve);
+  assert.equal(seen.length, 2 * (primaryFiles.length + 11));
+  current = new Map(maintenance).set("js/wallet.js", files.get("js/wallet.js"));
+  await assert.rejects(verifyWithdrawal(serve), /did not return 404: js\/wallet.js/);
+  current = new Map(files).set("js/config.js", Buffer.from("old"));
+  await assert.rejects(verifyLiveSite(files, serve), /does not match the approved bytes: js\/config.js/);
+  current = new Map(files);
+  await verifyLiveSite(files, serve);
 });

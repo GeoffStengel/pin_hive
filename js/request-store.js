@@ -1,5 +1,6 @@
 import { APP_CONFIG } from "./config.js";
 import { parseCid } from "./cid.js";
+import { parseUniqueJson } from "./json-input.js";
 import {
   currentUnixTime, inspectSignedRequest, randomRequestId, requireValidSignature, signedRequestFingerprint
 } from "./requests.js";
@@ -35,7 +36,7 @@ function migrateDraft(legacyEntry, index) {
 function readArray(raw) {
   if (raw === null) return [];
   try {
-    const entries = JSON.parse(raw);
+    const entries = parseUniqueJson(raw);
     if (Array.isArray(entries)) return entries;
   } catch {
     // Preserve unreadable data so it can be recovered separately.

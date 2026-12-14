@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PinHive Connect website trial</title>
+  <link rel="stylesheet" href="./compact.css">
+  <script src="./status.js" defer></script>
+</head>
+<body>
+  <!-- START: Local status authorization -->
+  <main class="app-frame">
+    <header>
+      <img src="./logo.png" alt="" width="48" height="48">
+      <h1>PinHive Connect</h1>
+    </header>
+    <p class="intro">Local website trial. This page shows synthetic status and has no access to your IPFS node.</p>
+    <section aria-labelledby="connection">
+      <h2 id="connection">Website access</h2>
+      <p id="connect-trial-status" role="status">Open this page using Website trial in PinHive Connect.</p>
+      <p id="connect-trial-reading" role="status"></p>
+      <nav class="trial-controls" aria-label="Trial controls">
+        <button id="connect-trial-connect" type="button" disabled>Connect</button>
+        <button id="connect-trial-refresh" type="button" hidden>Refresh status</button>
+        <button id="connect-trial-disconnect" type="button" hidden>Disconnect</button>
+      </nav>
+    </section>
+  </main>
+  <!-- END: Local status authorization -->
+</body>
+</html>

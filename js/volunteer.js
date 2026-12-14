@@ -138,7 +138,7 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
   }
 
   function openInstructions(cid, title, mode, requestContext) {
-    if (mode) {
+    if (mode && !localPinning.publicOnly) {
       openPin("local", cid);
       localPinning.select(cid, title, requestContext);
       localPinning.open(mode);
@@ -154,7 +154,8 @@ export function initializeVolunteerPinning(openPin, localPinning, inspectHealth,
     measuredSize: localPinning.measuredSize,
     observedPin: localPinning.observedPin,
     primaryAction(cid, title, requestContext) {
-      const button = action("Review and Pin", () => openInstructions(cid, title, "pin", requestContext));
+      const button = action(localPinning.publicOnly ? "Manual pinning" : "Review and Pin",
+        () => openInstructions(cid, title, "pin", requestContext));
       button.classList.replace("button-outline", "button-primary");
       return button;
     },

@@ -1,10 +1,63 @@
 # PinHive release and rollback
 
-The v0.9.31 candidate is a static website. The public artifact has no Kubo, companion, operator, ledger, or public Founding Hive submission service. Browser-local actions such as verifying an import, preparing an off-chain signature, saving browser data, and explicitly exporting JSON still work. Serving an artifact and approving a live deployment are separate operations.
+The December 14 Windows source update uses `release/review-wallet-enabled-v0.9.37-connect41` and the external `PinHive-wallet-enabled-v0.9.37-connect41-source-review.zip`. Both retain website 0.9.37. The Windows plan is 0.9.37.41. Earlier review packets remain immutable. Verify the private source catalog and route digests before a separately approved [Windows build](../connect/packaging/WINDOWS.md). Neither an operational lab launcher nor its unsigned private MSIX is a distribution artifact.
+
+**Primary product: wallet-enabled.** A guest uses this same build without connecting a wallet. MOOP Verified unlocks eligible features for the session. Local node authority remains separate. The restricted-wallet-free profile is for security recovery only. Both use the same source and retain the privileged local interface boundary. No deployment is authorized.
+
+## Synthetic MOOP preview
+
+In Git Bash from the application root run `bash tools/preview.sh guest`. Choose one option per run. `guest`, `insufficient` and `verified` open Storage → Personal. `personal` is a guest shortcut. `viewer` opens Pin with MOOP Verified and an empty, focused CID field. Type a public CID or paste a plain-text IPFS URL and press Enter. Select all to replace it. `directory` supplies a generated PinHive archive for folder and index navigation. `PinHive` and `MOOP` open the corresponding synthetic website. Close the window before switching. `check` performs the preflight only.
+
+The launcher checks the retained Node runtime hash, both Bitdefender services and whether Connect or IPFS is running. It opens installed Edge in a disposable offline context with extensions disabled. The preview uses the current wallet-enabled website, a public node adapter without local authority and a reserved invalid origin. The synthetic wallet accepts ownership verification only. No listener, real provider or release build is needed.
+
+Keep hardware wallets disconnected, IPFS Desktop and Connect stopped and Bitdefender enabled. Confirm active protection and no new detection in the console before and after. Stop on any alert or unexpected prompt. Leave quarantine and the remaining service alone. Use **only** the generated fixtures and the preview tab. Never enter real wallet details, import files or navigate elsewhere. The page is intercepted offline. This does not establish host network isolation for native testing.
+
+In Windows PowerShell choose one mode on the first line. Run the entire block for each inspection. Close the preview tab and wait for PowerShell to return before changing modes. No administrator session or changes to host settings are needed.
+
+```powershell
+$mode = 'guest'  # guest, insufficient or verified
+& {
+  $ErrorActionPreference = 'Stop'
+  # Begin in the application root beside package.json.
+  if (!(Test-Path -LiteralPath '.\tools\preview-access.mjs' -PathType Leaf)) { throw 'Open PowerShell in the PinHive project root.' }
+  $node = '.\connect\.build\67307f9192097c41\runtime\node.exe'
+  if ($env:NODE_OPTIONS -or $env:NODE_PATH -or $env:PWDEBUG -or $env:PINHIVE_BROWSER) { throw 'Unexpected runtime override' }
+  if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash -cne '0F5ADBD4CE3862A1E2105A32F0EEEF8343CE57292547CA2E41B2F82FFB86DC73') { throw 'Runtime mismatch' }
+  if (@(Get-Service -Name VSSERV,BDProtSrv | Where-Object Status -eq Running).Count -ne 2) { throw 'Check protection' }
+  # For a synthetic static site replace the next line with one of these.
+  # & $node .\tools\preview-access.mjs verified PinHive
+  # & $node .\tools\preview-access.mjs verified MOOP
+  & $node .\tools\preview-access.mjs $mode
+  if ($LASTEXITCODE -ne 0) { throw 'Preview failed. Stop here.' }
+  Get-Service -Name VSSERV,BDProtSrv | Select-Object Name,Status
+}
+```
+
+| Mode | What to inspect in Storage → Personal and the wallet menu |
+| --- | --- |
+| `guest` | No provider. The setup guide, contribution plan and safety information remain available. The private panel stays locked. |
+| `insufficient` | A generated account holds one base unit below 1 MOOP. The menu shows **Insufficient balance**. The private panel stays locked. |
+| `verified` | A generated account holds exactly 1 MOOP. The harness clicks **Verify ownership** and signs only that synthetic challenge. Look for **MOOP Verified** and the open dashboard. Node readings stay unavailable. After five minutes or a reload the proof is gone. |
+
+All three modes allow public browsing and basic CID checks. The guest setup label refers to the node connection. A verified wallet gives no local node access. Clipboard button actions stay in memory. File selection, downloads, external page requests and transaction or publication signing are outside this preview. The key stays in the temporary Node process. Close the window to discard the profile. Do not switch to the ordinary development server or a regular browser profile as a fallback.
+
+## Profile and packet verification
+
+The primary website, new manifest and private packet use the wallet-enabled profile in their directory names. The immutable schema 1 releases pinhive-v0.9.34 and pinhive-v0.9.35 and the old review-v0.9.35 packet are restricted-wallet-free history only. Their unlabelled paths are never selected for deployment. Preserve them and their original hashes. Use the checked runtime under the same protection prerequisites.
+
+```bash
+sha256sum release/pinhive-wallet-enabled-v0.9.37/manifest.json
+./connect/.build/67307f9192097c41/runtime/node.exe --permission --allow-fs-read=. tools/release.mjs verify wallet-enabled 0.9.37
+./connect/.build/67307f9192097c41/runtime/node.exe --permission --allow-fs-read=. tools/release-evidence.mjs verify
+```
+
+The synthetic preview is the only current operator browser procedure. Do not run a server to inspect wallet behavior. The restricted profile has a separate loopback verification harness for future approved use.
 
 ## Build and verify locally
 
-From the PinHive project directory, use the pinned Node-compatible lockfile and a clean, reviewed source copy. Node 22.15.0 and npm 10.9.2 were used for this candidate.
+Stage 39A workspace note. The standard retained `release/pinhive-v0.9.31` now verifies against the signed-audit manifest beginning `70e66768`. The pending development source differs. Preserve that artifact and keep review-branch source separate from website publishing. Use the release source equality check before selecting any future artifact.
+
+The following full release workflow is for a separately authorized clean environment. It involves downloads, executable tooling, Git inventory and additional browser tests. It was **not** run under the current hold. For 0.9.34 the checked-in full bundle remains separate from `js/vendor/verification.js`. Use the locked Windows x64 esbuild tool through `node tools/build-verification.mjs --check` only when cleared. In a clean build folder without that generated output, `--create` creates it exclusively. Compare against the approved verification digest and retain the complete license set. No fallback install is allowed. See the candidate record for the scoped checks performed.
 
 ```sh
 npm ci
@@ -19,11 +72,11 @@ npm run release:verify
 
 Supply the original public publication JSON fixture through `PINHIVE_PUBLICATION_FILE` to run its exact-byte import/export regression without a skip. Use the independently verified revision-one bytes. Keep live keys, service credentials, and Kubo outside the test environment. Compare the regenerated vendor files with the reviewed release sources.
 
-`release:build` checks tracked paths for names associated with private artifacts, reads only the explicit public allowlist in `tools/release.mjs`, rejects file links, and creates `release/pinhive-v0.9.31/`. It refuses to overwrite an existing output. Starting in v0.9.29, the builder normalizes CRLF to LF in public text files so the manifest can be reproduced from a reviewed Windows or Linux checkout. Binary assets are copied byte for byte. `release:verify` checks exact paths, byte counts, SHA-256 hashes, and the expected policies. The ordered JSON has no path-dependent or time-dependent fields. Record the manifest digest before approving distribution. Verify retained artifacts under their original rules with `npm run release:verify -- 0.9.30`, `npm run release:verify -- 0.9.29` or the corresponding previous version.
+The package scripts `release:build` and `release:verify` select wallet-enabled. The underlying release CLI requires an explicit profile. Use `build restricted-wallet-free` only for a separately requested new recovery candidate. Both create a fresh `release/pinhive-<profile>-v<version>/` with a schema 2 manifest covering profile, intended target, asset hashes and headers. Text is canonical LF. An existing directory, missing module, modified policy, incorrect profile or digest mismatch must stop selection. The pinned vendor bundles are different. No build establishes release approval.
 
 Run `node tools/release.mjs check-paths` to check the tracked inventory separately. The check reports a count and reads no file contents. Review flagged filenames locally. The check complements the explicit public allowlist and a history and content review. Keep real encrypted environment files private. Use the documented `.env.example`, `.env.sample` or `.env.template` naming for public placeholder templates. The matching `.gpg` and `.age` forms are reserved for encrypted templates that contain synthetic material only.
 
-The v0.9.30 candidates remain in their existing directories. The Pages workflow selects the standard versioned directory and checks it against the source being approved. The approved sequence 2 static checkpoint is in `release/pinhive-v0.9.31-signed-audit/`. Keep the existing v0.9.31 candidate intact when placing the signed-audit artifact at the standard path for publishing. Live external audit discovery remains disabled.
+The Pages workflow selects the standard versioned directory and checks it against the source being approved. The signed-audit candidate originally had a separate suffix. Use the verified manifest digest to identify the retained artifact. Live external audit discovery remains disabled.
 
 ```sh
 node --input-type=module -e "import { verifyRelease } from './tools/release.mjs'; console.log((await verifyRelease('release/pinhive-v0.9.30-audit-discovery', '0.9.30')).files.length, 'verified public files')"
@@ -32,7 +85,7 @@ node --input-type=module -e "import { verifyRelease } from './tools/release.mjs'
 The build writes the final size of the allowlisted `site/` bytes into a fixed-width HTML field and verification checks it against the manifest. The development server calculates the same size from the current source when serving its HTML and retains the local connection policy. A source tree with missing release inputs shows “Build size unavailable.” Release CID and independent copy counts require separately verified evidence. The immutable site contains no embedded CID for itself.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 release/pinhive-v0.9.31/manifest.json
+Get-FileHash -Algorithm SHA256 release/pinhive-wallet-enabled-v0.9.37/manifest.json
 ```
 
 Publish **only** the contents of `site/`. It contains the entry HTML, CSS, referenced logo, frontend modules, trusted checkpoint module, checked-in browser bundle and attribution notices. The sibling `manifest.json` is release evidence and `headers.json` is an operator input. They stay outside the web root. Git exclusions protect developer files from staging. Packaging uses a separate positive allowlist and never copies a directory from the source tree wholesale. Review the approved frontend files for accidental secrets and verify the artifact from a separate copy before publishing. The manifest compares a set of bytes with a record. Record or distribute its digest through an authenticated channel separately from the artifact.
@@ -43,15 +96,17 @@ The 128 × 128 transparent PNG is a checked-in derivative for the header and fav
 
 ## GitHub Pages test host
 
-Keep the full open-source project on `master`. Publish the verified contents of `release/pinhive-v<VERSION>/site/` at the root of the separate `gh-pages` branch. The two hosting-only files are an empty `.nojekyll` and `CNAME` containing the exact approved bytes `pinhive.xyz` with no trailing newline. Both stay outside the application manifest and IPFS directory. The publishing tool preserves the approved CNAME in updates and rollbacks and verifies HTTPS at the custom domain. [GitHub Pages source settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+Keep development source on `master`. Public visibility does not establish the owner's intended license. Publish the verified contents of `release/pinhive-<PROFILE>-v<VERSION>/site/` at the root of the separate `gh-pages` branch. The two hosting-only files are an empty `.nojekyll` and `CNAME` containing the exact approved bytes `pinhive.xyz` with no trailing newline. Both stay outside the application manifest and IPFS directory. The publishing tool preserves the approved CNAME in updates and rollbacks and verifies HTTPS at the custom domain. [GitHub Pages source settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 The initial branch-based deployment at `5b135487` served the development repository root. The v0.9.29 cutover to `gh-pages` passed the live audit at commit `0a3f5620dcf0346bc16820870284622f13d1e4c9`. The operator subsequently reported that v0.9.30 is served from the custom domain. GitHub Pages remains a test host. The approved `headers.json` stays outside its web root. The custom origin's actual response policy, same-origin rollback and independent discovery remain Stage A gates. [Pages deployment run](https://github.com/GeoffStengel/pin_hive/actions/runs/48156225841) · [Follow-up audit](QUALITY_AUDIT.md#v0929-live-pages-follow-up)
+
+**Hold.** No entry in the independently reviewed approval list in tools/pages.mjs is active. Every Pages command requires the approved origin, target, profile, version, manifest SHA-256 and forward or rollback action. Production accepts only wallet-enabled. Recovery accepts only restricted-wallet-free. Neither a CLI argument nor a candidate digest authorizes release. Register an exact approval only after independent review of the revision, security gates and host policy and explicit owner approval. The following historical workflow is for subsequent separately authorized work.
 
 ### One-time owner setup
 
 Use this reference for initial setup on a new checkout. PinHive already has a dedicated publishing branch from the v0.9.29 cutover. Keep both worktrees closed to concurrent edits during each publishing operation. If Pages still serves `master` in another setup, hold pushes to that branch until cutover is verified.
 
-1. Review and commit development changes locally on `master`. Check filenames before reviewing staged contents. Stage only reviewed changes, including new tooling and tests, and repeat the path check before committing.
+1. Review and commit development changes locally on `master`. First compare the list to the independent inventory, resolve all pre-existing tracked paths outside that list and inspect history as described in [source publication](BETA_REVIEW.md#owner-publication-after-approval). A source-only ZIP does not remove prior files from Git. Check filenames before reviewing staged contents. Stage only reviewed changes, including new tooling and tests, and repeat the path check before committing.
 
    ```bash
    (
@@ -59,8 +114,11 @@ Use this reference for initial setup on a new checkout. PinHive already has a de
      test "$(git branch --show-current)" = master
      node tools/release.mjs check-paths
      git status --short
-     git add -p
-     git add -- tools/pages.mjs tests/pages.test.mjs
+     git diff --cached --quiet
+     sha256sum --check --strict "${REVIEWED_SOURCE_SUMS:?Supply the independently verified source.sha256 path}"
+     git --literal-pathspecs add --pathspec-from-file=tools/release-source.txt
+     git diff --cached --check
+     git diff --cached --name-status
      node tools/release.mjs check-paths
      git diff --cached --stat
      git diff --cached
@@ -78,13 +136,15 @@ Use this reference for initial setup on a new checkout. PinHive already has a de
 2. Select the reviewed release and create a separate linked worktree for a new `gh-pages` branch. A branch is a pointer to a line of commits. An orphan branch starts without a parent, and a linked worktree lets you use it while the original folder stays on `master`. Git shares its object store between worktrees. The publishing folder will contain roughly one copy of the public site plus Git bookkeeping.
 
    ```bash
-   VERSION=0.9.30
-   SHA=4cbd23fa35df0b995de29175a661c44da5305978b8009319c9b94d45cd059de7
+   TARGET=${APPROVED_TARGET:?Supply production or recovery}
+   PROFILE=${APPROVED_PROFILE:?Supply the approved profile}
+   VERSION=${APPROVED_VERSION:?Supply the separately reviewed release version}
+   SHA=${APPROVED_SHA256:?Supply the independently approved manifest digest}
    PAGES=../pinhive-pages
    ROLLBACK=()
    (
      set -e
-     node tools/pages.mjs check "$VERSION" "$SHA"
+     node tools/pages.mjs check "$TARGET" "$PROFILE" "$VERSION" "$SHA"
      REMOTE_PAGES=$(git ls-remote --refs origin refs/heads/gh-pages)
      if [ -n "$REMOTE_PAGES" ] || git show-ref --verify --quiet refs/heads/gh-pages; then
        echo 'gh-pages already exists. Review its history and use the existing-branch procedure.'
@@ -105,7 +165,7 @@ For subsequent releases, verify the new local artifact and substitute its versio
 ```bash
 (
   set -e
-  node tools/pages.mjs check "$VERSION" "$SHA" "${ROLLBACK[@]}"
+  node tools/pages.mjs check "$TARGET" "$PROFILE" "$VERSION" "$SHA" "${ROLLBACK[@]}"
   MASTER_GIT=$(git rev-parse --path-format=absolute --git-common-dir)
   PAGES_GIT=$(git -C "$PAGES" rev-parse --path-format=absolute --git-common-dir)
   test "$MASTER_GIT" = "$PAGES_GIT"
@@ -124,9 +184,9 @@ Prepare and verify the actual index. The Git conversion setting here applies to 
 ```bash
 (
   set -e
-  node tools/pages.mjs prepare "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}"
+  node tools/pages.mjs prepare "$TARGET" "$PROFILE" "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}"
   git -C "$PAGES" -c core.autocrlf=false add -A -- .
-  node tools/pages.mjs verify-staged "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}"
+  node tools/pages.mjs verify-staged "$TARGET" "$PROFILE" "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}"
   git -C "$PAGES" diff --cached --stat
 )
 ```
@@ -134,7 +194,7 @@ Prepare and verify the actual index. The Git conversion setting here applies to 
 Once staging passes and you have reviewed the result, commit from the linked worktree. Then verify and push only the exact object selected by the verifier. The explicit destination keeps the development branch outside this operation. A normal push rejects a conflicting remote update. Stop on rejection and review the remote change.
 
 ```bash
-node tools/pages.mjs verify-staged "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}" &&
+node tools/pages.mjs verify-staged "$TARGET" "$PROFILE" "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}" &&
   git -C "$PAGES" commit -m "Publish PinHive v$VERSION"
 ```
 
@@ -143,7 +203,7 @@ After publication approval, run the verified push separately.
 ```bash
 (
   set -e
-  APPROVED_COMMIT=$(command node.exe tools/pages.mjs verify-commit "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}")
+  APPROVED_COMMIT=$(command node.exe tools/pages.mjs verify-commit "$TARGET" "$PROFILE" "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}")
   [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]
   git -C "$PAGES" push --no-follow-tags origin "$APPROVED_COMMIT:refs/heads/gh-pages"
 )
@@ -158,22 +218,20 @@ Windows Git Bash uses the Node executable directly for command substitution. A `
 Run once after the managed Pages run succeeds. It uses normal TLS validation, no redirects, bounded response sizes and one request per approved path. It reads the application bytes once and checks representative development-only paths for `404`.
 
 ```bash
-node tools/pages.mjs verify-live "$VERSION" "$SHA" "${ROLLBACK[@]}"
+node tools/pages.mjs verify-live "$TARGET" "$PROFILE" "$VERSION" "$SHA" "${ROLLBACK[@]}"
 ```
 
-Open `https://pinhive.xyz/` in a fresh wallet-free profile. Check the displayed version, navigation and Explore checkpoint. Record the Pages run, verified commit, digest and time. If any path or hash differs, stop and inspect the configured source and the completed run. Apply the separate HTTPS host qualification below before Stage A.
+The verifier now requires the exact final URL, approved response headers on 47 primary assets and 11 representative HEAD errors (44 assets and 14 errors for recovery), expected MIME types, identity transfer and matching bytes. Cache policy must require revalidation or prevent storage. It refuses redirects, cookies, origin-data clearing, unsolicited preloads and stale-serving extensions. A missing header fails even when every byte is correct. The request budget remains one attempt per path, with ten seconds per request and two minutes overall. No automatic retries. HEAD cannot establish the content or policy of a GET error.
+
+Open `https://pinhive.xyz/` in a fresh browser profile without wallet extensions. Check the displayed version, navigation and Explore checkpoint. Record the Pages run, verified commit, digest and time. If any path or hash differs, stop and inspect the configured source and the completed run. Apply the separate HTTPS host qualification below before Stage A.
 
 ### Roll back without rewriting history
 
-Keep the current `master` checkout and linked worktree. Fetch and fast-forward the worktree as for a normal update. Choose a retained, separately approved older release, then follow the same prepare, stage, commit, push and live-verification steps. For example, the verified v0.9.28 rollback uses the following inputs.
+The [script-free withdrawal proposal](PUBLIC_WEBSITE_CANDIDATE.md#withdrawal-and-restoration-rehearsal) is available only for offline review. It has no publication command. Obtain separate approval for exact maintenance bytes and actual hosting controls before relying on it. Verify both fresh and returning tabs and preserve saved data. Reject stale modules, service workers, redirects or any reappearance of signing or local permissions.
 
-```bash
-VERSION=0.9.28
-SHA=902d31d6ab8ca7c5b1c27d276185cdc0fed0c7e9a457dcc73cb31a927eb07572
-ROLLBACK=(--rollback)
-```
+No previous production release or recovery artifact is approved for rollback. Use a separately reviewed, explicitly profiled recovery candidate or the approved withdrawal procedure if required. No historical artifact may be renamed or relabelled to bypass selection.
 
-Rollback creates a new verified commit on `gh-pages` and keeps the same browser origin. It changes no prior commit, pin or IPNS record. To return to the newer version, select its reviewed version and digest and set `ROLLBACK=()`.
+For later updates, keep a separately approved prior wallet-free artifact, manifest hash and host policy. With explicit authorization select a profile-labelled schema 2 recovery artifact older than the current release. Set `TARGET=recovery`, `PROFILE=restricted-wallet-free`, its exact `VERSION` and `SHA`, set `ROLLBACK=(--rollback)` and follow the same owner-controlled preparation, staging and exact commit checks. Verify the rollback target, including both metadata files, on the same origin. Use a new fast-forward commit. Confirm the displayed version, CSP, errors, signed imports, wallet exclusion and retained local state in fresh and returning profiles. Never reset history, copy the working tree or move IPNS as part of this procedure. Set `ROLLBACK=()` for the next forward release.
 
 ### Git safeguards and their limits
 
@@ -221,7 +279,9 @@ Use a dedicated HTTPS origin for the initial read-only release. Serve only the m
 | Restricted camera, microphone, geolocation, payment, USB and Local Network Access where supported | HTTP Permissions-Policy |
 | No MIME sniffing and HTTPS transport policy | HTTP X-Content-Type-Options and HTTPS Strict-Transport-Security |
 
-The public build changes only the HTML policy relative to source assets. The public policy omits loopback and denies native form submissions. PinHive handles trusted import, export and off-chain signing in its own code. It keeps untrusted content inert. Public host transport and frame protection must be measured at the final response. The browser source application's CSP permits the fixed companion address for the supported local-site workflow.
+Starting with v0.9.32 the public build also removes local-only HTML, packages `js/public-pinning.js` at the stable `js/local-pinning.js` path and includes only the two numeric display limits from the companion configuration. Source equality uses these transformations. Never publish the working tree or the packaged local website. The public policy omits loopback and denies native form submissions. Public host transport and frame protection must be measured at the final response. The development website has a separate policy for the supported local-site workflow.
+
+The restricted recovery transformation strips provider and signing code and selects the verification-only bundle. The primary profile retains wallet discovery, signing, MOOP Access and offline inspection. Both require approved origin and response protections.
 
 An IPFS CID subdomain or a dedicated DNSLink/IPNS hostname can give the site an isolated origin. Different CID subdomains also have separate browser storage and wallet permissions, so a new CID origin will not inherit an earlier origin's preferences. The gateway operator controls HTTP response headers, MIME types and TLS. Verify those before using a gateway for this beta. Shared path gateways put unrelated content on the same browser origin and are unsuitable for a wallet-capable PinHive deployment. Continue to distinguish external gateway navigation from the controlled offline Content Viewer. [IPFS gateway resolution styles](https://docs.ipfs.tech/concepts/ipfs-gateway/#resolution-styles) · [CSP specification](https://www.w3.org/TR/CSP3/)
 
@@ -237,7 +297,7 @@ An IPFS CID subdomain or a dedicated DNSLink/IPNS hostname can give the site an 
    curl.exe --silent --show-error --head "$origin/api/hive"
    ```
 
-3. In a fresh browser profile without a wallet or pairing, open **Explore**, check the bundled checkpoint and import known publication JSON with its expected CID. Export the verified copy and compare its hash. Inspect the compact mobile, tablet and desktop layouts. Confirm that no loopback requests originate from the hosted app and that the private API path returns 404. Repeat with a disposable wallet in supported browsers for any wallet features in beta scope. Verify the correct origin, MOOP gating and typed-data approval, and cancel on any unexpected provider or network prompt.
+3. In a fresh browser profile without a wallet or pairing, open **Explore**, check the bundled checkpoint and import known publication JSON with its expected CID. Export the verified copy and compare its hash. Inspect the compact mobile, tablet and desktop layouts. Confirm that no loopback requests originate from the hosted app and that the private API path returns 404. Verify that a synthetic provider receives no access, including when previously selected or announced late. No real wallet interaction is authorized.
 4. In an existing disposable profile, retain a followed publisher, signed request and storage preference, switch the HTTPS origin back to the retained build, and reload. Verify the HTTPS policy, displayed version, and previously recorded state. Reapply the approved version and repeat. Keep host rollback separate from immutable IPFS content and the publisher's mutable IPNS pointer. Changing the web release does not require publishing a feed or moving IPNS.
 5. Suspend an affected public release by switching the isolated web host to the verified previous artifact or a static maintenance response. Keep private services unreachable at the public edge. Preserve approved evidence and local state. Public intake must stay disabled through the Stage D gate.
 

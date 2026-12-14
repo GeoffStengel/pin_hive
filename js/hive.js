@@ -4,6 +4,7 @@ import { formatStorageSize } from "./storage-size.js";
 import { reportDiagnostic, reportServiceState } from "./logger.js";
 import { signedRequestFingerprint } from "./requests.js";
 import { compactAction } from "./content-cards.js";
+import { parseUniqueJson } from "./json-input.js";
 import { cooldownMessage, reservePublicationDiscovery } from "./resource-protection.js";
 
 const get = (id) => document.getElementById(id);
@@ -71,7 +72,7 @@ export async function localHive(path = "", { method = "GET", envelope, query, fe
     }
     const text = decodeFeedBytes(bytes.subarray(0, length));
     if (response.ok && feed) return text;
-    const data = JSON.parse(text);
+    const data = parseUniqueJson(text, "Invalid local publisher response.");
     if (isOverview && data?.code === "founding-hive-disabled" &&
         (response.status === 404 || (response.ok && data.enabled === false && data.status === "disabled"))) {
       throw new HiveDisabledError(disabledMessage);
@@ -109,7 +110,7 @@ function describeReceipt(receipt) {
   }
 }
 
-export function initializeHive(refreshPublicPublication) {
+export function initializeHive(refreshPublicPublication, access) {
   const overview = get("hive-overview");
   const notices = get("hive-service-status");
   const tiles = get("hive-publisher-stats");
@@ -242,13 +243,21 @@ export function initializeHive(refreshPublicPublication) {
       const state = requestStates.get(signedRequestFingerprint(envelope));
       return state?.receipt?.status === "accepted" ? state.receipt.bytes : null;
     },
+    /* WALLET ONLY */
     async allowance(wallet) {
+      const ticket = access.current();
+      access.assert(ticket);
+      if (ticket.address.toLowerCase() !== wallet.toLowerCase()) throw Error("Wallet changed.");
       const result = await localHive("/requests", { query: { wallet } });
-      if (!result || ![result.remaining, result.maximum, result.individual].every(byteCount)) {
+      access.assert(ticket);
+      if (!result || ![result.remaining, result.maximum, result.individual].every(byteCount) ||
+          BigInt(result.remaining) > BigInt(result.maximum) || BigInt(result.maximum) > 100_000_000n ||
+          BigInt(result.individual) > 100_000_000n) {
         throw new Error("The request size allowance is unavailable.");
       }
       return `Founding Hive request size allowance · ${formatStorageSize(result.remaining)} of ${formatStorageSize(result.maximum)} remaining. Maximum per request ${formatStorageSize(result.individual)}.`;
     },
+    /* END WALLET ONLY */
     requestActions(envelope, expired, { primarySubmit = false } = {}) {
       const { requester, requestId, expiresAt } = envelope.request;
       const fingerprint = signedRequestFingerprint(envelope);
@@ -271,10 +280,15 @@ export function initializeHive(refreshPublicPublication) {
         setRequestState(fingerprint, { ...previous, pending: true, error: false,
           message: submit ? "Sending signed request to the Founding Hive…" : "Checking request status…" });
         try {
-          const result = submit ? await localHive("/requests", { method: "POST", envelope }) :
-            (await localHive("/requests", { query: { wallet: requester, id: requestId, fingerprint } })).request;
+          if (submit) {
+            const ticket = access.require();
+            await access.recheck(ticket, requester);
+            access.assert(ticket);
+          }
+        const result = submit ? await localHive("/requests", { method: "POST", envelope }) :
+          (await localHive("/requests", { query: { wallet: requester, id: requestId, fingerprint } })).request;
           if (result !== null && (!["accepted", "pending-size", "cancelled", "expired"].includes(result?.status) ||
-              (result.status === "accepted" && !byteCount(result.bytes)))) {
+            (result.status === "accepted" && (!byteCount(result.bytes) || BigInt(result.bytes) > 100_000_000n)))) {
             throw new Error("The publisher returned an invalid request status.");
           }
           const same = previous?.checkedAt && result?.status === previous.receipt?.status && result?.bytes === previous.receipt?.bytes;

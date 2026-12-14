@@ -1,4 +1,26 @@
-# PinHive v0.9.5 quality and security audit
+# PinHive quality and security audit
+
+## Stage 39A.1 interface qualification
+
+The subsequent [Storage recovery](../connect/DEVELOPMENT.md#stage-39a1-storage-recovery) observed a rejected initial snapshot during a packaged browser fixture. The diagnostic identifies snapshot validation as the stopping point for that run. The underlying cause and any link to older startup failures remain unconfirmed.
+
+The [local package record](../connect/DEVELOPMENT.md#stage-39a1-interface-qualification) covers guest startup, browser fixtures, one live counts-only observer check and the narrow Explore layout correction. The live check used the packaged observer directly. The current native approval journey, assistive technology and suspend/resume still need manual acceptance. The [handoff](DEVELOPMENT_HANDOFF.md) records the operator’s Pages observations and remaining publication gates.
+
+## Stage 39A local qualification
+
+The packaged Connect fixture passed 37 tests, including eight Edge scenarios using synthetic approvals and local node responses. An abrupt worker exit confirmed that inventory cleared but a session diagnostic was dropped before the allowlist correction. The final test verifies the warning without a CID. The older intermittent launch failure remains unexplained. See the [local handoff](DEVELOPMENT_HANDOFF.md#qualification) and [Connect qualification record](../connect/DEVELOPMENT.md#stage-39a-historical-view-and-source-review) for the tested build, retests, measurements and outstanding live acceptance. This does not qualify a new website release.
+
+### Stage 39A findings
+
+| Priority | Evidence and disposition |
+| --- | --- |
+| High before writes | The old service uses in-memory pin state and a late confirmation check (`companion/server.mjs`, `runPin`). A process crash loses uncertainty. Connect has no write route and no current live profile enables terminal writes. Require durable operation IDs, resource enforcement and recovery before expanding authority. |
+| High before distribution | The Windows launcher is unsigned. Hash checks in `connect/native/Bundles.cs` depend on the launcher itself. Review signing, installer permissions, authenticated updates, rollback, licensing and previous driver detections before distribution. |
+| Medium residual risk | The listener checks in `connect/native/Desktop.cs` and public ID comparison establish continuity. They cannot authenticate a compromised OS. The worker runtime allows networking and relies on fixed application routes. Treat same-origin script execution and malicious local software as separate threats. Keep remote origins excluded. |
+| Medium corrected | `js/logger.js` discarded termination codes emitted by the status client. The bounded allowlist now recognizes stream loss, unverified termination and node changes. Simulated abrupt loss and signed node change cleared private data and produced redacted reports. |
+| Low corrected | The compact refresh button was nested in a navigation link. The new sibling control keeps the workspace stable and reports cooldown. Rendered Edge checks verified three indicator colors, a narrow historical bar, and guest header fit across 320–1440 px. |
+
+No live security probe, threat-free certification, independent node verification or fresh dependency advisory scan is implied. The old startup failure category covered all non-port exceptions. New classifications improve evidence without establishing the earlier cause.
 
 ## v0.9.31 public discovery and resource protection
 

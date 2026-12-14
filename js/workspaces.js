@@ -184,13 +184,15 @@ export function initializeTour(previewStorage) {
   const next = document.getElementById("tour-next");
   const show = dismissibleDialog(dialog);
   const steps = [
-    ["Pin", "pin-tab", "Enter a CID to view its content or pin it to your IPFS node. Help preserve content for the community."],
+    ["Pin", "pin-tab", "Inspect a CID, check public availability or learn how to pin it on your own node."],
     ["Explore", "explore-tab", "Discover community content and read verified publications without connecting anything."],
     ["My Hive", "my-hive-tab", "Find your pins, saved pin requests and publications."],
     ["Community Storage", "storage-community-tab", "Storage opens to Community. See the verified Founding Hive publication and which community measurements are available.", "community"],
-    ["Personal Storage", "storage-personal-tab", "Choose Personal in Storage to view your contribution plan, node readings and preferences.", "personal"],
-    ["IPFS Desktop", "companion-indicator", "Use this status button on the local PinHive site to set up IPFS Desktop. Voluntary preservation is wallet-free."],
-    ["Wallet", "connect-wallet-button", "Connect your Web3 wallet to unlock preservation requests. Holding at least 1 MOOP allows you to request the community's help preserving content."]
+    ["Personal Storage", "storage-personal-tab", "Plan a contribution for free. The private dashboard requires MOOP Access and local readings need separate approval.", "personal"],
+    ["IPFS Desktop", "companion-indicator", "Check which node features are available here. Voluntary preservation is wallet-free."],
+    /* WALLET ONLY */
+    ["Wallet", "connect-wallet-button", "Verify wallet ownership and at least 1 MOOP for protected tools. Verification gives no access to your device."]
+    /* END WALLET ONLY */
   ];
   let step = 0;
   let highlight;
@@ -256,9 +258,10 @@ export function initializeSettings({ openPreferences }) {
   const get = (id) => document.getElementById(id);
   const dialog = get("app-settings");
   const connection = get("companion-connection");
+  /* WALLET ONLY */
   const walletTrigger = get("connect-wallet-button");
-  const requestWalletTrigger = get("request-wallet-action");
   const walletDropdown = get("wallet-dropdown");
+  /* END WALLET ONLY */
   const sections = [...dialog.querySelectorAll("[data-settings-section]")];
   const advanced = get("settings-advanced");
   const guides = get("help-guides");
@@ -270,6 +273,7 @@ export function initializeSettings({ openPreferences }) {
   let pendingNavigation;
   let selection;
 
+  /* WALLET ONLY */
   function positionWallet() {
     const trigger = walletTrigger.getBoundingClientRect();
     walletDropdown.style.setProperty("--wallet-top", `${trigger.bottom + 5}px`);
@@ -277,12 +281,13 @@ export function initializeSettings({ openPreferences }) {
   }
   walletDropdown.addEventListener("beforetoggle", (event) => {
     const opening = event.newState === "open";
-    for (const trigger of [walletTrigger, requestWalletTrigger]) trigger.setAttribute("aria-expanded", String(opening));
+    walletTrigger.setAttribute("aria-expanded", String(opening));
     if (opening) positionWallet();
   });
   window.addEventListener("resize", () => {
     if (walletDropdown.matches(":popover-open")) positionWallet();
   });
+  /* END WALLET ONLY */
 
   function restoreConnection() {
     if (dialog.open) return;
@@ -291,7 +296,9 @@ export function initializeSettings({ openPreferences }) {
 
   function open(section, tool) {
     const alreadyOpen = dialog.open;
+    /* WALLET ONLY */
     if (walletDropdown.matches(":popover-open")) walletDropdown.hidePopover();
+    /* END WALLET ONLY */
     get("settings-connection-mount").append(connection);
     for (const details of sections) details.open = details.dataset.settingsSection === section;
     if (!alreadyOpen) show();
@@ -347,7 +354,9 @@ export function initializeSettings({ openPreferences }) {
   }
   get("open-storage-preferences").addEventListener("click", () => navigate(openPreferences));
   function dismiss() {
+    /* WALLET ONLY */
     if (walletDropdown.matches(":popover-open")) walletDropdown.hidePopover();
+    /* END WALLET ONLY */
     if (dialog.open) dialog.close();
   }
   return { open, openExport, navigate, dismiss };
