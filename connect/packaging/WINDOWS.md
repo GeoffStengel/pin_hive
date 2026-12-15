@@ -1,46 +1,315 @@
 # Windows distribution rehearsal
 
-## Connect 0.9.37.41 · December 14, 2026
+## Connect 0.9.37.49 · December 14, 2026
 
-**Source only. No build, package, installation or launch is approved.** [Current plan](../../docs/BETA_REVIEW.md#current-windows-inputs-and-remaining-work). Gate B remains deferred and unpassed. Preserve the protected 67307f9192097c41 copy, account, offline notes, antivirus settings and quarantine. Keep both previous detection holds in force. Never reuse the retired harness. Stop on a security alert.
+[Current owner transport and allowance contract](../DEVELOPMENT.md#private-windows-candidate-093749). The stock private path uses approved local reads without a bearer. The optional protected path keeps its existing narrow grants in the owner. Never mix protocols, protected usage records or worker inputs across revisions.
+
+**Unbuilt. Execution, packaging and release on hold.** Use the [integrated matrix](../tests/NATIVE-ACCEPTANCE.md#integrated-beta-matrix). Gate B remains deferred and unpassed. Preserve both detection holds and all existing preparation.
+
+### Minimal private approvals
+
+1. Keep both antivirus cases open. Require their dispositions unless the owner explicitly approves the [build-only decision](#build-only-security-decision). Review [Node evidence](#fresh-node-issuer-results) and current advisories. Refresh before expiry. Retain distribution, signature, license and member checks. No permission to submit, restore, bypass protections or execute the application.
+2. Separately approve the pinned build tools and runtime for two reproducible private .49 builds only. Review the exact nine-file manifest and digests. The ordinary profile stays inactive. No installer is needed for a private folder test.
+3. Require both dispositions and separate Kubo trust evidence. After independent review of those bytes and the isolation plan, separately authorize a controlled non-elevated run of that exact folder with the packaged runtime, disposable Desktop 0.50.1, Web UI and Kubo 0.43.1, stock loopback RPC and an optional separately protected fixture and protected test storage. Keep personal profiles inaccessible, wallets disconnected, external traffic blocked and antivirus active. Require a preapproved teardown and stop on any unexpected behavior. Verify ordinary clients throughout stock consent, disconnect and restart, plus a separate protected-mode refusal case. Exercise read consent, socket and grant changes, worker confinement and rejection of every content binding. No permission to resume Gate B.
+
+These approvals allow restricted testing. Content acceptance still requires reviewed fixed-route isolation, trusted physical volume and provider selection, tested protected storage, independent CAR verification and a separate approved build and test scope. Packaging and publication remain separate.
+
+### Build-only security decision
+
+**December 14, 2026 · Conditional recommendation. No permission granted.** Earlier instructions require both vendor dispositions. The owner may expressly defer that condition for exactly two offline .49 application-folder builds and static inspection. No written response is technically needed to compare these specific inputs and outputs. Both incidents remain unexplained. Keep the existing disposition requirement for execution and release. A new alert, overlap with an affected input, evidence of compromise, changed tools, stale trust evidence or a mismatch stops the process. Record only redacted metadata, preserve protections and seek a separate assessment before any retry.
+
+- Neither retired test participates in the reviewed build, packer, runtime verifier or optional MSIX flow. NativeChecks.cs survives as excluded test source. No call to its driver, reuse of a historical generated resource or invocation of the quarantined reflection script was found. The separate pin lab, connected-owner helper and legacy journal PowerShell path are outside this workflow. Do not run them, general test scripts or a historical build. A clean tree must omit these helpers and all historical outputs.
+- The current PowerShell path still loads Roslyn, generates version resources, embeds the pinned logo and writes an unsigned Windows launcher. Similar process ancestry and compilation activity can recur. No inference about the original triggering bytes or intent is possible from ancestry alone. The folder path calls the pinned ZIP verifier, esbuild CLI and Node asset packer. It never starts the output, imports its assembly, invokes a test driver or calls the installer toolchain. Optional MakeAppx, SignTool and normalization are outside clearance.
+- Offline review covered the [PowerShell 7.7.0](https://github.com/PowerShell/PowerShell/releases/tag/v7.7.0) x64 host, System.Management.Automation, coreclr, hostfxr, hostpolicy and both Roslyn DLLs. Compared each embedded PE digest over the signed ranges, verified CMS signatures and bound RFC 3161 tokens. Windows offline chains at signing time reported no errors to Microsoft Root CA 2011 and timestamp Root CA 2010. No fresh online Microsoft tool revocation check claimed. All six .NET Framework x64 metadata references matched their pins. Local OS, trusted installation, loader, module resolution and account integrity remain assumptions. In-process checks cannot secure a compromised parent process.
+- The unsigned esbuild 0.28.2 x64 binary matched the sole executable in the cached 4,829,680-byte npm tarball. SHA-512 agreed with the lockfile and signed registry metadata. Both matching ECDSA signatures used the same [npm registry key](https://registry.npmjs.org/-/npm/v1/keys) `SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U`. Extracted and installed bytes matched SHA-256 `C7BEE37877D0AA6A046E52783FA0A2CF1A9CE5579D68BB3083BDA99D4BFF18EF` (11,694,592 bytes). This establishes registry integrity only. No independent upstream binary reproduction. Neither the [Windows development server](https://github.com/evanw/esbuild/security/advisories/GHSA-g7r4-m6w7-qqqr) nor [Deno installer](https://github.com/evanw/esbuild/security/advisories/GHSA-gv7w-rqvm-qjhr) is used. Recheck relevant [PowerShell](https://github.com/PowerShell/PowerShell/security/advisories) and [Node](https://nodejs.org/en/blog/vulnerability) notices at approval.
+- The reviewed build binds 60 unique source paths, covering the native and worker graphs, asset packer imports and package metadata. Hash the ordinally sorted UTF-8 rows of relative path, space and uppercase file SHA-256 with LF separators and no trailing newline. Expected SHA-256 `6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614`. Both website consumers require the approved 49-asset commitment. The packer may read the clean project tree under the [Node permission model](https://nodejs.org/api/permissions.html). No network, child, addon or write grant. Treat this as defense in depth. Use only reviewed, access-controlled local inputs without secrets, links, ambient injection settings, profiles, unrelated configuration or concurrent writers. Raw byte pins include line endings.
+
+**Proposed owner authorization** — I accept the unresolved historical classifications for two private .49 builds and static inspection only. I approve the reviewed PowerShell, Roslyn, esbuild and retained Node 26.15.0 solely for this offline build path, with Node limited to the verified asset packer. Keep Bitdefender active. Stop on any alert or mismatch. No application, worker, installer, Kubo or wallet execution. No submission, restoration, exclusion or release.
+
+### Measured activation restrictions
+
+The [stock experiment](../tests/NATIVE-ACCEPTANCE.md#stock-rpc-and-shared-blocks) used disposable Kubo without grants. Existing Desktop clients were never launched. Retain the prior negative daemon results. Connect no longer needs a guarantee that independent local clients cannot use RPC. Require the owner to enforce the exact consent, route and resource policy for every PinHive operation.
+
+Compatibility matrix SHA-256 24581bbf8e5a447a59d23a4733c1dedbf850e0584be4f4c89d1450db3170c2d4. Both ownerLocalExportQualified and ownerImportQualified must remain false. The cache grant and recursive pin flags are historical negative evidence. The ordinary profile remains inactive. The private profile rejects all content bindings. No change to the gateway, desktop configuration, firewall or global credentials.
+
+### Fresh Node issuer results
+
+December 14 local, December 15 at 02:45 UTC · **Direct signed CRL evidence obtained.** Reviewed PowerShell 7.7.0 x64, host SHA-256 F2833E07A5A7D59153FFC63DB83BD6B62F6C63FFD8B5B5099A2FEADF6B605336. Node 26.15.0 ZIP member SHA-256 0f5adbd4ce3862a1e2105a32f0eeef8343ce57292547ca2e41b2f82ffb86dc73 matched. Reused authenticated distribution and PE-to-timestamp bindings below. The two CMS signatures were rechecked. At the verified December 7, 18:22:02 UTC timestamp Windows validated both base paths with their respective signing and timestamp purposes to Microsoft Identity Verification Root Certificate Authority 2020, thumbprint F40042E2E5F7E8EF8189FED15519AECE42C3BFA2. No trust-store modification or Node execution.
+
+The isolated Windows cache check returned OfflineRevocation and RevocationStatusUnknown. To bound network use, validate the base paths separately and check each non-root serial directly against the signed lists. No positive online Windows chain result is claimed. Each URI was extracted from the corresponding certificate distribution point under http://www.microsoft.com/pkiops/crl/. The sandbox could not resolve the host. The authorized external check used four direct GETs, no redirects, proxy, cookies, certificate downloads or OCSP calls. All four returned HTTP 200. Bodies totaled 29,446 bytes within the initial 10 MB allowance. Transport overhead was not measured. The raw lists are retained outside the repository in the local node-ca-status-49 evidence directory.
+
+| Microsoft CRL name | Number | Issued UTC | Next update UTC | Bytes | SHA-256 |
+| --- | ---: | --- | --- | ---: | --- |
+| ID Verified CS EOC CA 03 | 1579 | 2026-12-14 22:13:08 | 2026-12-22 22:33:08 | 26,964 | 6d6de3463af35403995259307f52cac0c4fce13ba86750ab7c90fa3193cb4653 |
+| ID Verified Code Signing PCA 2021 | 29 | 2026-11-13 21:13:01 | 2027-02-12 09:33:01 | 785 | d7364fb4161affb290667578cc4adbcd28de6039e3c23096bb533f2594b81226 |
+| Identity Verification Root Certificate Authority 2020 | 249 | 2026-10-03 18:26:25 | 2027-01-02 06:46:25 | 913 | 1e3cc328ee13b0d733125e0350857f4cdbccb87852b9d58fc66d7f4915530b41 |
+| Public RSA Timestamping CA 2020 | 371 | 2026-10-08 18:20:08 | 2027-01-08 06:40:08 | 784 | b24e0075ce5563850248c57ddb307121155468cd9f3ea7d7b517ea2fc6d509a4 |
+
+Checked strict DER structure, exact issuer distinguished names, matching inner and outer algorithms, RSA PKCS#1 SHA-384 signatures over the encoded TBSCertList with the corresponding Windows chain issuer keys, current validity intervals and absence of delta or partition restrictions. Both decoded-list lookup and serial enumeration found **zero matches across five non-root certificates**. The two non-empty lists had 528 and 2 entries. The code-signing leaf serial 33000C52CA2D7E6F6ECB4C88C50000000C52CA expired before the newest list. The [Microsoft PKI repository](https://www.microsoft.com/pkiops/docs/repository.htm) identifies the applicable [Third Party CPS v1.0.6, pages 34 and 37](https://www.microsoft.com/pkiops/Docs/Content/policy/Microsoft_PKI_ThirdParty_CPS_v1.0.6.pdf#page=34). It provides ten years of post-expiry status for code signing and timestamps, subject to the Lifetime Signing exception. The leaf EKUs and DER exclude 1.3.6.1.4.1.311.10.3.13. Thus the signed status covers this expired leaf.
+
+No listed revocation at this check. Independent reviewer must validate the evidence, current advisories and freshness at approval. Refresh by the earliest next update or sooner if the evidence changes. This result covers only these Node bytes. It does not qualify Kubo, approve execution, close either Bitdefender event or authorize a release.
+
+### Runtime provenance
+
+December 14 local trust review. Windows Get-AuthenticodeSignature returned Valid for retained Node and installed Kubo. Both PE image digests matched signed CMS content. Both CMS and RFC 3161 timestamp signatures verified. OpenJS timestamp 2026-12-07 18:22:02 UTC, Protocol Labs timestamp 2026-09-15 17:07:45 UTC. Signing times were within the respective short-lived certificate windows. An independent certificate-chain check at signing time with certificate downloads disabled found RevocationStatusUnknown and OfflineRevocation. Obtain a current revocation determination before approving the retained runtime. [Node release list](https://nodejs.org/en/blog/release) identified 26.15.0 as latest LTS and [security notices](https://nodejs.org/en/blog/vulnerability) listed the December 9 fixes. No later applicable published Node release was identified on this check. Repeat at build approval. No Node 26 execution.
+
+The .42 veto compared different artifacts. Fresh local gpgv verification of the retained [clear-signed Node 26.15.0 checksums](https://nodejs.org/dist/v26.15.0/SHASUMS256.txt.asc) returned exit 0 and one VALIDSIG for Antoine du Hamel, 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356, dated 2026-12-09. Cross-check against [Node release keys](https://github.com/nodejs/release-keys) independently of the local keyring. The [release listing](https://nodejs.org/en/blog/release/v26.15.0/) identifies different downloads. No download, replacement, extraction, execution or new trust pin for the executable was necessary.
+
+| Artifact | SHA-256 | Scope |
+| --- | --- | --- |
+| metadata/SHASUMS256.txt.asc | 712591a659bf019e0979f545d322c9c00d9cc5b924c9cc25d20ee3ab850817d0 | 3,449 bytes, authenticated document |
+| metadata/pubring.kbx | 140f2ad5260fd62773b6243ce8e1d3009645d558f121b8262c55e383dc285932 | Local public verification keyring, 21,011 bytes |
+| Exact gpgv output | 3d6f22489e6bcd8d822bc957c6944136d0f345b7c22efa8c9f02757267360f0a | 3,172 bytes, 34 entries, two final LF bytes |
+| [Windows x64 ZIP](https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip) | 879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53 | Signed entry matches retained archive of 41,178,511 bytes |
+| node-v26.15.0-win-x64/node.exe | 0f5adbd4ce3862a1e2105a32f0eeef8343ce57292547ca2e41b2f82ffb86dc73 | Unique archive member, original extraction and retained project executable agree, 99,943,752 bytes |
+| node-v26.15.0-win-x64/LICENSE | cbc91dba25c546898544155e1c0fce897f00e3f1df0afc795b8da891d38f92d9 | Member and retained license agree, 159,309 bytes |
+| win-x64/node.exe | 833569f1bb586ea2e7547383f02b5f1fc3fb70fd9204399c40625603c3794588 | Signed standalone entry only |
+| node-v26.15.0-x64.msi | 602cbdabc96eee5791ce5240c335d93932787ce746d35a48016ac16ddd734ca4 | Signed MSI entry only |
+
+Recheck offline from the project root with reviewed PowerShell 7 and existing Git for Windows gpgv. Use a fresh disposable verification directory for public metadata only. Validate the inputs and full signing fingerprint independently. Stop on any discrepancy.
+
+```powershell
+$dist = (Resolve-Path ../../PinHive-Connect-Stage4-disposable).Path
+$proofDir = (New-Item -ItemType Directory -Path (Join-Path $PWD ([guid]::NewGuid().ToString('N')))).FullName
+$ring = (Join-Path $dist metadata/pubring.kbx).Replace('\','/')
+$sums = Join-Path $proofDir sums
+$status = & 'C:\Program Files\Git\usr\bin\gpgv.exe' --homedir $proofDir --keyring $ring --status-fd 1 --output $sums (Join-Path $dist metadata/SHASUMS256.txt.asc)
+if ($LASTEXITCODE -or @($status | Where-Object { $_ -match '^\[GNUPG:\] VALIDSIG 5BE8A3F6C8A5C01D106C0AD820B1A390B168D356 ' }).Count -ne 1) { throw 'Signature rejected' }
+if ((Get-FileHash $sums).Hash -ne '3d6f22489e6bcd8d822bc957c6944136d0f345b7c22efa8c9f02757267360f0a') { throw 'Unexpected signed list' }
+./connect/packaging/verify-runtime.ps1 -Distribution $dist -RuntimeDirectory ./connect/.build/67307f9192097c41
+```
+
+Expect verified-node-26.15.0-zip-members. Both build paths now require this pinned offline byte check before runtime use. It compares the exact previously authenticated document, ZIP and member bytes without performing another signature verification. Staging uses the independently verified list and separate ZIP, standalone and member pins. Do not normalize its bytes. No conclusion about the cause of differing upstream executable bytes or current vulnerability status follows. Before execution, require separate clearance of runtime and tooling, current advisory review, Windows publisher chain, timestamp and revocation, independent review and resolution of antivirus holds. Only the asset packer could receive the proposed [two-build exception](#build-only-security-decision) for Node use.
+
+The offline notice comparison includes the ten installed production dependencies, their lock versions and license bytes, the nested base-x notice, MIT project license and staging pins. Keep the four runtime, vendor, project and attribution files. The launcher logo use is already authorized. Existing approval covers installer tiles and download use. Verify the actual final artwork and package bytes. Existing checks establish internal consistency only.
+
+### Fresh revocation evidence
+
+December 14, 2026 · **Previous procedure.** The latest targeted Node check used the bounded direct issuer method above. Any new unrestricted chain-engine traffic needs separate review. Retain the authenticated 26.15.0 Windows ZIP, its executable member and the signed standalone digest as distinct records. The checksum question is closed for these bytes. No additional runtime or download is needed to request status. Do not launch Node, submit the executable, alter trust stores, flush caches or disable security checks.
+
+1. On an approved trusted verification system, recheck the pinned member hash and existing PE, CMS and timestamp bindings offline. Extract only the public signer, timestamp authority and supplied chain certificates from the signatures. Record their DER hashes, serials, verified timestamp and issuer endpoints locally. Review the exact OCSP and CRL destinations first. A query can disclose the certificate identifier and source network to its issuer.
+2. Authorize only the necessary issuer status requests. Use the existing chain engine with supplied intermediates, bounded timeout, online revocation for all non-root elements and no automatic issuer downloads. Check code-signing and timestamping chains separately at the verified timestamp against the current trusted roots. [Windows chain semantics](https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-certgetcertificatechain) require current revocation material even when evaluating an earlier signing time. [Disabling AIA downloads](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509chainpolicy.disablecertificatedownloads) is separate from checking revocation.
+3. Online mode may reuse cached answers. Require authenticated current coverage for each non-root, with observed retrieval or independently verified freshness, issuer and serial coverage, UTC check time, thisUpdate, nextUpdate or an explicit freshness policy and status. Record any revocation time and reason. Use a clean approved verification context if freshness cannot be established. Preserve only redacted evidence. An expired short-lived leaf omitted from current responder coverage needs authoritative historical evidence and review. Keep any unknown, stale, incomplete, revoked or conflicting result on hold. Repeat at build authorization and separately for Kubo before native qualification. Trust evidence alone grants no execution permission.
+
+### Exact Node status check
+
+**Reference only.** The automatic online chain below cannot enforce a byte ceiling. Do not run it under the bounded permission used for the direct CRLs. Use the existing trusted PowerShell 7 x64 and Windows chain engine. Start in the project root on an approved verification system with a correct clock and independently observed egress. No Node execution or new software. Reuse the independently verified PE binding and RFC 3161 signing instant for these exact bytes. The offline inspection here rechecked both CMS signatures and extracted the public distribution points. The OpenJS leaf expired December 8 at 21:15:49 UTC. A successful signing-time chain alone cannot clear the hold.
+
+Allow DNS and issuer status traffic over HTTP port 80 only to www.microsoft.com/pkiops/crl/ and oneocsp.microsoft.com/ocsp. The four unique CRL names are Microsoft ID Verified CS EOC CA 03, Microsoft ID Verified Code Signing PCA 2021, Microsoft Identity Verification Root Certificate Authority 2020 and Microsoft Public RSA Timestamping CA 2020, each ending in .crl with spaces URL-encoded. Five non-root certificate checks share a root issuer. Allow roughly 1–10 MB for planning, potentially more for large lists. This is an estimate, with no live size measurement. If another host, redirect, root update or issuer certificate is required, stop for review. Never expand host permissions or bypass an error.
+
+```powershell
+$ErrorActionPreference='Stop'
+$exe=(Resolve-Path ./connect/.build/67307f9192097c41/runtime/node.exe).Path
+$b=[IO.File]::ReadAllBytes($exe)
+if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b)) -ne '0F5ADBD4CE3862A1E2105A32F0EEEF8343CE57292547CA2E41B2F82FFB86DC73'){throw 'member'}
+$off=[BitConverter]::ToInt32($b,60)+24+144
+$start=[BitConverter]::ToInt32($b,$off)
+$size=[BitConverter]::ToInt32($b,$start)
+$cms=[Security.Cryptography.Pkcs.SignedCms]::new()
+$cms.Decode([byte[]]$b[($start+8)..($start+$size-1)])
+$stamp=[Security.Cryptography.Pkcs.SignedCms]::new()
+$attr=@($cms.SignerInfos[0].UnsignedAttributes | Where-Object {$_.Oid.Value -eq '1.3.6.1.4.1.311.3.3.1'})
+$stamp.Decode($attr[0].Values[0].RawData)
+$when=[DateTimeOffset]::Parse('2026-12-07T18:22:02Z').UtcDateTime
+foreach($item in $cms,$stamp){
+  $item.CheckSignature($true)
+  if($item.SignerInfos.Count -ne 1){throw 'Signer count'}
+  $leaf=$item.SignerInfos[0].Certificate
+  $chain=[Security.Cryptography.X509Certificates.X509Chain]::new()
+  try {
+    $p=$chain.ChainPolicy
+    $p.ExtraStore.AddRange($item.Certificates)
+    $p.DisableCertificateDownloads=$true
+    $p.VerificationTime=$when
+    $p.VerificationFlags='NoFlag'
+    $p.RevocationMode='Online'
+    $p.RevocationFlag='ExcludeRoot'
+    $p.UrlRetrievalTimeout=[TimeSpan]::FromSeconds(15)
+    $purpose=if($item -eq $cms){'1.3.6.1.5.5.7.3.3'}else{'1.3.6.1.5.5.7.3.8'}
+    $null=$p.ApplicationPolicy.Add([Security.Cryptography.Oid]::new($purpose))
+    $ok=$chain.Build($leaf)
+    [DateTime]::UtcNow.ToString('o')
+    foreach($element in $chain.ChainElements){
+      $cert=$element.Certificate
+      $cert.GetCertHashString('SHA256')
+      $cert.SerialNumber
+      $element.ChainElementStatus | Select-Object Status,StatusInformation
+    }
+    if(!$ok -or $chain.ChainStatus.Count){throw 'HOLD for independent review'}
+  } finally { $chain.Dispose() }
+}
+```
+
+Compare both paths with the retained issuers. Confirm authenticated, current issuer responses for all five non-root certificates using the independent status evidence above. [ExcludeRoot](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.x509certificates.x509revocationflag) covers intermediates too. No network observation or dated issuer evidence means no clearance. Keep the hold if the expired signer is outside the coverage of current lists. No cache purge. Separately record current Kubo status before any private execution.
 
 ### Privilege and enrollment
 
 The privileged host is the existing foreground Windows application running with the signed-in user's rights. Its private privileges are the ability to check the socket owner, consult named Windows credentials, check free space, issue narrow Ethereum reads and open protected application state. There is no administrator token, service, new port or separately installed Node requirement. A full-trust desktop MSIX still requires Windows publisher trust. The browser never gets a Kubo key, provider URI, filesystem path or generic host call.
 
-The intended user installs IPFS Desktop separately, installs a trusted Connect package, opens it, checks the public Peer ID and authorizes a matching tab. MOOP proof is requested inside PinHive for protected operations. A private acceptance host has a separate **pre-enrollment dependency**. Windows Credential Manager targets use `PinHive.Connect/v1/<lowercase SHA-256 of public Peer ID>/<scope>` and generic UTF-16 values with local-machine or session persistence under this user. No wildcard enumeration or automatic daemon configuration. Do not use real credentials for offline qualification.
+The intended user installs IPFS Desktop separately, installs a trusted Connect package, opens it, checks the public Peer ID and authorizes a matching tab. MOOP proof is requested inside PinHive for protected operations. Stock reads need no pre-enrolled Kubo secret. Existing restricted installations use the optional grant targets below. Volume discovery and the reviewed HTTPS pair are automatic in source. The restricted candidate makes no provider requests. Old volume, volume-id and ethereum settings are ignored. Windows Credential Manager targets use `PinHive.Connect/v1/<lowercase SHA-256 of public Peer ID>/<scope>` and generic UTF-16 values with local-machine or session persistence under this user. No wildcard enumeration or automatic daemon configuration. Do not use real credentials for offline qualification.
 
 | Scope | Contract |
 | --- | --- |
-| read | Version, offline identity, traffic, pin listings and repository size. If Desktop requests access, use Settings → Kubo key, confirm the enrolled read key and verify again. |
-| cache | DAG export with mandatory non-retrieval. Required alongside read for the private host. |
-| volume | Independently confirmed fixed repository drive root such as `D:\`. Verify its physical mapping again after relocation. |
-| retrieve | Separate bounded retrieving DAG export, only with the volume grant. |
-| pin | A distinct cached recursive pin grant, only with retrieval and separate write consent. |
-| ethereum | Optional reviewed HTTPS origin at port 443, root path, no login, query or fragment. The owner constructs chain ID, token precision and approved-account balance calls only. |
+| read | Version, offline identity, traffic, pin listings and repository size. If Desktop requests access, use Settings → Approve, confirm the enrolled read key and verify again. |
+| cache | Optional restricted mode only. Require non-retrieval on the owner's fixed offline DAG export. Held. |
+| retrieve | Separate bounded retrieving DAG export, only with proven local storage and a valid continuity head. |
+| import | Distinct dag/import grant, only after retrieval and separate digest-bound preservation consent. Never substitute the historical pin/add credential. Held. |
 
-Each Kubo credential is a different 64-character lowercase hexadecimal bearer value. The owner checks the reviewed Desktop image, process start and server end of the established IPv4 socket for every release. Different values alone cannot establish the daemon's actual permissions. Prove each allowed path and prohibited cross-use, no ambient unrestricted access, and no network fetch on cache miss or cached pin. If Desktop cannot enforce that split, retain the hold and revise the integration. Never copy a general key or rely on the offline query parameter alone. A missing optional capability omits dependent actions. Wallet-free contribution needs no Ethereum endpoint.
+For existing protected installations only, use distinct 64-character lowercase hexadecimal bearers. Do not issue new credentials to a stock daemon. The owner verifies the installed image, process start and server end of the established IPv4 socket before either type of request. Check the actual allowed and denied paths on protected fixtures. A credential alone cannot enforce query options. Prove that Connect cannot change the approved mode or issue a second request after a miss. Wallet-free contributions require no Ethereum endpoint.
 
-**Outstanding engineering.** Give ordinary users a reviewed, consent-based way to obtain the independently scoped Desktop grants and trusted volume/provider bindings without manual vault setup. The application consumes existing grants only. No vendor credentials, RPC service, installation scripts or default network endpoints ship in the payload.
+### Enrollment and revocation
+
+Install Desktop and Connect independently. Open Desktop. In Connect select the node, compare its public Peer ID and approve local reads. Verify the tab code separately before sharing. A stock session has no Kubo secret to rotate or revoke. End it in Settings or exit. A changed process, grant or authentication mode requires fresh verification. Keep ordinary Desktop and Web UI access independent. Never substitute an unrestricted credential on denial. Existing restricted installations retain the prior separate grant checks and revocation rules. Do not edit user configuration.
+
+Use the [current acceptance cases](../tests/NATIVE-ACCEPTANCE.md#stock-rpc-and-shared-blocks) and preserve the [prior enrollment investigation](../DEVELOPMENT.md#enrollment-and-enforcement-decision) as history. Confirm that a stock owner sends no Authorization header even if old credentials exist. Test exact socket ownership before every request. Check expiration, grant loss, failed observation, canceled tab, unsupported installation and a changed mode in both directions. Do not activate content with a missing volume, provider where required or recovery witness.
+
+### Recovery contract
+
+The operational session offers first-use initialization only after stock or enrolled approval, verified identity and an absence check across four protected trees. Recheck identity after the decision. Choosing No keeps storage on hold. An existing empty directory is evidence, including one created by a prior probe. Preserve it for review. New heads use v2 with an independent local sealed copy and explicit PH1 defaults. No roaming or credential changes. Existing authentic v1 heads upgrade on a subsequent authorized mutation. Never run a previous writer on v2 history.
+
+Settings → Resources → PinHive usage and allowances requires a disconnected, recently verified session and initialized protected history. Compare a clean monitor with one containing an unfinished transfer. Preserve separate measured and uncertain totals through user-confirmed acknowledgment, export, restore and new observations. Reject stale changes and counters over policy. No interval automatically restores a budget. Test an older bare traffic profile as well as the PH1 prefix. The prior build must never silently drop this prefix.
+
+In the private candidate, Settings → Recovery requires a verified node, a current approved local read session, identity checked within 90 seconds at confirmation and a disconnected website. Protected current-user storage now requires a separate DPAPI-sealed head binding the node and both stream digests. A missing stream is empty only with an explicit empty commitment. A missing or conflicting head disables retrieval, pinning and saved monitoring. No silent first use. On a genuinely new node, explicit confirmation of independently verified first use initializes the protected records. Existing history without a head stays blocked. Never initialize when uncertain.
+
+Export creates a new local .phrecovery file and checks the written bytes. It contains journal and protected traffic state including the native PH1 allowance header. Keep the fresh random 256-bit Base64 key offline, separately from the archive. Do not paste keys into chat. Refresh the copy after changes. Restore authenticates the envelope and node before decryption, checks bounds and fills only matching missing evidence. It never overwrites differing survivors or clears pending operations. Interrupted evidence can require manual review. Complete loss can look like a new node, and an older coherent snapshot can still be authentic. The owner validates stream framing, node binding, reservation order, count, byte ceiling, receipt times and digests, and observed heads. Full traffic schema and CID alias validation remain worker checks under the appropriate consent. A malformed restore may need independent recovery. Independently verify freshness and subsequent activity before recovery. Same-user compromise, key loss or compromise of both archive and key cannot be solved locally.
+
+The envelope is PHR1, 32 bytes of keyed node binding, a random 16-byte IV, AES-256-CBC ciphertext with PKCS7 padding and a 32-byte HMAC-SHA256 over all preceding bytes. Separate domain-derived keys protect encryption and authentication. Verify the MAC in constant time before decryption per [Microsoft guidance](https://learn.microsoft.com/en-us/dotnet/standard/security/vulnerabilities-cbc-mode). The offline Node vector uses key bytes 0–31, IV 32–47, a fingerprint of 64 lowercase a characters and two empty streams. Its 100-byte packet hashes to `c171afc924241e5962fb0ff9cdffccbd506eeb55a6a0164402cd39d1ae5c87a1`. Compare against the Windows implementation during separate qualification. No deterministic key or IV belongs in a package.
+
+Use **Verify local pin** for personal history and **Check contribution** for the matching still-valid signed request. These content checks are unavailable under the .49 restrictions. A pending intent can be closed only after independent cached verification, separate approval, another full verified readback and comparison against the original head. Approval records an observation. It cannot prove causation. Preserve the original reservation, consume its budget, award no historical credit and never retry automatically. Missing pins, expired proofs and conflicting records remain blocked pending independent review.
 
 ### Reproducible private package after separate approvals
 
-Use the reviewed x64 PowerShell 7.4+ environment, project root, pinned SDK and logo inputs, authenticated Node 26.15.0 files from the retained project build, approved esbuild and Roslyn hashes. Recheck the 185-file inventory, 86 build/control inputs, 34-worker-input manifest and 49 embedded asset digests. Compare the retained upstream checksum/signature and four notices with the inputs. The runtime path below is the project copy. Keep the Gate B copy untouched.
+For .49 require operational.json SHA-256 43e93ca17912fcef26ff5294fdac495f7e2cae643fed5eb3951c729b66778949 and the matrix digest above. Record the actual hashes of all inputs, build environment, working revision and toolchain before the two independent passes. The procedure below can produce a private candidate for restricted acceptance only. A complete content-enabled candidate requires new evidence and explicit source review. Verify rejection of content bindings in the restricted build.
 
-Only after **build clearance**, run the following command in two independent clean build locations with identical reviewed inputs. Omit `-OperationalAcceptance` for the ordinary observer profile. That profile cannot activate the operational worker.
+Start at the original project root in the reviewed x64 PowerShell 7.7.0 environment. Use two distinct, independently checked local byte copies of the required project files and pinned esbuild, without .build, private files, Git metadata or helper tests. Reconcile them against the 187-file evidence inventory, 88 build/control inputs, 34 operational inputs, 49 embedded assets and all four notices. Record hashes and tool versions independently before each pass. Do not run Git checkout, dependency installation or scripts to prepare them. Use the same authenticated read-only project runtime and original ZIP evidence outside both clean trees. Leave the protected Gate B folder untouched.
+
+**After explicit approval only.** Check the independently reviewed script SHA-256 and host pins outside the trees. Confirm trusted paths and no startup hooks before starting PowerShell. Check the console before and after each pass. Stop on any new detection, unexpected output, stale status, changed byte or policy failure. Never override execution policy. The two prompts for roots require absolute local paths. Each must contain its own connect directory. This block runs two separate processes. It does not start Connect.
 
 ```powershell
-$build = ./connect/build.ps1 -RuntimeDirectory ./connect/.build/67307f9192097c41 -VerifyReproducibility -OperationalAcceptance
-$build | Format-List
+$ErrorActionPreference='Stop'
+$runtime=(Resolve-Path ./connect/.build/67307f9192097c41).Path
+$dist=(Resolve-Path ../../PinHive-Connect-Stage4-disposable).Path
+$pwsh=Join-Path $PSHOME 'pwsh.exe'
+if((Get-FileHash -LiteralPath $pwsh).Hash -cne 'F2833E07A5A7D59153FFC63DB83BD6B62F6C63FFD8B5B5099A2FEADF6B605336'){throw 'Unexpected host'}
+$first=(Get-Item -LiteralPath (Read-Host 'Clean project root A')).FullName
+$second=(Get-Item -LiteralPath (Read-Host 'Clean project root B')).FullName
+if($first -eq $second){throw 'Independent inputs required'}
+foreach($tree in $first,$second){
+  $scriptPath=Join-Path $tree 'connect/build.ps1'
+  if((Test-Path -LiteralPath (Join-Path $tree 'connect/.build')) -or
+    (Get-FileHash -LiteralPath $scriptPath).Hash -cne '0514495C2047FE79DB14942A46BB3C74123F3B640EDAE93F219965C4D995D5BB'){throw 'Unexpected build tree'}
+}
+foreach($tree in $first,$second){
+  if((Read-Host 'Protection active, no new alerts, reviewed inputs and approved pass? Type YES') -cne 'YES'){throw 'Stopped'}
+  Push-Location -LiteralPath $tree
+  try {
+    & $pwsh -NoProfile -NonInteractive -File ./connect/build.ps1 -RuntimeDirectory $runtime -RuntimeDistribution $dist -VerifyReproducibility -OperationalAcceptance
+    if($LASTEXITCODE -ne 0){throw 'Build failed'}
+  } finally { Pop-Location }
+}
 ```
 
 Compare the nine files byte-for-byte. Require the same launcher, observer.cjs, website.cjs, operations.cjs, runtime/node.exe and Node, vendor, project and attribution notices. The launcher binds all worker and runtime hashes. Reject extra files, a differing graph or different bytes. Inspect the build metadata and hold for independent digest approval. Never promote a private launcher to distribution.
+
+### Independent folder comparison and separate launch
+
+Budget 300 MB additional working space for two approximately 100–105 MB application folders and temporary build outputs, excluding separate source/dependency trees, the existing runtime inputs and any isolated OS or Desktop environment. Preserve 250 MB for disposable Kubo experiments and at least 1 GiB plus 24 MiB available to the test user on each required volume at maximum transfer admission. Keep the larger margin throughout the test. Offline builds and restricted execution require zero download bandwidth. No installer, registry edits or extra service. Run the block above once in total. Each pass must produce a new private folder with launcher version 0.9.37.49 and report deterministic output. Record both Launch paths, four build hashes, byte counts, PrivateAcceptance true and ProductionApproved false.
+
+Use the following from PowerShell 7 on independently trusted, non-writable staging folders. First verify ancestors, file ownership, no alternate streams or hard links and no untrusted write or replacement rights. Compare the nine rows against the retained runtime and notice pins and both build records. Independently inspect the PE headers, metadata, resources and IL as data without loading the assembly. Expect x64 Windows GUI, Launcher entry, private description, pinned logo, embedded runtime and three worker hashes, private acceptance enabled and both owner content gates closed. Inspect the bundles statically for the approved routes, embedded assets, permissions and absence of lab code or unexpected dependencies. Require exact byte comparison as well as independent hashes. Stop if a trustworthy static review cannot be completed. Approve the resulting inventory digest independently. A match between two runs alone cannot establish trust.
+
+```powershell
+$ErrorActionPreference='Stop'
+function Get-PinHiveFolderEvidence([string]$folder) {
+  $root=Get-Item -Force -LiteralPath $folder
+  if(!$root.PSIsContainer -or $root.FullName -cnotmatch '^[A-Za-z]:\\'){throw 'Local directory required'}
+  for($p=$root;$p;$p=$p.Parent){if($p.Attributes -band 1024){throw 'Reparse point'}}
+  $names=@('PinHiveConnect.exe','observer.cjs','website.cjs','operations.cjs','runtime/node.exe',
+    'notices/Node-LICENSE.txt','notices/Vendor-LICENSES.txt','notices/PinHive-LICENSE.txt','notices/ATTRIBUTION.txt')
+  $fixed=@{
+    'runtime/node.exe'='0F5ADBD4CE3862A1E2105A32F0EEEF8343CE57292547CA2E41B2F82FFB86DC73'
+    'notices/Node-LICENSE.txt'='CBC91DBA25C546898544155E1C0FCE897F00E3F1DF0AFC795B8DA891D38F92D9'
+    'notices/Vendor-LICENSES.txt'='6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D'
+    'notices/PinHive-LICENSE.txt'='2BDA8CD6128F8C491A11BA8192E5820814036D5C491806362976E2421C957AC2'
+    'notices/ATTRIBUTION.txt'='546A8726C4D254A62367ED806DE76A3152082642C6B44DA5FCF7282A547E841A'
+  }
+  $inventory=foreach($dir in '','runtime/','notices/'){
+    foreach($item in Get-ChildItem -Force -LiteralPath (Join-Path $root.FullName $dir)){
+      if($item.Attributes -band 1024){throw 'Reparse point'}
+      $name=$dir+$item.Name
+      if($item.PSIsContainer){
+        if($name -cnotin 'runtime','notices'){throw 'Unexpected folder'}
+        continue
+      }
+      if($name -cnotin $names -or $item.Length -le 0){throw 'Unexpected file'}
+      $name
+    }
+  }
+  if(Compare-Object -CaseSensitive $names $inventory){throw 'Inventory'}
+  $rows=foreach($name in $names){
+    $file=Get-Item -LiteralPath (Join-Path $root.FullName $name)
+    $hash=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    if($fixed.ContainsKey($name) -and $fixed[$name] -cne $hash){throw 'Runtime or notice mismatch'}
+    if($name -ceq 'PinHiveConnect.exe' -and $file.VersionInfo.FileVersion -cne '0.9.37.49'){throw 'Version'}
+    if($file.LinkType -or @(Get-Item -LiteralPath $file.FullName -Stream * | Where-Object Stream -ne ':$DATA').Count){
+      throw 'Link or additional stream'
+    }
+    "$hash $($file.Length) $name"
+  }
+  $bytes=[Text.Encoding]::ASCII.GetBytes(($rows -join "`n")+"`n")
+  [pscustomobject]@{Rows=$rows;Digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))}
+}
+function Assert-PinHiveSameBytes([IO.Stream]$left,[IO.Stream]$right) {
+  if($left.Length -ne $right.Length){throw 'Different lengths'}
+  $x=[byte[]]::new(1048576)
+  $y=[byte[]]::new($x.Length)
+  while($left.Position -lt $left.Length){
+    $count=[int][Math]::Min([long]$x.Length,($left.Length-$left.Position))
+    $left.ReadExactly($x,0,$count)
+    $right.ReadExactly($y,0,$count)
+    if(![Linq.Enumerable]::SequenceEqual[byte]($x,$y)){throw 'Different file data'}
+  }
+}
+$first=(Get-Item -LiteralPath (Read-Host 'First complete application folder')).FullName
+$second=(Get-Item -LiteralPath (Read-Host 'Second complete application folder')).FullName
+if($first -eq $second){throw 'Independent inputs required'}
+$a=Get-PinHiveFolderEvidence $first
+$b=Get-PinHiveFolderEvidence $second
+if($a.Digest -cne $b.Digest){throw 'Different payloads'}
+foreach($row in $a.Rows){
+  $name=($row -split ' ')[2]
+  $left=[IO.File]::OpenRead((Join-Path $first $name))
+  try {
+    $right=[IO.File]::OpenRead((Join-Path $second $name))
+    try { Assert-PinHiveSameBytes $left $right } finally { $right.Dispose() }
+  } finally { $left.Dispose() }
+}
+foreach($row in $a.Rows[0..3]){
+  $reviewed=Read-Host ("Independent uppercase SHA-256 for " + ($row -split ' ')[2])
+  if($row.Substring(0,64) -cne $reviewed){throw 'Independent review mismatch'}
+}
+$a.Rows
+$a.Digest
+```
+
+**Stop here.** After separate approval for the exact digest and isolated exercise, use the same reviewed function in that environment, under a standard test identity. Verify the disposable Desktop instance first. No browser wallet, public peer, external provider or real profile. In the restricted run, a content or chain capability is a failure. The operator may exit normally through Connect. Verify worker exits and loopback cleanup.
+
+```powershell
+$approved=Read-Host 'Independently approved uppercase inventory SHA-256'
+$folder=(Get-Item -LiteralPath (Read-Host 'Protected approved application folder')).FullName
+if($approved -cnotmatch '^[0-9A-F]{64}$' -or (Get-PinHiveFolderEvidence $folder).Digest -cne $approved){throw 'Stop'}
+& (Join-Path $folder 'PinHiveConnect.exe')
+```
+
+No packaging approval is needed for that folder exercise. Content qualification needs a separate reviewed test plan, specifically authorized test-only route bindings, new pinned inputs, two new matching builds and digest-specific execution consent. Never promote this restricted artifact or use a runtime switch to bypass the matrix. Use [the Windows test cases](../tests/NATIVE-ACCEPTANCE.md#automatic-setup-and-private-exercise) and record the outcome before considering any production policy change.
+
+### Optional installer rehearsal
 
 Only after **private packaging clearance**, use the four separately reviewed SHA-256 digests. These prompts accept public digests only. The package uses the private Operations.Lab identity. The tool normalizes two unsigned packs, compares the bytes, checks membership, block map, notices, tamper rejection and unsigned state. The first digest is a proposal.
 
 ```powershell
 $pins = @{
   OperationalCandidate = $true
+  RuntimeDistribution = $dist
   CandidateLauncherSha256 = Read-Host 'Reviewed private launcher SHA-256'
   CandidateObserverSha256 = Read-Host 'Reviewed observer SHA-256'
   CandidateWebsiteSha256 = Read-Host 'Reviewed website SHA-256'
@@ -61,7 +330,7 @@ $container = Read-Host 'Independently reviewed container SHA-256'
 
 1. Require separate clearance for a specific digest, test identity, authorized disposable resources and independent isolation. Release the native execution hold only through the operator. Never treat source checks as permission.
 2. Demonstrate standard-user install and onboarding with separately installed Desktop and no separate Node. Deny bad credentials, wrong process, port reuse, stale snapshot, wrong origin, replay, rejected comparison and expired grants. Prove the ordinary profile has no operational route.
-3. Confirm exact volume and Kubo headroom, isolated provider and node identity. Confirm that unavailable grants remove actions, and deny cache-only reads with any external traffic. Check protected ACLs, no links, DPAPI user separation and retention through restart, update, rollback and uninstall. Exercise power cuts at each protected write and force mismatched, missing and rolled-back witnesses.
+3. Confirm the datastore volume, physical headroom, approved provider and node identity. Missing required evidence must remove dependent actions. Prove no network fallback on cache-only reads. Show that unrelated repository growth and IPFS traffic do not consume Connect allowances. Check protected ACLs, no links, DPAPI user separation and retention through restart, update, rollback and uninstall. Exercise power cuts at each protected write and force mismatched, missing and rolled-back witnesses.
 4. Use approved disposable fixtures for operational acceptance. Check guest, insufficient and verified states, account changes and revocation during consent. Retrieve uncached content once, verify a separate cached CAR, browse safely and prove zero automatic pins and zero external rendering requests. Deny a cache miss without network fallback. Exercise both pin decisions, contribution without wallet, exact recursive acknowledgment, both pin lists, third export and witnessed receipt. Interrupt before and after dispatch, reopen and verify no redispatch or inferred credit. Check signed publication lineage, capacity refusal, advisory accounting, pause, cancellation and cleanup.
 5. Require independent security review, current browser and live wallet/IPFS qualification, long-running resource measurements, trusted signing, clean install, update, rollback, uninstall, host header checks and explicit release approval. No production authority derives from disposable tests.
 
@@ -81,7 +350,7 @@ After authenticated release record and package inspection, compareDownloadChanne
 
 **Branding decision.** The operator explicitly confirmed permission on December 13 to adapt and distribute the PinHive logo for the Windows launcher, installer tiles and download channels, including commercial use. The 128 px file and all three retained Stage 13 tile digests matched the pins below and in the private inspector. This permission covers the logo and these adaptations. Preserve the branding distinction from MIT and confirm the actual artwork in any final signed payload. It does not authorize enrollment, signing, publication or other third-party artwork.
 
-**Staging comparison.** [reviewPayloadInputs](release-record.mjs) consumes twelve independently prepared staging path and lowercase digest pairs, the exact Node 26.15.0 SHASUMS256.txt bytes and an independently authenticated digest of that list. Require a single exact win-x64/node.exe match, four pinned notices and the complete case-sensitive inventory. The bounded parser expects canonical two-space, LF-terminated lines. Compare its manifest, payload and license digests to the independent inspection below. The checker has no downloader, signature verifier for the upstream list or installation authority. Synthetic list tests exercised substitutions, duplicate names, wrong platform, omitted notices and altered digests. Authenticating the upstream file with a trusted release key, confirming support and revocation, and inspecting a genuine signed package remain open.
+**Historical staging.** The legacy payload uses twelve rows. Use the thirteen-row connect41 layout for .41 through .49 with the independent release evidence above.
 
 Earlier read-only application `7e64fac7c7ddabb9`, 0.9.32.40, 101,267,600 bytes. Historical build command `./connect/build.ps1 -RuntimeDirectory ./connect/.build/609747984d01e709 -VerifyReproducibility`. Retain the pinned .NET Framework System.Security reference for Windows user protection. Both compiler passes matched. Launcher SHA-256 `7e64fac7c7ddabb995db807b7865677b596be8372b36c1efffc3293ff6f747b8`, observer `d268b20d1c59bbde946c7c7657631c07f2ab8dbf103ed5909db3c6ba4da74d78`, website `b9a78d51c0adc1e2e83240fe689ff13d16157c8cc2428bc1136e9a84d215664e`. No current MSIX. The older private package cannot stand in for this build.
 
@@ -148,8 +417,56 @@ The licensed layout includes the root LICENSE verbatim as notices/PinHive-LICENS
 | [SignPath Foundation](https://signpath.org/terms) | Free upon acceptance. Already released, actively maintained OSS, acceptable dependencies, no commercial dual licensing, source-controlled automated build, MFA, defined roles and manual approvals, public signing and privacy policy. The Foundation is the publisher. | No released Connect MSIX or approved public build pipeline. Confirm full-trust packaging, redistribution and publisher continuity before applying. Do not release an unqualified package to meet eligibility. |
 | [Microsoft Artifact Signing](https://azure.microsoft.com/en-us/products/artifact-signing/) | Basic USD 9.99/month for 5,000 signatures, USD 0.005 per additional signature. Azure account, billing, role separation, [public identity verification](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) for a supported organization or US/Canadian individual and a public-trust certificate profile. | Fallback only, subject to separate cost approval. Confirm public legal name, renewal, timestamping and rotation. Re-provision each approved leaf pin independently. |
 | [Microsoft Store MSIX](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options) | Store-managed signing at no signing fee after certification. Developer registration, identity, certification and distribution terms apply. | Separate channel decision. Does not establish direct-download signing. |
+| [Public CA organization validation](https://learn.microsoft.com/en-ca/windows/apps/package-and-deploy/code-signing-options) | Microsoft estimates USD 150–300 per year. Obtain a current quote including secure key custody, timestamping, hardware or cloud fees and taxes. | Direct distribution fallback if identity, approvals and protected key use qualify. Verify publisher stability and timestamp policy first. |
+
+December 14 decision order for direct distribution. Ask the Foundation first. If ineligible, check Artifact Signing public trust for US/Canadian individuals or eligible organizations in the US, Canada, EU or UK. Confirm verification, region and billing before any decision. [Published Basic and Premium pricing](https://learn.microsoft.com/azure/artifact-signing/how-to-change-sku) is USD 9.99 for 5,000 or USD 99.99 for 100,000 signatures monthly. Basic is the smaller proposed plan. Store registration has free [individual](https://learn.microsoft.com/en-us/windows/apps/publish/whats-new-individual-developer) and [new company](https://learn.microsoft.com/en-us/windows/apps/publish/whats-new-company-developer) flows where available. Store admission and full-trust capability review remain separate. No signing method guarantees immediate reputation or antivirus clearance.
 
 Check prices and eligibility again before any commitment. No enrollment or submission. A different publisher can change package family and break update continuity. Verify subject, family and renewal strategy before the first signed release. Keep the Ed25519 release key independent from the Windows key. Require manual approval and a fresh digest for every signed build.
+
+## Bitdefender review worksheet
+
+**Internal evidence updated December 14, 2026.** Both cases remain open. Treat the build identifier as internal. No sample handling or vendor contact authorized.
+
+- **A** — Owner observed NativeChecks.exe, December 11, 2026 at 15:46:31 (zone unknown). The private security record retains the build directory identifier. Antivirus displayed `Gen:Variant.Adware.Barys.61573`, “Potentially unwanted application”, real-time protection, successfully blocked. Observed chain `chatgpt.exe → codex.exe → pwsh.exe → threat detected`. The notification does not establish execution, origin of the flagged behavior or a false positive.
+- **B** — The owner could not locate the second notification. Preserve the earlier quarantine record for native-resources.ps1 and `CMD:Heur.BZC.PZQ.Pantera.130.4A72D215`. No additional timestamp, process chain or classification established. No common cause established.
+- Original hashes, product and engine builds, event IDs and written dispositions remain unavailable. Keep quarantine intact. If additional metadata is already visible, record only redacted fields. Do not retrieve files. No further notification search is required for the proposed build-only decision.
+
+Send each draft separately only after owner approval via [Bitdefender Support](https://www.bitdefender.com/consumer/support/help/) or the corresponding licensed business support channel. These are metadata inquiries. If a form demands a sample, stop and request vendor guidance.
+
+**Case A · PinHive Connect Windows development · NativeChecks.exe event classification**
+
+> Please open a metadata-only review for an earlier Bitdefender event involving NativeChecks.exe, a retired Windows test driver for PinHive Connect. It is excluded from our product and current qualification. On December 11, 2026 at 15:46:31 (zone unknown), Antivirus reported Gen:Variant.Adware.Barys.61573 as a potentially unwanted application. Real-time protection reported a successful block. Original digest, engine version and case number are unavailable. Can you identify the minimum redacted event fields needed to locate it, confirm the classification and advise whether any product code or dependency requires remediation? Please provide a case reference and written disposition. Protection remains enabled. We are not requesting exclusions, restoration or execution.
+
+**Case B · PinHive Connect Windows development · native-resources.ps1 · CMD:Heur.BZC.PZQ.Pantera.130.4A72D215**
+
+> Please review this separate Bitdefender detection of native-resources.ps1, a retired PowerShell reflection test for credential handling. The script remains quarantined and is excluded from product and qualification. We have the detection string in the subject. A verified file digest, event ID, date, product build and engine version are unavailable in this request. Can you assess the event from redacted metadata, identify the behavior requiring remediation and advise whether the production application needs any related changes? Please specify any essential event fields and return a separate reference and written disposition. We will keep protection and quarantine intact. No sample, exclusion or classification assumption is included.
+
+**Internal drafts only.** Keep protection active. Preserve quarantine. Do not retrieve, reconstruct, run, rename or attach the retired mechanisms. No detection has been classified as a false positive. The earlier clean-system scan is a separate point-in-time result. No submissions or account changes made.
+
+Prepare separate cases through the [official vendor review process](https://www.bitdefender.com/business/support/en/77211-343057-submitting-sample-files-and-websites-for-analysis.html) appropriate to the installed edition. Each requires operator approval. Request a metadata-first review. Obtain the precise event date, product and engine versions, product component, event identifier, detection string and file digest from the operator's existing redacted event record if available. Mark unknown fields unavailable. Do not infer them from unrelated builds. Exclude user paths, system identifiers, configuration, keys, secrets, accounts, wallets, private logs and repository contents.
+
+| Draft case | Known evidence | Requested disposition |
+| --- | --- | --- |
+| PinHive development · NativeChecks.exe | Earlier Windows development test driver. Gen:Variant.Adware.Barys.61573, potentially unwanted application, successfully blocked. Original hash unavailable. Retired and excluded from package inputs. | Determine the event classification and any relevant behavior or dependency concern. Request a reference number and written findings. |
+| PinHive development · native-resources.ps1 | Reflection-based credential test, quarantined under CMD:Heur.BZC.PZQ.Pantera.130.4A72D215. Relationship to the earlier incident unknown. Retired and excluded. | Review the recorded detection independently and advise whether further information is required. Do not ask for an exclusion. |
+
+Suggested cover message for each case
+
+> We maintain PinHive Connect, an MIT-licensed desktop project for user-authorized IPFS operations. This incident concerns a retired local development test. Neither the affected file nor its execution is required in the proposed product. Please review the attached redacted event details, confirm the classification and explain any recommended code remediation. Quarantine and protection remain enabled. Please contact us before requesting any additional material.
+
+If the vendor requires original bytes, stop for separate owner and security review. Track cases separately. A favorable response does not approve a native build, the current product, signing or release.
+
+## SignPath application brief
+
+**Unsent · [SignPath contact](https://signpath.io/contact) for Foundation eligibility · First signed Windows MSIX for PinHive Connect**
+
+> Please route this eligibility question to SignPath Foundation before we apply. PinHive has published MIT source. Connect is a standard-user Windows x64 desktop companion for an independently installed IPFS Desktop. We have private unsigned packaging rehearsals and no public Connect MSIX release. Your conditions require prior release in the requested form. Can a first public signed MSIX qualify, and what evidence of release or exception would you accept? We would request signatures only for our first-party executable and full-trust MSIX, preserving the original signed upstream Node runtime and third-party notices. Please confirm whether this packaging is eligible, what build provenance and review controls are required, and how publisher identity and update continuity work across renewal or program exit. This is an eligibility inquiry only. No signing request or artifact is attached.
+
+No first-release exception was established in the [published conditions](https://signpath.org/terms) reviewed on December 14.
+
+Proposed product is PinHive Connect for Windows x64, a standard-user foreground application with an independently installed Desktop, bundled upstream runtime and explicit consent for local node operations. Proposed packaging is MSIX with full-trust desktop capability. Only original first-party executable and container signatures are requested. Retain upstream signatures. No service, administrator requirement or secret provisioning through the browser.
+
+**Outstanding eligibility.** Document the published source revision, release history in the requested form, maintainer ownership, manual approvers, review roles, MFA, reproducible build provenance, dependency rights and absence of proprietary or commercially dual-licensed components. The current private unsigned candidate does not establish release eligibility. Resolve the two detections and confirm current Windows trust for the authenticated ZIP member first. Request clarification on upstream runtime redistribution, full-trust packaging, publisher continuity and first-release eligibility before any commitment. Provide the exact privacy disclosures for node operations, Ethereum reads, IPFS provider activity, voluntary transfers, local accounting and encrypted backups. Do not promise no networking. Publish required attribution and policy only after approval. See the checklist below.
 
 ## SignPath Foundation enrollment checklist
 

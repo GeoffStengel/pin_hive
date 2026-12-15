@@ -23,6 +23,7 @@
     location.origin === site && location.pathname === pagePath && !location.search;
   if (fragment.startsWith("#connect=") && !isolated()) return;
   let launch = /^#connect=(04[a-f0-9]{128})\.([a-f0-9]{64})$/.exec(fragment);
+  const malformedLaunch = fragment.startsWith("#connect=") && !launch;
   let verifier, instance, pageKeys, page, id, serial, lease, controller, expiry, ageTimer, readingsTimer, busy, disconnecting, snapshotState;
   let activeIcon = "website";
   let formatBytes, copyText, cidIdentity, renderNodeSnapshot, sharedInventory, lastReading, lastActivity, grantExpiresAt, grantDeadline;
@@ -174,14 +175,15 @@
     defaultSummary.hidden = Boolean(id);
     compact.textContent = !id ? "" : metadata ? (historical ? "Historical · " : "") +
       metadata.recursive.records.toLocaleString() + " recursive · " + metadata.direct.records.toLocaleString() + " direct · " +
-      bytes(metadata.repository.bytes) + " in repository" :
+      bytes(metadata.repository.bytes) + " in the IPFS repository" :
       "Node readings unavailable";
     compact.title = compact.textContent;
     const brief = get("brief");
+    const records = metadata && metadata.recursive.records + metadata.direct.records;
     brief.hidden = !id;
     brief.textContent = !id ? "" : metadata ?
       (historical ? "Historical · " : "") +
-      (metadata.recursive.records + metadata.direct.records).toLocaleString() + " pins · " + bytes(metadata.repository.bytes) + " used" :
+      records.toLocaleString() + (records === 1 ? " pin record · " : " pin records · ") + bytes(metadata.repository.bytes) + " in IPFS" :
       "Usage unavailable";
     brief.toggleAttribute("data-historical", historical);
     const sampleAged = Boolean(sample && (activityRemaining <= 0 || snapshotState !== "ready"));
@@ -219,7 +221,8 @@
     badge.textContent = metadata ? (metadata.recursive.records + metadata.direct.records).toLocaleString() : "";
     const description = get("pins-description");
     badge.dataset.freshness = historical ? "historical" : "";
-    description.textContent = metadata ? badge.textContent + (historical ? " historical local pin records" : " local pin records") : "";
+    description.textContent = metadata ? badge.textContent + (historical ? " historical" : "") +
+      (metadata.recursive.records + metadata.direct.records === 1 ? " local pin record" : " local pin records") : "";
     document.getElementById("my-pins-tab").setAttribute("aria-describedby",
       metadata ? description.id : "hive-pins-count-description");
   }
@@ -689,10 +692,26 @@
         if (event.key === "Escape") restoreOpener();
       });
       panel.addEventListener("toggle", reflectExpanded);
+      // A same-document link must never become a launch on reload.
+      if (mode === "verified-local") {
+        const rejectLateLink = () => {
+          if (!location.hash.startsWith("#connect=")) return;
+          history.replaceState(null, "", location.pathname);
+          const message = "Use the new tab opened by PinHive Connect. Never paste a connection link.";
+          if (!id) clear(message);
+          else text("This tab still has its original approval. " + message);
+          open("website");
+        };
+        addEventListener("hashchange", rejectLateLink);
+        addEventListener("popstate", rejectLateLink);
+      }
       // A native launch supplies one capability. Normal pages and in-page navigation have none.
       if (mode === "verified-local" && launch) {
         open("website");
         void connect();
+      } else if (mode === "verified-local" && malformedLaunch) {
+        open("website");
+        text("This connection link is incomplete or invalid. Choose Connect to PinHive in the app to open a new tab.");
       }
     }
     if (mode === "synthetic" && launch) text("Connect to request permission from the native app.");

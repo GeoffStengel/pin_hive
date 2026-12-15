@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { siteTiming } from "./limits.mjs";
 import { reviewedIntent } from "./records.mjs";
+import { checkStagedCar, dispatchStagedCar } from "./car.mjs";
 
 export const lifetime = 30_000;
 
@@ -108,14 +109,16 @@ export async function dispatchReserved({ window, persist, commit, verify, wall, 
 
 // Only a host with a retained journal and independently supplied writer
 // can reach this path. The fixture and disposable adapters remain separate.
-export function preserveReviewed({ plan, nodeHash, fingerprint, journal, writer, current, signal,
+export function preserveReviewed({ plan, staged, nodeHash, fingerprint, journal, writer, current, signal,
   authorize, verify, wall = Date.now, clock = () => performance.now() }) {
   requireState(plan.status === "reviewed-only" && plan.inventory === "not-listed" &&
-    plan.passes === 2 && plan.writeAuthorized === false && journal.retained === true &&
+    plan.passes === 2 &&
+    plan.writeAuthorized === false && journal.retained === true &&
     journal.nodeHash === nodeHash && journal.version === "0.43.1" &&
     typeof writer.drained === "function" && typeof writer.commit === "function", "Preservation unavailable");
+  const carDigest = checkStagedCar(staged, plan.summary);
   const intent = reviewedIntent({ scope: "reviewed-car-v1", id: randomBytes(32).toString("hex"),
-    cid: plan.summary.cid, bytes: plan.verifiedBytes, blocks: plan.summary.blocks, issued: wall(), fingerprint },
+    cid: plan.summary.cid, bytes: plan.verifiedBytes, blocks: plan.summary.blocks, issued: wall(), carDigest, fingerprint },
     nodeHash, journal.version);
   const start = clock(), deadline = AbortSignal.timeout(lifetime);
   return coordinate(current, writer, async revoked => {
@@ -126,7 +129,10 @@ export function preserveReviewed({ plan, nodeHash, fingerprint, journal, writer,
     guard();
     await authorize(intent, window.signal);
     const complete = await dispatchReserved({ window, persist, wall,
-      commit: (active, check) => writer.commit(intent, active, check),
+      commit: (active, check) => {
+        check();
+        return dispatchStagedCar(staged, plan.summary, bytes => writer.commit(intent, active, check, bytes));
+      },
       verify: active => verify(intent, active) });
     return complete ? "verified-recursive" : "unresolved";
   });

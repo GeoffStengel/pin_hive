@@ -10,8 +10,12 @@ import { localEntries } from "../connect/website/package-local.mjs";
 /* START: Pinned local release review inventory */
 const root = fileURLToPath(new URL("../", import.meta.url));
 export const version = "0.9.37";
+const revision = "49";
+export const assembly = version + "." + revision;
+const profile = "wallet-enabled";
+export const reviewLabel = profile + "-v" + version + "-connect" + revision + "-development";
 const catalog = "tools/release-source.txt";
-const catalogPin = "a2b5f9980c4197cdc1e00f97ca1556328b7889369b34f2718b2ef80737c2de08";
+const catalogPin = "b27bca095fb2f70d3033e07dcefcce98101c5cfff231f4081ea1ad1ead7eb12b";
 const digest = data => createHash("sha256").update(data).digest("hex");
 const text = data => new TextDecoder("utf8", { fatal: true }).decode(data).replaceAll("\r\n", "\n");
 const json = value => JSON.stringify(value, null, 2) + "\n";
@@ -24,7 +28,7 @@ export function reviewCatalog(bytes) {
   requireEvidence(digest(list) === catalogPin, "Source catalog needs independent review");
   const paths = list.trimEnd().split("\n");
   assertNoPrivateReleasePaths(paths);
-  requireEvidence(paths.length === 185 && paths.every((path, i) =>
+  requireEvidence(paths.length === 187 && paths.every((path, i) =>
     /^[a-zA-Z0-9._/-]+$/.test(path) && (!i || paths[i - 1] < path) &&
     path.split("/").every(name => name && name !== "." && name !== "..")) &&
     new Set(paths.map(path => path.toLowerCase())).size === paths.length, "Invalid review paths");
@@ -70,7 +74,7 @@ export async function inspectSources() {
   return { rows, counts, catalogPin };
 }
 
-async function dependencyEvidence() {
+export async function dependencyEvidence() {
   const pkg = JSON.parse(await readPublicFile(root, "package.json"));
   const lock = JSON.parse(await readPublicFile(root, "package-lock.json"));
   const notices = text(await readPublicFile(root, "js/vendor/LICENSES.txt"));
@@ -141,7 +145,8 @@ export async function historicalWindows() {
     "PinHive-Connect-0.9.32.40-private-unsigned-x64.msix",
     "de948d23d2a8b50a730f58ddf30c493c73ecaed22f7afd195ed8f9104c44d564");
   return { historicalOnly: true, gateA: { build: "67307f9192097c41", files: rows },
-    separateUnsignedRehearsal: rehearsal, upstreamRuntimeAuthenticated: false, currentWindowsCandidate: null,
+    separateUnsignedRehearsal: rehearsal, upstreamSignatureCheckedByThisRun: false,
+    runtimeEvidence: "previously-authenticated-zip-member", currentWindowsCandidate: null,
     gateBPassed: false, productionSigned: false, distributionAuthorized: false };
 }
 /* END: Historical Windows evidence. Never run, copy or sign the payload. */
@@ -149,8 +154,7 @@ export async function historicalWindows() {
 /* START: Reproducible private review packet */
 const manifestPin = "9ae18e8e4b11259a3d619de1ed6bd8207f858933d7cfc7e9bb475a5a625e073b";
 const previousPin = "bcd4f12a37f23eb3fc835326b87b835bc2bfc5fcfe0c900f6042c8fc854abe3e";
-const profile = "wallet-enabled";
-const output = join(root, "release", "review-" + profile + "-v" + version + "-connect41");
+const output = join(root, "release", "review-" + reviewLabel);
 export async function websiteEvidence() {
   const folder = join(root, "release", "pinhive-" + profile + "-v" + version);
   await directory(join(root, "release"));
@@ -201,7 +205,7 @@ async function operationalInputs(rows) {
   const path = "connect/packaging/operational.json";
   const policy = JSON.parse(await readPublicFile(root, path));
   requireEvidence(policy.entry === entry && policy.output === "operations.cjs" && policy.production === false &&
-    policy.assembly === version + ".41" && JSON.stringify(policy.sources) === JSON.stringify([...files].sort()) &&
+    policy.assembly === assembly && JSON.stringify(policy.sources) === JSON.stringify([...files].sort()) &&
     JSON.stringify(policy.builtins) === JSON.stringify([...dependencies].sort()) &&
     ![...files].some(name => /disposable|fixture|tests\/|native\.ps1|pinning\/(?:archive|intent|journal)\.mjs/.test(name)) &&
     [...dependencies].every(name => /^node:(?:http|crypto|events|zlib|stream|timers\/promises)$/.test(name)),
@@ -219,15 +223,16 @@ export async function windowsPlan(rows) {
     return Array.from(block.matchAll(/'([^']+)'/g), m => m[1]);
   };
   const native = [...graph("nativeSources"), "WebsiteConnection.cs", "OperationalHost.cs", "OperationalAccess.cs",
-    "PrivateStorage.cs"].map(name => "connect/native/" + name);
+    "PrivateStorage.cs", "StorageBinding.cs"].map(name => "connect/native/" + name);
   const observer = graph("observerSources"), website = graph("websiteSources");
   requireEvidence(build.includes("$nativeSources += 'WebsiteConnection.cs'") &&
-    native.length === 14 && native.every(name => build.includes("'" + name.split("/").at(-1) + "'")) && observer.length === 8 && website.length === 14 &&
+    native.length === 15 && native.every(name => build.includes("'" + name.split("/").at(-1) + "'")) && observer.length === 8 && website.length === 14 &&
     website.includes("connect/website/controller.mjs") &&
     ![...observer, ...website].some(file => /pinning\/|history\.mjs|operations\.mjs/.test(file)),
     "Reassess native authority");
   const inputs = new Set([...native, ...observer, ...website, ...primaryFiles,
     "connect/packaging/operational.json", "connect/packaging/private-msix.ps1", "connect/packaging/normalize.mjs",
+    "connect/packaging/verify-runtime.ps1",
     "connect/build.ps1", "connect/website/development.mjs", "connect/website/package-local.mjs",
     "connect/website/status.css", "connect/website/connect-actions.js", "connect/packaging/ATTRIBUTION.txt", "tools/release.mjs",
     "package.json", "package-lock.json"]);
@@ -247,19 +252,49 @@ export async function windowsPlan(rows) {
   requireEvidence(assets.length === 49 && entries.has("/connect-status.js") && entries.has("/js/connect-actions.js") &&
     !entries.has("/js/public-pinning.js") && source.find(row => row.path === "js/local-pinning.js").sha256 ===
     digest(entries.get("/js/local-pinning.js")[1]), "Wrong local interface");
-  const policy = JSON.parse(await readPublicFile(root, "connect/kubo-compatibility.json")).versions;
+  const matrix = await readPublicFile(root, "connect/kubo-compatibility.json");
+  const { versions: policy, windowsX64 } = JSON.parse(matrix);
+  requireEvidence(build.includes(digest(matrix).toUpperCase()) && windowsX64.kubo === "0.43.1" &&
+    windowsX64.desktop === "0.50.1" && windowsX64.operationalQualified === false &&
+    windowsX64.ownerImportQualified === false && windowsX64.cacheGrantEnforcesOffline === false &&
+    windowsX64.recursivePinRespectsOffline === false &&
+    windowsX64.ownerLocalExportQualified === false &&
+    build.includes("OwnerLocalExportQualified =") && build.includes("OwnerImportQualified =") &&
+    /^[a-f0-9]{64}$/.test(windowsX64.sha256), "Unreviewed Desktop binding");
   requireEvidence(Object.values(policy).every(p => p.terminalRead === false && p.terminalWrite === false) &&
     Object.keys(policy).filter(v => policy[v].connectRead || policy[v].connectInventory).join() === "0.43.1" &&
     policy["0.43.1"].connectRead === true && policy["0.43.1"].connectInventory === true,
     "Reassess Kubo qualification");
   const operational = await operationalInputs(rows);
+  // Independently reproduce the Windows ordinal path + raw SHA-256 commitment.
+  const reviewed = new Set([...native, ...observer, ...website, ...operational.inputs.map(row => row.path),
+    "connect/website/development.mjs", "connect/website/package-local.mjs", "tools/release.mjs",
+    "package.json", "package-lock.json"]);
+  const inventory = new Map(rows.map(row => [row.path, row.sha256]));
+  const sourceHash = digest([...reviewed].sort().map(path =>
+    path + " " + inventory.get(path).toUpperCase()).join("\n")).toUpperCase();
+  requireEvidence(reviewed.size === 60 && build.includes("$sourceHash -cne '" + sourceHash + "'"),
+    "Unreviewed Connect source inputs");
   requireEvidence(operational.assetDigest === digest(JSON.stringify(assets)), "Recheck embedded asset digest");
   const policyRow = source.find(row => row.path === "connect/packaging/operational.json");
+  for (const name of ["native/OperationalAccess.cs", "native/StorageBinding.cs",
+    "native/OperationalHost.cs", "native/WebsiteConnection.cs", "native/PrivateStorage.cs",
+    "observer/windows-host.mjs", "observer/operations.mjs", "observer/review.mjs"]) {
+    const row = rows.find(item => item.path === "connect/" + name);
+    requireEvidence(row && build.includes("'" + name + "') '" + row.sha256.toUpperCase() + "'"),
+      "Unreviewed operational or storage policy");
+  }
+  const verifier = source.find(row => row.path === "connect/packaging/verify-runtime.ps1");
+  const msix = text(await readPublicFile(root, "connect/packaging/private-msix.ps1"));
+  requireEvidence([build, msix].every(script => script.includes(verifier.sha256.toUpperCase()) &&
+    script.includes("& $proof -Distribution $RuntimeDistribution")) &&
+    msix.includes("$labVersion = '" + assembly + "'"), "Missing runtime evidence check");
   requireEvidence(build.includes(policyRow.sha256.toUpperCase()) && build.includes("Build-OperationalWorker") &&
     build.includes("[switch]$OperationalAcceptance,") && build.includes("ProductionApproved = $false"),
     "Unpinned operational build inputs");
-  return { assembly: version + ".41", profile: "local-read-v1", built: false, installer: null, operational,
-    productionWrites: false, retrievalRoute: false, native, observer, website, source, assets, policy };
+  return { assembly, profile: "local-read-v1", built: false, installer: null, operational,
+    productionWrites: false, retrievalRoute: false, native, observer, website, source, assets, policy, windowsX64,
+    runtimeProvenance: "authenticated-zip-member-recheck-required" };
 }
 
 export async function packetFiles() {

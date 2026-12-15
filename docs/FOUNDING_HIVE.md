@@ -28,7 +28,13 @@ Open `http://127.0.0.1:8000`. For optional confirmed feed publication or manual 
 | `PINHIVE_HIVE_METADATA_BYTES` | `2000000` for request ledger metadata. Reservations have a separate 400,000-byte bound. The existing feed limit remains 100 entries and 256 KiB per snapshot. |
 | `PINHIVE_HIVE_OPERATOR_TOKEN` | Optional local management credential. If unset, cancellation and reservation management are disabled. Set a random 32-byte value encoded as 64 lowercase hex characters. |
 
-Keep one active writer and retain private backups of the ledger. Files use temporary writes, an exclusive lock, and replacement on success. If a hard interruption leaves a `.lock` file, confirm every writer has stopped and check the saved ledger before removing that lock. Existing browser records and Kubo pins live separately from this ledger.
+### Interrupted ledger writes
+
+Run one publisher against a private local directory with one host and one process ID namespace. Do not share the directory between machines or containers. Keep independent private backups. Stop older publishers before upgrading. The ledger format and startup command are unchanged.
+
+Each write claims an exclusive `.lock` directory. Its unique child identifies the host fingerprint, process ID and a random ownership generation. The writer checks the committed bytes under the lock, flushes a new private temporary file, checks ownership again and renames the file into place. The next write may reclaim only the exact generation whose local process is confirmed absent by a [zero-signal process probe](https://nodejs.org/docs/latest-v22.x/api/process.html#processkillpid-signal). A second contender must still win an exclusive claim. Age never authorizes removal.
+
+If the service reports a busy ledger, stop and identify every publisher before intervening. An active or reused process ID, uncertain process access, foreign host, malformed or empty directory, or an old empty lock file blocks automatic recovery. An interruption while establishing or removing the marker can leave an ambiguous directory. Preserve the ledger, lock and temporary files privately. Compare the committed ledger against trusted backups and reconcile the last request or reservation. Only the operator should retire an unresolved lock after independently confirming all writers have stopped and verifying the committed data. Never promote partial temporary bytes or reset the ledger to recover availability. Restart a stale publisher and check the previous decision before resubmitting. This protocol assumes cooperative local writers and does not protect against same-account tampering, disk rollback or all power failures.
 
 ### Local admission under load
 

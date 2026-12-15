@@ -10,7 +10,7 @@ import { pinInventory, unpack, verifyNode } from "../observer/status.mjs";
 import { preserveReviewed } from "./coordinator.mjs";
 import { integratedOrigin } from "../website/bridge.mjs";
 import sessionPolicy from "../website/session-policy.json" with { type: "json" };
-import { reviewPreferences, reviewRoot } from "./car.mjs";
+import { discardStagedCar, reviewPreferences, reviewRoot } from "./car.mjs";
 
 /* START: Host-only preservation review. No bridge route, transport default or writer. */
 function requireReview(condition) {
@@ -77,8 +77,9 @@ export function createPreservationSession({ currentLease, currentWallet, expecte
     requireReview(valid);
   }
 
-  function issueChallenge() {
+  function issueChallenge(nonce = randomBytes(32).toString("hex")) {
     guard();
+    requireReview(typeof nonce === "string" && /^[0-9a-f]{64}$/.test(nonce));
     requireReview(!running && typeof transport === "function" && typeof endpoint === "string");
     proof = undefined;
     challenge = undefined;
@@ -90,7 +91,7 @@ export function createPreservationSession({ currentLease, currentWallet, expecte
     const message = Object.freeze({
       purpose: "Verify wallet ownership for PinHive only. No transfer or device access.",
       origin: integratedOrigin, account: getAddress(wallet.address), token: MOOP_CONFIG.tokenAddress,
-      expiresAt, nonce: "0x" + randomBytes(32).toString("hex")
+      expiresAt, nonce: "0x" + nonce
     });
     challenge = { wallet, address: wallet.address, signal: wallet.signal, started: lastTick,
       end: expiresAt * 1000, message };
@@ -164,6 +165,7 @@ export function createPreservationSession({ currentLease, currentWallet, expecte
       limits, operation: mode !== "plan" && !preserving ? mode : voluntary ? "voluntary-review" : "personal-review",
       fingerprint: voluntary ? signedRequestFingerprint(envelope) : null,
       account: owner?.message.account ?? null, writeAuthorized: false });
+    let staged;
     return runExclusive(cancellation, active, owner, async () => {
       checkCurrent();
       requireReview(await confirm(prompt, active) === prompt);
@@ -193,8 +195,45 @@ export function createPreservationSession({ currentLease, currentWallet, expecte
       }
       const plan = retrieval === "cache" ? host.planPreservation : host.planRetrievedPreservation;
       const result = verifying ? await host.verifyRecord(cid, guardedSource(checkCurrent), journal, active, now) :
-        await plan(cid, guardedSource(checkCurrent), journal, active);
+        await plan(cid, guardedSource(checkCurrent), journal, active, preserving ? handle => {
+          checkCurrent();
+          requireReview(!staged);
+          staged = handle;
+        } : undefined);
       checkCurrent();
+      // A separate local decision can close an exact uncertain reservation.
+      // Never convert the current observation into evidence of who pinned it.
+      if (verifying && result.reconciliationRequired && journal.reconcile &&
+          result.status === "verified-content" && result.preservation === "verified-recursive") {
+        const { records, head } = await journal.scan();
+        checkCurrent();
+        const pending = records.get(cid);
+        if (pending?.unresolved && pending.intent.fingerprint === prompt.fingerprint &&
+            (!contributorCheck || pending.intent.id === contribution)) {
+          const intent = pending.intent;
+          requireReview(result.reviewedHead === head && result.verifiedBytes === intent.bytes &&
+            result.summary.blocks === intent.blocks);
+          if (owner) await checkBalance(owner, active, checkCurrent);
+          const decision = Object.freeze({ ...prompt, id: randomBytes(32).toString("hex"),
+            operation: contributorCheck ? "voluntary-reconcile" : "personal-reconcile", bytes: intent.bytes });
+          if (await confirm(decision, active) === decision) {
+            checkCurrent();
+            const fresh = await host.verifyRecord(cid, guardedSource(checkCurrent), journal, active, now);
+            requireReview(fresh.reviewedHead === head && fresh.preservation === "verified-recursive" &&
+              fresh.verifiedBytes === intent.bytes && fresh.summary.blocks === intent.blocks);
+            if (owner) await checkBalance(owner, active, checkCurrent);
+            await journal.reconcile(cid, intent.id, head, checkCurrent);
+            checkCurrent();
+            return Object.freeze({ status: result.status, preservation: result.preservation,
+              verifiedBytes: result.verifiedBytes, reconciled: true, reconciliationRequired: false, contributionCredit: false });
+          }
+          checkCurrent();
+          // Declining ends the native scope. Do not disclose personal pin
+          // evidence under a balance sampled before a potentially long dialog.
+          requireReview(!owner);
+          return Object.freeze({ ...result, reconciliationRequired: true, contributionCredit: false });
+        }
+      }
       if (contributorCheck) {
         const checked = (await journal.scan()).records.get(cid);
         checkCurrent();
@@ -209,7 +248,7 @@ export function createPreservationSession({ currentLease, currentWallet, expecte
       if (preserving && result.status === "reviewed-only") {
         requireReview(result.summary.cid === cid && result.verifiedBytes === result.summary.encodedBytes &&
           result.verificationBytes <= limits.verificationBytes);
-        const status = await preserveReviewed({ plan: result, fingerprint: prompt.fingerprint,
+        const status = await preserveReviewed({ plan: result, staged, fingerprint: prompt.fingerprint,
           nodeHash, journal, writer, signal: active, wall: now, clock: monotonic,
           current() { checkCurrent(); return true; },
           async authorize(intent, signal) {
@@ -252,7 +291,7 @@ export function createPreservationSession({ currentLease, currentWallet, expecte
         return Object.freeze({ status, contributionCredit: false, reconciliationRequired: status === "unresolved" });
       }
       return result;
-    });
+    }, () => discardStagedCar(staged));
   }
 
   // One consent covers exactly one scoped sample. No scheduler or stored opt-in.
@@ -327,7 +366,7 @@ export function createPreservationSession({ currentLease, currentWallet, expecte
     });
   }
 
-  async function runExclusive(cancellation, active, owner, perform) {
+  async function runExclusive(cancellation, active, owner, perform, release) {
     requireReview(!running && !active.aborted);
     const stopped = Promise.withResolvers();
     const abort = () => stopped.reject(Error("Review stopped"));
@@ -335,6 +374,9 @@ export function createPreservationSession({ currentLease, currentWallet, expecte
     running = true;
     // Keep the session busy until even an uncooperative host callback settles.
     const operation = Promise.resolve().then(perform).finally(() => {
+      // A cancelled caller can settle before the transport drains. Never
+      // zero an in-flight upload while its writer still owns the buffer.
+      release?.();
       running = false;
       active.removeEventListener("abort", abort);
     });

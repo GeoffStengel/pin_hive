@@ -86,6 +86,12 @@ public sealed partial class LocalWindow {
     setup.Controls.Add(countInSettings);
     resourceSettings=ActionButton(setup,"Resources",224,329,202);
     resourceSettings.Click+=(s,e)=>ReviewResources();
+#if WEBSITE_TRIAL
+    if(BuildIdentity.Operational){
+      recoveryButton=ActionButton(setup,"Recovery",246,58,180);
+      recoveryButton.Click+=(s,e)=>ReviewRecovery();
+    }
+#endif
     settingFeedback=TextAt(setup,"",20,260,408,28,9,muted);
     copyPeerId.Click+=(s,e)=>CopyNodeDetail(publicPeerId,"Peer ID copied.");
     copyFingerprint.Click+=(s,e)=>CopyNodeDetail(expected,"Fingerprint copied.");
@@ -197,6 +203,12 @@ public sealed partial class LocalWindow {
     Preview.ForeColor=muted;
     Preview.Top=choose?243:283;
     Intro.Height=resetting?39:81;
+#if WEBSITE_TRIAL
+    if(recoveryButton!=null){
+      recoveryButton.Visible=resetting&&!blocked;
+      Intro.Width=recoveryButton.Visible?221:410;
+    }
+#endif
     Confirm.Height=resetting?30:54;
     Detect.TabIndex=0;
     if(resetting){
@@ -523,7 +535,67 @@ public sealed partial class LocalWindow {
       if(SyntheticIdentity!=null)result=await SyntheticIdentity();
       else
 #endif
-      result=await Observe(check,false,null,true);
+      {
+#if WEBSITE_TRIAL
+        if(BuildIdentity.Operational){
+          // Probe identity only through the native socket. Never silently
+          // change a session between stock and credential-protected access.
+          var prior=readAccess;
+          bool stock=true;
+          try{
+            long ownerStamp=Desktop.Owner();
+            if(ownerStamp==0)throw new Unavailable("offline");
+            using(var probe=new ReadAccess(expected,ownerStamp))
+              await check.Run(expected,false,null,true,'\0',probe);
+          }catch(Unavailable error)when(error.Message=="access"&&check.OwnerStamp!=0){
+            stock=false;
+          }
+          if(closing||Failure!=null||Current!=check||!ReferenceEquals(prior,readAccess))
+            throw new OperationCanceledException();
+          if(prior!=null&&prior.Stock!=stock){ClearAccess();throw new Unavailable("unscoped");}
+          if(prior==null){
+            deniedOwner=stock?0:check.OwnerStamp;
+            // No socket is active while the owner considers the prompt.
+            // Retain the cumulative observation deadline across both probes.
+            elapsed.Stop();
+            try{
+              if(!ApproveEnrolledRead(check,stock?check.OwnerStamp:0))throw new Unavailable(stock?"unscoped":"access");
+            }finally{elapsed.Start();}
+          }
+          if(closing||Failure!=null||Current!=check){ClearAccess();throw new OperationCanceledException();}
+          try{ApprovedRead(check.OwnerStamp);}
+          catch{ClearAccess();throw;}
+          check.Dispose();
+          check=Current=new Observation();
+          result=await Observe(check,false,null,true);
+          if(!HasScopedRead)throw new Unavailable("unscoped");
+          if(prior==null&&!closing&&Failure==null&&Current==check){
+            var grant=ApprovedRead(result.OwnerStamp);
+            var history=new PrivateStorage(expected);
+            if(history.Blank()){
+              bool initialize;
+              var decision=System.Diagnostics.Stopwatch.StartNew();
+              elapsed.Stop();
+              try{
+                initialize=ConfirmRecovery("First use of Connect storage for this node?\n\n"+expected+
+                  "\n\nChoose Yes only if this node has never used Connect storage. This creates protected allowance and recovery records. If unsure or records were lost, choose No and use Settings → Recovery.");
+              }finally{elapsed.Start();}
+              if(closing||!Visible||blocked||Failure!=null||Current!=check||decision.ElapsedMilliseconds>=90000||
+                 Desktop.Owner()!=result.OwnerStamp||!ReferenceEquals(grant,ApprovedRead(result.OwnerStamp)))
+                throw new OperationCanceledException();
+              check.Dispose();
+              check=Current=new Observation();
+              result=await Observe(check,false,null,true);
+              if(closing||!Visible||blocked||Failure!=null||Current!=check||
+                 !ReferenceEquals(grant,ApprovedRead(result.OwnerStamp)))throw new OperationCanceledException();
+              if(initialize)history.Initialize();
+            }
+          }
+        }else result=await Observe(check,false,null,true);
+#else
+        result=await Observe(check,false,null,true);
+#endif
+      }
       if(!closing&&Failure==null)AcceptIdentity(result);
     }catch(Unavailable error){if(Failure==null)Failure=error.Message;}
     catch(IOException){if(Failure==null)Failure="integrity";}

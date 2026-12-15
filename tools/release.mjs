@@ -75,7 +75,7 @@ export const filesForRelease = (version) => ["0.9.26", "0.9.27"].includes(versio
   ["0.9.28", "0.9.29", "0.9.30"].includes(version) ? previousPublicFiles :
   version === "0.9.31" ? beforeLicense : publicFiles;
 const preserveOriginalLineEndings = new Set(["0.9.26", "0.9.27", "0.9.28"]);
-const privateDirectories = new Set([".aws", ".pinhive", ".ssh"]);
+const privateDirectories = new Set([".aws", ".ipfs", ".pinhive", ".ssh", "ipfs desktop", "pinhive-backups"]);
 const privateRootDirectories = new Set(["backup", "backups", "credentials", "diagnostic-exports", "keys", "recovery", "secrets"]);
 const privateFile = /^(?:\.envrc|pinhive_env\.sh(?:\.gpg)?|temp_env\.sh|(?:credentials|secrets|operator-config|private-config)\.json|id_(?:rsa|dsa|ecdsa(?:_sk)?|ed25519(?:_sk)?)|(?:diagnostics(?:\..+)?|pinhive-diagnostics.*)\.json|diagnostics\.log)$/;
 const privateExtension = /\.(?:(?:key|pem)(?:\.(?:gpg|age))?|p12|pfx|ppk|bak|backup)$/;
@@ -171,11 +171,13 @@ const walletSections = new Map([
 
 // The public adapter builds controls at run time, outside the static HTML check.
 // Review its canonical bytes separately whenever the guest interface changes.
-function assertWalletFree(path, bytes, version) {
+function assertWalletFree(path, bytes, version, retainedPrimary = false) {
   if (path === "js/local-pinning.js") {
     const guestDigest = version === "0.9.34" ?
       "ccc0b1261ffc9122609566853910e8746411d311856c751f4e49d1521bb62b63" :
-      "74704cc434cc9720534958b571325a860aef51361e46c88c2a904d43bcd1a2f2";
+      version === "0.9.35" || version === "0.9.36" || retainedPrimary ?
+      "74704cc434cc9720534958b571325a860aef51361e46c88c2a904d43bcd1a2f2" :
+      "fed2faed436b25917699342ee1603ec0ba9c78177e731395b1b7028bd119ac05";
     if (createHash("sha256").update(bytes).digest("hex") !== guestDigest)
       throw Error("Review the public guest adapter for this release.");
   }
@@ -280,8 +282,8 @@ function profileInventory(version, profile) {
   return profile === primary ? primaryFiles : publicFiles;
 }
 
-function checkPrimary(path, bytes, version) {
-  if (path === "js/local-pinning.js") assertWalletFree(path, bytes, version);
+function checkPrimary(path, bytes, version, retainedPrimary = false) {
+  if (path === "js/local-pinning.js") assertWalletFree(path, bytes, version, retainedPrimary);
   const required = {
     "index.html": ['id="connect-wallet-button"', 'id="verify-access"'],
     "js/wallet.js": ["createWalletSession", "accessDomain", "eth_call"],
@@ -387,6 +389,11 @@ export async function verifyRelease(output, version, profile) {
   const allowed = profileInventory(version, profile);
   const paths = allowed.map((path) => `${siteDirectory}/${path}`);
   await verifyDirectory(output, [metadataFile, manifestFile, ...paths]);
+  const savedManifest = await readRegularFile(join(output, manifestFile));
+  // Only the exact retained .37 packet used the earlier walkthrough. Its entire
+  // manifest must still match the recomputed record below. Never select it for new source.
+  const retainedPrimary = profile === primary && version === "0.9.37" &&
+    entry(manifestFile, savedManifest).sha256 === "9ae18e8e4b11259a3d619de1ed6bd8207f858933d7cfc7e9bb475a5a625e073b";
   const headers = await readRegularFile(join(output, metadataFile));
   if (headers.toString("utf8") !== json(productionHeaders)) throw new Error("Release headers do not match the approved policy.");
   const files = [];
@@ -397,7 +404,7 @@ export async function verifyRelease(output, version, profile) {
     if ((allowed === publicFiles || allowed === primaryFiles) && !bytes.equals(guestAsset(path, bytes)))
       throw Error("Release contains local-only assets or a changed guest policy.");
     if (allowed === publicFiles && !legacyGuest.has(version)) assertWalletFree(path, bytes, version);
-    if (profile === primary) checkPrimary(path, bytes, version);
+    if (profile === primary) checkPrimary(path, bytes, version, retainedPrimary);
     if (profile && path === "js/config.js") checkAppVersion(bytes, version);
     if (path === "index.html") {
       const html = siteDocument(bytes);
@@ -407,7 +414,7 @@ export async function verifyRelease(output, version, profile) {
     files.push(entry(path, bytes));
   }
   const record = manifest(version, files, entry(metadataFile, headers), profile);
-  if ((await readRegularFile(join(output, manifestFile))).toString("utf8") !== json(record)) {
+  if (savedManifest.toString("utf8") !== json(record)) {
     throw new Error("Release files do not match the manifest.");
   }
   if (displayedSize !== undefined && Number(displayedSize) !== files.reduce((total, file) => total + file.bytes, 0)) {

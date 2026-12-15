@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { on, once } from "node:events";
-import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, open as openFile, readFile, readdir, rename, rm, rmdir, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
@@ -351,6 +352,124 @@ test("persisted request replay decisions survive restart and a stale process can
   await assert.rejects(openHiveLedger(path, HIVE_LIMITS.metadata), /duplicate field/);
   await writeFile(path, Buffer.from([0x22, 0xff, 0x22]));
   await assert.rejects(openHiveLedger(path, HIVE_LIMITS.metadata), TypeError);
+});
+
+async function lockFixture(t) {
+  const root = await mkdtemp(join(tmpdir(), "hive-lock-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "ledger.json"), lock = path + ".lock";
+  const initial = { version: 1, requests: [], reservations: [] };
+  const host = createHash("sha256").update(process.platform + ":" + hostname()).digest("hex");
+  const pid = process.pid === 1234 ? 1235 : 1234;
+  const marker = (id = pid, machine = host) => "v1-" + machine + "-" + id + "-" + randomUUID();
+  const open = () => openHiveLedger(path, HIVE_LIMITS.metadata);
+  await (await open()).persist(initial);
+  return { path, lock, initial, open, marker, pid };
+}
+
+test("ledger lock refuses live, ambiguous, malformed and unowned evidence regardless of age", async t => {
+  const { path, lock, initial, open, marker, pid } = await lockFixture(t);
+  const ledger = await open();
+  const reject = async () => {
+    await utimes(lock, 1, 1);
+    await assert.rejects(ledger.persist({ changed: true }), /ledger is busy/);
+    assert.equal(await readFile(path, "utf8"), JSON.stringify(initial));
+  };
+  await writeFile(lock, "", { flag: "wx" });
+  await reject();
+  assert.equal(await readFile(lock, "utf8"), "");
+  await rm(lock);
+  await mkdir(lock);
+  await reject();
+  let denied = false;
+  const probe = t.mock.method(process, "kill", (id, signal) => {
+    assert.equal(id, pid);
+    assert.equal(signal, 0);
+    if (denied) throw Object.assign(Error(), { code: "EPERM" });
+    return true;
+  });
+  for (const name of [marker(process.pid), marker(pid, "f".repeat(64)), marker(0), "broken"]) {
+    await mkdir(join(lock, name));
+    await reject();
+    assert.deepEqual(await readdir(lock), [name]);
+    await rmdir(join(lock, name));
+  }
+  assert.equal(probe.mock.callCount(), 0);
+  const owner = marker();
+  await mkdir(join(lock, owner));
+  await reject();
+  denied = true;
+  await reject();
+  assert.equal(probe.mock.callCount(), 2);
+  assert.deepEqual(await readdir(lock), [owner]);
+});
+
+test("ledger lock recovers only a dead generation and keeps interrupted bytes out of committed state", async t => {
+  const { path, lock, open, marker, pid, initial } = await lockFixture(t);
+  const stale = await open();
+  const staged = path + "." + randomUUID() + ".tmp";
+  await writeFile(staged, '{"version":', { flag: "wx" });
+  await mkdir(lock);
+  await mkdir(join(lock, marker()));
+  // OS process table is synthetic. All filesystem operations are real.
+  t.mock.method(process, "kill", (id, signal) => {
+    if (id !== pid || signal !== 0) throw Error("Unexpected probe");
+    throw Object.assign(Error(), { code: "ESRCH" });
+  });
+  const writers = await Promise.all(Array.from({ length: 8 }, () => open()));
+  assert.deepEqual(writers[0].state, initial);
+  const results = await Promise.allSettled(writers.map((writer, i) => writer.persist({ ...initial, writer: i })));
+  const winner = results.findIndex(result => result.status === "fulfilled");
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  const committed = { ...initial, writer: winner };
+  assert.deepEqual((await open()).state, committed);
+  assert.equal(await readFile(staged, "utf8"), '{"version":');
+  // Termination after rename must not let an earlier reader replace the new state.
+  await mkdir(lock);
+  await mkdir(join(lock, marker()));
+  await assert.rejects(stale.persist(initial), /Another process changed/);
+  assert.deepEqual((await open()).state, committed);
+  await assert.rejects(readdir(lock), { code: "ENOENT" });
+});
+
+test("ledger lock cannot reap a replacement generation and serializes the same handle", async t => {
+  const { lock, open, marker, initial } = await lockFixture(t);
+  const ledger = await open();
+  const old = marker(), replacement = marker(process.pid);
+  await mkdir(lock);
+  await mkdir(join(lock, old));
+  const { renameSync } = await import("node:fs");
+  const probe = t.mock.method(process, "kill", () => {
+    renameSync(join(lock, old), join(lock, replacement));
+    throw Object.assign(Error(), { code: "ESRCH" });
+  });
+  await assert.rejects(ledger.persist(initial), /ledger is busy/);
+  probe.mock.restore();
+  assert.deepEqual(await readdir(lock), [replacement]);
+  await rmdir(join(lock, replacement));
+  await rmdir(lock);
+  const first = ledger.persist(initial);
+  await assert.rejects(ledger.persist(initial), /ledger is busy/);
+  await first;
+});
+
+test("ledger lock loss after flushing cannot publish or remove another writer's evidence", async t => {
+  const { path, lock, initial, open, marker } = await lockFixture(t);
+  const writer = await open();
+  const replacement = marker(process.pid);
+  const handle = await openFile(path);
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const sync = prototype.sync;
+  const hook = t.mock.method(prototype, "sync", async function () {
+    await sync.call(this);
+    const [owner] = await readdir(lock);
+    await rename(join(lock, owner), join(lock, replacement));
+  });
+  await assert.rejects(writer.persist({ ...initial, unexpected: true }), /ledger is busy/);
+  hook.mock.restore();
+  assert.deepEqual((await open()).state, initial);
+  assert.deepEqual(await readdir(lock), [replacement]);
 });
 
 test("independent eligibility reads Ethereum mainnet and the configured token contract", async () => {

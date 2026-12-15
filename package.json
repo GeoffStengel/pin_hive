@@ -12,6 +12,7 @@
     "companion": "node companion/start.mjs",
     "test": "node --test tests/requests.test.mjs tests/community.test.mjs tests/companion.test.mjs tests/founding.test.mjs tests/diagnostics.test.mjs tests/node-activity.test.mjs tests/bandwidth-accounting.test.mjs tests/release.test.mjs tests/pages.test.mjs",
     "test:browser": "node --test tests/browser.test.mjs",
+    "test:operations": "node --test connect/tests/archive.mjs connect/tests/release-record.mjs",
     "test:connect": "node --test connect/tests/readings.mjs connect/tests/status-bridge.mjs connect/tests/https-trial.mjs connect/tests/website.mjs connect/tests/development-status.mjs"
   },
   "dependencies": {

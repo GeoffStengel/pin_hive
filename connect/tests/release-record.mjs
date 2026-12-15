@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, generateKeyPairSync, sign, timingSafeEqual } from "node:crypto";
 import { compareInspection, compareInstalledState, compareUnsignedBuilds, compareDownloadChannels,
   reviewPayloadInputs, verifyReleaseRecord } from "../packaging/release-record.mjs";
 import { readFile, readdir } from "node:fs/promises";
@@ -60,6 +60,114 @@ test("distribution attribution covers every locked production package and exact 
   for (const content of [vendor, attribution]) assert.ok(inspector.includes(sha(content).toUpperCase()));
 });
 
+function recoveryVector(journal = "", traffic = "", node = "a".repeat(64), seed = 0) {
+  // Independent reference for a future Windows cross-check. Public synthetic
+  // inputs only. Never use deterministic IVs or test material for real exports.
+  const key = Buffer.from(Array.from({ length: 32 }, (_, i) => seed + i));
+  const iv = Buffer.from(Array.from({ length: 16 }, (_, i) => 32 + i));
+  const derive = purpose => createHmac("sha256", key).update("PinHive recovery v1 " + purpose).digest();
+  const header = Buffer.concat([Buffer.from("PHR1"), derive("node " + node)]);
+  const length = Buffer.alloc(4);
+  length.writeInt32LE(Buffer.byteLength(journal));
+  const plain = Buffer.concat([length, Buffer.from(journal), Buffer.from(traffic)]);
+  const mac = bytes => createHmac("sha256", derive("authenticate")).update(bytes).digest();
+  const cipher = createCipheriv("aes-256-cbc", derive("encrypt"), iv);
+  const body = Buffer.concat([header, iv, cipher.update(plain), cipher.final()]);
+  const packet = Buffer.concat([body, mac(body)]);
+  const read = data => {
+    if (data.length !== packet.length || !timingSafeEqual(mac(data.subarray(0, -32)), data.subarray(-32)) ||
+        !data.subarray(0, 36).equals(header)) throw Error("Invalid envelope");
+    const decrypt = createDecipheriv("aes-256-cbc", derive("encrypt"), data.subarray(36, 52));
+    return Buffer.concat([decrypt.update(data.subarray(52, -32)), decrypt.final()]);
+  };
+  return { packet, read, plain };
+}
+
+test("offline recovery interoperability vector authenticates every byte before decrypting", () => {
+  const { packet, read, plain } = recoveryVector();
+  assert.equal(sha(packet), "c171afc924241e5962fb0ff9cdffccbd506eeb55a6a0164402cd39d1ae5c87a1");
+  assert.deepEqual(read(packet), plain);
+  assert.throws(() => read(packet.subarray(1)), /Invalid envelope/);
+  assert.throws(() => read(Buffer.concat([packet, packet])), /Invalid envelope/);
+  for (let i = 0; i < packet.length; i++) {
+    const changed = Buffer.from(packet);
+    changed[i] ^= 1;
+    assert.throws(() => read(changed), /Invalid envelope/);
+  }
+});
+
+test("nonempty reference envelope binds both streams, key and node independently", () => {
+  const journal = '{"pending":"example"}\n', traffic = '{"revision":7}';
+  const { packet, read } = recoveryVector(journal, traffic);
+  const decoded = read(packet);
+  const split = decoded.readInt32LE() + 4;
+  assert.equal(decoded.subarray(4, split).toString(), journal);
+  assert.equal(decoded.subarray(split).toString(), traffic);
+  assert.throws(() => recoveryVector(journal, traffic, "b".repeat(64)).read(packet), /Invalid envelope/);
+  assert.throws(() => recoveryVector(journal, traffic, undefined, 1).read(packet), /Invalid envelope/);
+  const swapped = recoveryVector(traffic, journal).packet;
+  swapped.copy(packet, 52, 52, -32 + swapped.length);
+  assert.throws(() => read(packet), /Invalid envelope/);
+});
+
+test("encrypted recovery carries the transfer hold separately from optional node samples", () => {
+  const pending = "PH1|32|1024|16578|0|8388608|" + "1".repeat(64) + "|0\n";
+  const observation = JSON.stringify({ version: 1, node: "a".repeat(64), policy: {}, state: { incoming: "9000000000" } });
+  for (const sample of ["", observation]) {
+    const { packet, read } = recoveryVector("", pending + sample);
+    assert.equal(read(packet).subarray(4).toString(), pending + sample);
+    const changed = recoveryVector("", pending.replace("8388608", "1000000") + sample).packet;
+    changed.copy(packet, 52, 52, changed.length - 32);
+    assert.throws(() => read(packet), /Invalid envelope/);
+  }
+});
+
+test("private package pins the exact compatibility matrix, recovery implementation and operational route set", async () => {
+  const read = path => readFile(new URL("../" + path, import.meta.url));
+  const { inspectSources, windowsPlan } = await import("../../tools/release-evidence.mjs");
+  const { rows } = await inspectSources();
+  const plan = await windowsPlan(rows);
+  for (const path of ["tools/release.mjs", "connect/website/package-local.mjs",
+    "connect/native/Launcher.cs", "connect/pinning/car.mjs"]) {
+    const changed = rows.map(row => row.path === path ? { ...row, sha256: "0".repeat(64) } : row);
+    await assert.rejects(windowsPlan(changed), /Unreviewed Connect source inputs/, path);
+  }
+  assert.equal(plan.assembly, "0.9.37.49");
+  assert.equal(plan.windowsX64.ownerLocalExportQualified, false);
+  assert.equal(plan.windowsX64.cacheGrantEnforcesOffline, false);
+  assert.equal(plan.windowsX64.ownerImportQualified, false);
+  assert.equal(plan.windowsX64.recursivePinRespectsOffline, false);
+  assert.equal(plan.windowsX64.operationalQualified, false);
+  assert.equal(plan.operational.qualifiedForLiveUse, false);
+  assert.equal(plan.runtimeProvenance, "authenticated-zip-member-recheck-required");
+  assert.equal(plan.native.length, 15);
+  assert.equal(plan.assets.length, 49);
+  assert.equal(plan.operational.inputs.length, 34);
+  const build = (await read("build.ps1")).toString();
+  assert.ok(build.indexOf("$sourceHash -cne") < build.indexOf("& $tools "));
+  assert.ok(build.includes("$loaded[0].Location -ne $file"));
+  assert.ok(build.includes("Fresh private output required"));
+  assert.equal(build.match(/& \$runtimePath /g)?.length, 1);
+  assert.ok(build.includes("'--permission' '--allow-fs-read=.' '--no-addons' '--no-global-search-paths' " +
+    "'connect/website/package-local.mjs' $operational.assetDigest"));
+  assert.equal(build.match(/\$assets = Get-VerifiedWebsiteAssets/g)?.length, 2);
+  assert.doesNotMatch(build, /Start-Process|Invoke-Expression|& .*PinHiveConnect\.exe/i);
+  const inspector = (await read("packaging/private-msix.ps1")).toString();
+  for (const input of ["kubo-compatibility.json", "packaging/operational.json",
+    "native/OperationalAccess.cs", "native/StorageBinding.cs",
+    "native/OperationalHost.cs", "native/WebsiteConnection.cs", "native/PrivateStorage.cs",
+    "observer/windows-host.mjs", "observer/operations.mjs", "observer/review.mjs"])
+    assert.ok(build.includes(sha(await read(input)).toUpperCase()));
+  assert.ok(inspector.includes("$labVersion = '" + plan.assembly + "'"));
+  assert.ok(inspector.includes(sha(await read("packaging/normalize.mjs")).toUpperCase()));
+  for (const script of [build, inspector]) {
+    assert.ok(script.includes("$env:NODE_OPTIONS") && script.includes("$runtimeLock.Dispose()"));
+    assert.ok(script.includes(sha(await read("packaging/verify-runtime.ps1")).toUpperCase()));
+    const veto = script.indexOf("& $proof -Distribution $RuntimeDistribution");
+    assert.ok(veto > 0 && veto < script.indexOf(script === build ? "& $tools " : "& $node "));
+  }
+});
+
 /* START: Ephemeral test keys and synthetic bytes only. No release credentials. */
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const sha = value => createHash("sha256").update(value).digest("hex");
@@ -91,9 +199,11 @@ async function stagingFixture() {
     "Assets/Square44x44Logo.png", "Assets/StoreLogo.png", "Assets/Square150x150Logo.png"]) {
     rows.push([name, sha("synthetic-" + name)]);
   }
-  return { rows, runtime, text: runtime + "  win-x64/node.exe\n" };
+  const text = "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53  node-v26.15.0-win-x64.zip\n" +
+    "833569f1bb586ea2e7547383f02b5f1fc3fb70fd9204399c40625603c3794588  win-x64/node.exe\n";
+  return { rows, runtime, text };
 }
-test("staging inventory requires all four notices and one matching upstream Windows runtime entry", async () => {
+test("staging inventory requires all four notices and distinct signed ZIP and standalone entries", async () => {
   const installer = await readFile(new URL("../packaging/private-msix.ps1", import.meta.url), "utf8");
   const { rows, runtime, text } = await stagingFixture();
   for (const [, hash] of rows.slice(0, 5)) assert.ok(installer.includes(hash.toUpperCase()));
@@ -120,8 +230,9 @@ test("staging inventory requires all four notices and one matching upstream Wind
   }
   for (const entries of [rows.slice(1), [...rows, rows[0]], [...rows.slice(1), rows[1]],
     [...rows.slice(1), ["runtime/Node.exe", runtime]]]) assert.throws(() => review(entries), /Untrusted/);
-  for (const list of [text + text, text + text.toUpperCase(), text.replace("x64", "arm64"),
-    text.replace(runtime, sha("other")), text.replace("win-x64", "../win-x64"), text.trim()]) {
+  for (const list of [text + "\n", text + text, text + text.toUpperCase(), text.replace("x64", "arm64"),
+    text.split("\n")[0] + "\n", text.split("\n")[1] + "\n", text.replace(/^[a-f0-9]+/, runtime),
+    text.replace(/\n[a-f0-9]+/, "\n" + runtime), text.replace("win-x64", "../win-x64"), text.trim()]) {
     assert.throws(() => review(rows, list), /Untrusted/);
   }
   assert.throws(() => review(rows, text, sha("other")), /Untrusted/);

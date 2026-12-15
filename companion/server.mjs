@@ -79,6 +79,14 @@ function secret() {
   return randomBytes(32).toString("hex");
 }
 
+// Only compare canonical, fixed-width tokens. Hex decoding by itself
+// accepts truncated input and would also accept a different letter case.
+function matchesConfirmation(expected, supplied) {
+  const valid = value => typeof value === "string" && value.length === 64 && /^[0-9a-f]+$/.test(value);
+  return valid(expected) && valid(supplied) &&
+    timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(supplied, "hex"));
+}
+
 function send(response, status, payload) {
   response.statusCode = status;
   response.setHeader("cache-control", "no-store");
@@ -523,7 +531,8 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
     if (authorize(request) !== authorization) throw new RequestError(401, "Pair this browser again.");
     assertRoomForPublication();
     const prepared = authorization.publication;
-    if (!prepared || prepared.cid !== body.cid || prepared.confirmation !== body.confirmation || prepared.expires <= Date.now()) {
+    if (!prepared || prepared.cid !== body.cid || prepared.expires <= Date.now() ||
+        !matchesConfirmation(prepared.confirmation, body.confirmation)) {
       throw new RequestError(409, "Review the feed again to get a fresh publication confirmation.");
     }
     authorization.publication = null;
@@ -639,7 +648,8 @@ export async function startCompanion({ siteOrigin, kuboOrigin, phrase, port = CO
         return send(response, 200, { ...observed, cid, confirmation });
       }
       const intent = authorization.intent;
-      if (!intent || intent.identity !== cidIdentity(cid) || intent.expires <= Date.now() || intent.confirmation !== body.confirmation) {
+      if (!intent || intent.identity !== cidIdentity(cid) || intent.expires <= Date.now() ||
+          !matchesConfirmation(intent.confirmation, body.confirmation)) {
         throw new RequestError(409, "Open a fresh confirmation for this CID before pinning.");
       }
       authorization.intent = null;

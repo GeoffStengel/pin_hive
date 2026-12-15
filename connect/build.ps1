@@ -1,12 +1,19 @@
 #Requires -Version 7.2
 param(
   [Parameter(Mandatory)][string]$RuntimeDirectory,
+  [Parameter(Mandatory)][string]$RuntimeDistribution,
   [switch]$VerifyReproducibility,
   [switch]$OperationalAcceptance,
   [switch]$IncludeWebsiteTrial = $true
 )
 
 $ErrorActionPreference = 'Stop'
+if ($env:NODE_OPTIONS -or $env:NODE_PATH -or $env:NODE_V8_COVERAGE -or $env:NODE_COMPILE_CACHE -or
+    $env:OPENSSL_CONF -or $env:OPENSSL_MODULES -or $env:NODE_EXTRA_CA_CERTS -or
+    $env:NODE_REDIRECT_WARNINGS -or $env:NODE_DEBUG -or $env:NODE_DEBUG_NATIVE -or $env:SSLKEYLOGFILE -or
+    $env:DOTNET_STARTUP_HOOKS -or $env:DOTNET_ADDITIONAL_DEPS -or $env:DOTNET_SHARED_STORE -or
+    $env:CORECLR_ENABLE_PROFILING -or $env:COR_ENABLE_PROFILING -or $env:DOTNET_ENABLE_PROFILING -or
+    $env:ESBUILD_BINARY_PATH) { throw 'Clean build environment required' }
 if ($OperationalAcceptance -and (!$IncludeWebsiteTrial -or !$VerifyReproducibility)) {
   throw 'Private acceptance requires both local website and reproducibility checks.'
 }
@@ -47,7 +54,7 @@ $websiteSources = @(
   'images/pin_hive_logo_128.png','js/json-input.js','js/cid.js','js/vendor/ethereum-and-cid.js'
 )
 if ($IncludeWebsiteTrial) { $nativeSources += 'WebsiteConnection.cs' }
-if ($IncludeWebsiteTrial) { $nativeSources += @('OperationalHost.cs','OperationalAccess.cs','PrivateStorage.cs') }
+if ($IncludeWebsiteTrial) { $nativeSources += @('OperationalHost.cs','OperationalAccess.cs','PrivateStorage.cs','StorageBinding.cs') }
 
 function Assert-PlainPath([string]$path, [bool]$directory = $false) {
   $item = Get-Item -LiteralPath $path -Force
@@ -68,8 +75,28 @@ function Assert-Digest([string]$path, [string]$expected) {
 function File-Hash([string]$path) { (Get-FileHash -LiteralPath $path).Hash }
 function Bytes-Hash([byte[]]$bytes) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) }
 
+# These checks identify the approved host. Start a clean process from a
+# separately verified path, since startup hooks would run before this script.
+$hostHashes = [ordered]@{
+  'pwsh.exe' = 'F2833E07A5A7D59153FFC63DB83BD6B62F6C63FFD8B5B5099A2FEADF6B605336'
+  'System.Management.Automation.dll' = '59DFF4693DDA77F09166BF2BF1DD982F8C6C826FA1E7379990CE985E9E8D2E4D'
+  'coreclr.dll' = '606465533979071E8A38855CA5A7CB581DD02C810B77879857920250B063AC7B'
+  'hostfxr.dll' = 'BE21F1CB81F19454F7E5F5D599E69BC240E8087E3C527A453B2CAF2AF96814D2'
+  'hostpolicy.dll' = '8ED8431EEC0D2F299AF81AD2A61F46AC8A2F6FD2EA6506AD8117CB2CFF250797'
+}
+if ([Environment]::ProcessPath -ne (Join-Path $PSHOME 'pwsh.exe') -or
+    [Management.Automation.PSObject].Assembly.Location -ne (Join-Path $PSHOME 'System.Management.Automation.dll')) {
+  throw 'Unexpected PowerShell host.'
+}
+foreach ($name in $hostHashes.Keys) { Assert-Digest (Join-Path $PSHOME $name) $hostHashes[$name] }
+
 $RuntimeDirectory = (Resolve-Path -LiteralPath $RuntimeDirectory).Path
 foreach ($file in $runtimeFiles.Keys) { Assert-Digest (Join-Path $RuntimeDirectory $file) $runtimeFiles[$file] }
+$proof = Join-Path $PSScriptRoot 'packaging/verify-runtime.ps1'
+Assert-Digest $proof '088DC1695DE53AC593EC5A37204E7BCF543588FD576879D2D6E97D2B2BCBBFE9'
+if ((& $proof -Distribution $RuntimeDistribution -RuntimeDirectory $RuntimeDirectory) -cne 'verified-node-26.15.0-zip-members') {
+  throw 'Runtime distribution check failed'
+}
 # Offline consistency only. Reading the embedded certificate does not verify
 # its signature, revocation, timestamp or the upstream signed release list.
 $runtimePath = Join-Path $RuntimeDirectory 'runtime/node.exe'
@@ -94,9 +121,14 @@ foreach ($file in $noticeFiles.Keys) { Assert-Digest $noticeFiles[$file] $notice
 $tools = Join-Path $project 'node_modules/@esbuild/win32-x64/esbuild.exe'
 Assert-Digest $tools 'C7BEE37877D0AA6A046E52783FA0A2CF1A9CE5579D68BB3083BDA99D4BFF18EF'
 foreach ($dll in $toolHashes.Keys) {
+  Assert-Digest (Join-Path $PSHOME $dll) $toolHashes[$dll]
+}
+foreach ($dll in $toolHashes.Keys) {
   $file = Join-Path $PSHOME $dll
-  Assert-Digest $file $toolHashes[$dll]
-  Add-Type -Path $file
+  Add-Type -LiteralPath $file
+  $assemblyName = [IO.Path]::GetFileNameWithoutExtension($dll)
+  $loaded = @([AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.GetName().Name -eq $assemblyName })
+  if ($loaded.Count -ne 1 -or $loaded[0].Location -ne $file) { throw 'Unexpected compiler binding.' }
 }
 $framework = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319'
 [Microsoft.CodeAnalysis.MetadataReference[]]$references = foreach ($dll in $referenceHashes.Keys) {
@@ -111,16 +143,51 @@ foreach ($file in $nativeSources) { Assert-PlainPath (Join-Path $PSScriptRoot "n
 foreach ($file in $observerSources) { Assert-PlainPath (Join-Path $project $file) }
 if ($IncludeWebsiteTrial) {
   foreach ($file in $websiteSources) { Assert-PlainPath (Join-Path $project $file) }
+  # Re-review any change to provider destinations, activation or volume authority.
+  Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalAccess.cs') '3A62BBE340D2594707D1A18A4C90935B9371132D4A5083ECEB9DA5B5990EBBA9'
+  Assert-Digest (Join-Path $PSScriptRoot 'native/StorageBinding.cs') '041EAAF5A07A3675CB418AD6945DF52FA54F697219FE80C127AD58E4B3A6BC2F'
+  Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalHost.cs') 'AF3DBAB7442575D83A8F9DCBAA8E0C2C30DF80F4DBE7A908C3D6E47EFE3A1438'
+  Assert-Digest (Join-Path $PSScriptRoot 'native/WebsiteConnection.cs') '4374278AD5314E886CA769F33E0DB4788E46F086ADCDCE9639F9561AB59644DB'
+  Assert-Digest (Join-Path $PSScriptRoot 'native/PrivateStorage.cs') 'FE409913ECA541FBAC9165C66AF6F033D2C447428F51257FCDAAE825D3B83658'
+  Assert-Digest (Join-Path $PSScriptRoot 'observer/windows-host.mjs') '68327B486EB70E2951CD257B606BFDC427A27194A032BE7CDF3270881F70501F'
+  Assert-Digest (Join-Path $PSScriptRoot 'observer/operations.mjs') '76961F759FBEF268455A3E3EF1A75A6A7C8E148F15F1F0D28BEEFB090DE6578A'
+  Assert-Digest (Join-Path $PSScriptRoot 'observer/review.mjs') 'A4562284FFB60DD04CA6264B2EF0CD62640A56FE9EE052BE65917DA1EA3508AB'
   $definition = Join-Path $PSScriptRoot 'packaging/operational.json'
-  Assert-Digest $definition '6740F008931AF78F7FD41874FEF3DC5BA12B18D8BFEB6CFC98CEE1F550D76AFB'
+  Assert-Digest $definition '43E93CA17912FCEF26FF5294FDAC495F7E2CAE643FED5EB3951C729B66778949'
   $operational = Get-Content -LiteralPath $definition -Raw | ConvertFrom-Json
-  foreach ($file in $operational.sources) { Assert-PlainPath (Join-Path $project $file) }
+  # Bind script imports and both compiler graphs before executing either bundler or packer.
+  $inputs = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+  foreach ($file in $nativeSources) { [void]$inputs.Add("connect/native/$file") }
+  foreach ($file in ($observerSources + $websiteSources + $operational.sources + @(
+    'connect/website/development.mjs','connect/website/package-local.mjs','tools/release.mjs',
+    'package.json','package-lock.json'
+  ))) { [void]$inputs.Add($file) }
+  $rows = foreach ($file in $inputs) {
+    $path = Join-Path $project $file
+    Assert-PlainPath $path
+    "$file $(File-Hash $path)"
+  }
+  $sourceHash = Bytes-Hash ([Text.Encoding]::UTF8.GetBytes(($rows -join "`n")))
+  if ($sourceHash -cne '6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614') {
+    throw 'Unreviewed Connect source inputs.'
+  }
 }
 $version = (Get-Content -LiteralPath (Join-Path $project 'package.json') -Raw | ConvertFrom-Json).version
-if ($IncludeWebsiteTrial -and ($operational.assembly -cne "$version.41" -or $operational.production -ne $false)) { throw 'Unexpected operational policy' }
+if ($IncludeWebsiteTrial -and ($operational.assembly -cne "$version.49" -or $operational.production -ne $false)) { throw 'Unexpected operational policy' }
 if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Unexpected application version.' }
-$compatibility = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'kubo-compatibility.json') -Raw | ConvertFrom-Json
+$matrix = Join-Path $PSScriptRoot 'kubo-compatibility.json'
+Assert-Digest $matrix '24581BBF8E5A447A59D23A4733C1DEDBF850E0584BE4F4C89D1450DB3170C2D4'
+$compatibility = Get-Content -LiteralPath $matrix -Raw | ConvertFrom-Json
+$desktop = $compatibility.windowsX64
+foreach ($restriction in 'cacheGrantEnforcesOffline','recursivePinRespectsOffline','ownerImportQualified','ownerLocalExportQualified') {
+  if ($desktop.$restriction -isnot [bool] -or $desktop.$restriction) { throw 'Requalify daemon behavior before changing content access' }
+}
+if ($desktop.operationalQualified -ne $false -or $desktop.sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or
+    $desktop.relativeImage -cnotmatch '\APrograms\\[a-zA-Z0-9. _\\-]+\\ipfs\.exe\z' -or $desktop.relativeImage.Contains('..')) {
+  throw 'Review Desktop binding'
+}
 $observerProfiles = @($compatibility.versions.PSObject.Properties | Where-Object { $_.Value.profile -ceq 'desktop-rpc-v1' -and $_.Value.connectRead -is [bool] -and $_.Value.connectRead })
+if ($observerProfiles.Count -ne 1 -or $observerProfiles[0].Name -cne $desktop.kubo) { throw 'Invalid Desktop version binding' }
 $observerVersions = @($observerProfiles | ForEach-Object {
   if ($_.Name -cnotmatch '\A[0-9]{1,3}(\.[0-9]{1,3}){2}\z') { throw 'Unexpected qualified Kubo version.' }
   '"' + $_.Name + '"'
@@ -148,14 +215,19 @@ function Build-Observer([string]$output, [string]$graph) {
   Assert-BundleGraph $graph $observerSources @('node:crypto','node:http','node:timers/promises')
 }
 
+function Get-VerifiedWebsiteAssets {
+  $assets = & $runtimePath '--permission' '--allow-fs-read=.' '--no-addons' '--no-global-search-paths' 'connect/website/package-local.mjs' $operational.assetDigest
+  if ($LASTEXITCODE -ne 0 -or $assets -isnot [string] -or $assets -cnotmatch '\A"[A-Za-z0-9+/=]+"\z') {
+    throw 'PinHive asset preparation failed.'
+  }
+  return $assets
+}
+
 function Build-WebsiteTrial([string]$output, [string]$graph) {
   & $tools 'connect/website/worker.mjs' '--bundle' '--platform=node' '--target=node26' '--format=cjs' '--minify' '--loader:.html=text' '--loader:.css=text' '--loader:.txt=text' '--loader:.png=dataurl' "--outfile=$output" "--metafile=$graph"
   if ($LASTEXITCODE) { throw 'Website trial bundling failed.' }
   Assert-BundleGraph $graph $websiteSources @('node:crypto','node:events','node:http','node:zlib')
-  $assets = & (Join-Path $RuntimeDirectory 'runtime/node.exe') 'connect/website/package-local.mjs'
-  if ($LASTEXITCODE -ne 0 -or $assets -cnotmatch '\A"[A-Za-z0-9+/=]+"\z') {
-    throw 'PinHive asset preparation failed.'
-  }
+  $assets = Get-VerifiedWebsiteAssets
   $bundle = "const PINHIVE_LOCAL_SITE = $assets;`n" + [IO.File]::ReadAllText($output)
   if ([Text.Encoding]::UTF8.GetByteCount($bundle) -gt 1048576) { throw 'Website worker exceeds its verified size limit.' }
   [IO.File]::WriteAllText($output, $bundle)
@@ -165,8 +237,7 @@ function Build-OperationalWorker([string]$output, [string]$graph) {
   & $tools $operational.entry '--bundle' '--platform=node' '--target=node26' '--format=cjs' '--minify' '--tree-shaking=true' '--define:PINHIVE_PACKAGED=true' "--outfile=$output" "--metafile=$graph"
   if ($LASTEXITCODE) { throw 'Operational worker bundling failed.' }
   Assert-BundleGraph $graph $operational.sources $operational.builtins
-  $assets = & (Join-Path $RuntimeDirectory 'runtime/node.exe') 'connect/website/package-local.mjs' $operational.assetDigest
-  if ($LASTEXITCODE -or $assets -cnotmatch '\A"[A-Za-z0-9+/=]+"\z') { throw 'Invalid embedded asset map' }
+  $assets = Get-VerifiedWebsiteAssets
   $code = [IO.File]::ReadAllText($output)
   if ($code -match 'node:child_process|node:fs|native\.ps1|pin-recursive-fixture|--repo-dir|pinQualification') { throw 'Unexpected worker capability' }
   $bundle = "const PINHIVE_LOCAL_SITE = $assets, PINHIVE_ASSET_DIGEST = '$($operational.assetDigest)';`n" + $code
@@ -175,13 +246,15 @@ function Build-OperationalWorker([string]$output, [string]$graph) {
 }
 
 function Compile-Native([string]$observerHash, [string]$websiteHash) {
-  $parse = [Microsoft.CodeAnalysis.CSharp.CSharpParseOptions]::Default
+  $parse = [Microsoft.CodeAnalysis.CSharp.CSharpParseOptions]::Default.WithPreprocessorSymbols([string[]]@('REVIEWED_DESKTOP'))
   $identity = "internal static class BuildIdentity { internal const string Version = `"$version`", Runtime = `"$runtimeHash`", Observer = `"$observerHash`"; }"
   $identity = $identity.TrimEnd('}') + "internal static bool QualifiedKubo(string version) { return System.Array.IndexOf(new string[] { $($observerVersions -join ',') }, version) >= 0; } internal static bool LegacyKubo(string version) { return System.Array.IndexOf(new string[] { $($legacyVersions -join ',') }, version) >= 0; } }"
+  $identity = $identity.TrimEnd('}') + ('internal const string DesktopImage = @"{0}", DesktopDigest = "{1}"; ' -f $desktop.relativeImage,$desktop.sha256) + '}'
   if ($websiteHash) {
     $policy = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'website/session-policy.json') | ConvertFrom-Json
-    $parse = $parse.WithPreprocessorSymbols([string[]]@('WEBSITE_TRIAL'))
+    $parse = $parse.WithPreprocessorSymbols([string[]]@('WEBSITE_TRIAL','REVIEWED_DESKTOP'))
     $enabled = if ($OperationalAcceptance) { 'true' } else { 'false' }
+    $identity = $identity.TrimEnd('}') + "internal static readonly bool OwnerLocalExportQualified = $($desktop.ownerLocalExportQualified.ToString().ToLowerInvariant()), OwnerImportQualified = $($desktop.ownerImportQualified.ToString().ToLowerInvariant()); }"
     $identity = $identity.TrimEnd('}') + "internal const string Operations = `"$operationsHash`"; internal static readonly bool Operational = $enabled; }"
     $identity = $identity.TrimEnd('}') + "internal const string Website = `"$websiteHash`"; internal const int ApprovalMs = $([int]$policy.approvalMs); }"
   }
@@ -192,9 +265,9 @@ function Compile-Native([string]$observerHash, [string]$websiteHash) {
 [assembly: System.Reflection.AssemblyDescription("$description")]
 [assembly: System.Reflection.AssemblyProduct("PinHive Connect")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Geoff Stengel")]
-[assembly: System.Reflection.AssemblyVersion("$version.41")]
-[assembly: System.Reflection.AssemblyFileVersion("$version.41")]
-[assembly: System.Reflection.AssemblyInformationalVersion("$version.41")]
+[assembly: System.Reflection.AssemblyVersion("$version.49")]
+[assembly: System.Reflection.AssemblyFileVersion("$version.49")]
+[assembly: System.Reflection.AssemblyInformationalVersion("$version.49")]
 "@
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($metadata, $parse, 'Product.cs', [Text.Encoding]::UTF8)
     foreach ($file in $nativeSources) {
@@ -242,7 +315,10 @@ Assert-PlainPath $buildRoot $true
 $scratch = Join-Path $buildRoot ([Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
 Push-Location -LiteralPath $project
+$runtimeLock = $null
 try {
+  $runtimeLock = [IO.File]::OpenRead($runtimePath)
+  Assert-Digest $runtimePath $runtimeHash
   $worker = Join-Path $scratch 'observer.cjs'
   Build-Observer $worker (Join-Path $scratch 'graph.json')
   $observerHash = File-Hash $worker
@@ -278,6 +354,7 @@ try {
   $hashes = $runtimeFiles + $noticeHashes + [ordered]@{'observer.cjs' = $observerHash; 'PinHiveConnect.exe' = $launcherHash}
   if ($IncludeWebsiteTrial) { $hashes['website.cjs'] = $websiteHash }
   if ($IncludeWebsiteTrial) { $hashes['operations.cjs'] = $operationsHash }
+  if ($OperationalAcceptance -and (Test-Path -LiteralPath $payload)) { throw 'Fresh private output required.' }
   if (!(Test-Path -LiteralPath $payload)) {
     $staging = Join-Path $scratch 'payload'
     New-Item -ItemType Directory -Path $staging | Out-Null
@@ -310,6 +387,7 @@ try {
   Write-Host ("Connect build stopped: " + $_.Exception.Message)
   throw
 } finally {
+  if ($runtimeLock) { $runtimeLock.Dispose() }
   Pop-Location
   Assert-PlainPath $scratch $true
   if ((Split-Path -Parent (Resolve-Path -LiteralPath $scratch).Path) -cne $buildRoot) { throw 'Unexpected scratch directory location.' }

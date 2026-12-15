@@ -31,6 +31,26 @@ async function fixture(fault="",input=frame){
     const sequence=++proofs;
     assert.equal(fields[0],"b".repeat(64));
     assert.equal(fields[2],String(sequence));
+    if(scoped&&require.main===module){
+      assert.equal(fields[3],"owner");
+      const index=["version","identity","traffic","roots","direct","repository"].indexOf(fields[4]);
+      assert.ok(index>=0&&index<allowed.length);
+      calls.push({path:allowed[index],native:true});
+      if(fault==="lostHost")return stdin.emit("end");
+      const json=JSON.stringify([{Version:"0.43.1"},{ID:peer},
+        {TotalIn:now?910:10,TotalOut:now?32:0,RateIn:0,RateOut:0},
+        {Keys:{[cid]:{Type:"recursive"}}},{Keys:{[peer]:{Type:"direct"}}},{RepoSize:300,StorageMax:400}][index]);
+      const data=Buffer.from("250 "+(json.length+150)+"\n"+json).toString("base64");
+      const ack=[fault==="wrongChannel"?"d".repeat(64):fields[0],"verified",
+        fault==="wrongSequence"?0:sequence,fault==="wrongClient"?"49001":"owner",
+        fault==="denied"||fault==="revoked"&&index===5?"denied":fault==="missingKey"?"":fault==="badKey"?"!":data];
+      if(fault==="extraField")ack.push("extra");
+      const response=ack.join("|")+"\r\n";
+      stdin.emit("data",Buffer.from(response.slice(0,21)));
+      if(fault==="partialProof")return stdin.emit("end");
+      if(!["wrongChannel","wrongClient","wrongSequence","missingKey","badKey","extraField"].includes(fault))sent++;
+      return stdin.emit("data",Buffer.from(response.slice(21)));
+    }
     assert.equal(fields[3],String(49000+sequence));
     assert.equal(fields[4],["version","identity","traffic","roots","direct","repository"][allowed.indexOf(calls.at(-1).path)]);
     assert.equal(sent,sequence-1);
@@ -48,6 +68,7 @@ async function fixture(fault="",input=frame){
   };
   stdout.end=fn=>fn();
   function request(options,receive){
+    if(scoped&&require.main===module){unsafeOutput=true;finished();throw Error("Worker opened scoped socket");}
     calls.push(options);
     const index=allowed.indexOf(options.path),r=new EventEmitter(),res=new EventEmitter();
     const reply=[{Version:fault==="version"?"1.0.0":fault==="legacy"?"0.36.0":"0.43.1"},
@@ -66,6 +87,10 @@ async function fixture(fault="",input=frame){
       headersDistinct:{"content-type":["application/json"]},
       socket:{remoteAddress:"127.0.0.1",remotePort:fault==="wrongPort"?80:5001,bytesRead:bytes.length+150,bytesWritten:152}});
     r.destroy=error=>r.emit("error",error);
+    r.method=options.method;r.path=options.path;
+    r.getHeaders=()=>({host:"127.0.0.1:5001",accept:options.headers.Accept,
+      "content-length":options.headers["Content-Length"],"accept-encoding":options.headers["Accept-Encoding"],
+      connection:options.headers.Connection});
     r.setHeader=(name,value)=>{
       headers++;
       assert.ok(scoped&&proofs===headers&&sent===headers-1&&current===r.socket);
@@ -96,13 +121,14 @@ async function fixture(fault="",input=frame){
   await done;
   assert.ok(!unsafeOutput,"Unexpected observer output");
   for(const o of calls){
+    if(o.native){assert.ok(scoped&&allowed.includes(o.path));continue;}
     assert.ok(!Object.keys(o.headers).some(h=>h.toLowerCase()==="authorization"));
     assert.equal(o.host,"127.0.0.1");assert.equal(o.port,5001);assert.equal(o.method,"POST");
     assert.equal(o.agent,false);assert.equal(o.headers["Content-Length"],"0");assert.ok(allowed.includes(o.path));
   }
   assert.ok(!JSON.stringify(out).includes(peer)&&!JSON.stringify(out).includes(cid)&&!JSON.stringify(out).includes(sha(peer)));
   assert.ok(!JSON.stringify(out).includes(syntheticReadKey));
-  assert.equal(headers,scoped?sent:0);
+  assert.equal(headers,scoped&&require.main!==module?sent:0);
   return {out,order:calls.map(o=>allowed.indexOf(o.path)),exitCode,proofs,sent};
 }
 if(require.main!==module){
@@ -110,14 +136,14 @@ if(require.main!==module){
   assert.equal(sha(Buffer.from(code)),"ce45e5bb5175cfb1e03e8b8f8a4848e8b417f92071354a2e6925a74ac4c60a4b");
   module.exports=fixture;
 }else{
-test("read credentials require a live per-socket proof and never fall back", {timeout:5000}, async()=>{
+test("scoped observer accepts only fixed owner responses and never opens a socket", {timeout:5000}, async()=>{
   const full=await fixture("",scopedFrame);
   assert.equal(full.sent,6);assert.equal(full.exitCode,0);
   assert.match(full.out.at(-1),/^result\|/);
   const denied=await fixture("denied",scopedFrame);
   assert.equal(denied.sent,1);assert.deepEqual(denied.out,["error|access"]);
   for(const fault of ["wrongClient","wrongChannel","wrongSequence","missingKey","unexpectedKey","badKey","extraField","partialProof","lostHost","earlyBytes","closedSocket"]){
-    const attempt=await fixture(fault,fault==="unexpectedKey"?frame:scopedFrame);
+    const attempt=await fixture(fault,["unexpectedKey","earlyBytes","closedSocket"].includes(fault)?frame:scopedFrame);
     assert.equal(attempt.proofs,1);assert.equal(attempt.sent,0);
     assert.deepEqual(attempt.order,[0]);
     const socketFailure=fault==="earlyBytes"||fault==="closedSocket";

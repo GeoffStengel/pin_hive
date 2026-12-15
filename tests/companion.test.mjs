@@ -591,6 +591,45 @@ test("queries all local pin types offline and distinguishes unknown lookups from
     .every(({ query }) => query.type === "all" && query.offline === "true" && query.arg === cid));
 });
 
+for (const publication of [false, true]) {
+  test("confirmation validation and expiry protect " + (publication ? "feed publication" : "pinning"), async t => {
+    const { pair, intent, pin, send, fake } = await fixture(t);
+    const token = await pair();
+    const prepare = async () => {
+      if (!publication) return intent(token);
+      const response = await send("/feed-publication-intent", {
+        method: "POST", token, body: (await signedFeed()).text
+      });
+      assert.equal(response.status, 200);
+      const { cid, confirmation } = response.body;
+      return { cid, confirmation };
+    };
+    const submit = body => publication ? send("/feed-publication", { method: "POST", token, body }) : pin(token, body);
+    const approved = await prepare();
+    const key = approved.confirmation;
+    const flip = c => c === "0" ? "1" : "0";
+    const before = fake.calls.length;
+    for (const confirmation of ["", key.slice(1), key + "0", key + "\n", "A" + key.slice(1),
+        "é" + key.slice(1), "g" + key.slice(1), flip(key[0]) + key.slice(1),
+        key.slice(0, 63) + flip(key[63]), null, 42, [key]]) {
+      const result = await submit({ ...approved, confirmation });
+      assert.equal(result.status, typeof confirmation === "string" ? 409 : 400);
+    }
+    assert.equal(fake.calls.length, before);
+    const now = Date.now();
+    const clock = t.mock.method(Date, "now", () => now + 120_000);
+    assert.equal((await submit(approved)).status, 409);
+    assert.equal(fake.calls.length, before);
+    clock.mock.restore();
+    const next = await prepare();
+    assert.equal((await submit(approved)).status, 409);
+    assert.equal((await submit(next)).status, 200);
+    const count = fake.calls.length;
+    assert.equal((await submit(next)).status, 409);
+    assert.equal(fake.calls.length, count);
+  });
+}
+
 test("manual one-use CID confirmation invokes one recursive pin and then verifies it through Kubo", async (t) => {
   const { pair, intent, pin, fake } = await fixture(t);
   const token = await pair();

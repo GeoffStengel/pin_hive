@@ -1,5 +1,115 @@
 # PinHive development handoff
 
+## December 15 · Mobile comparison
+
+Run `bash tools/preview.sh themes` from the app root in Git Bash. See [preview instructions](RELEASE.md#synthetic-moop-preview). The three palettes, touch layouts and selector are confined to offline preview and synthetic tests. Owner design choice pending. No distributed assets, authority, approval pins or build proposals changed. Windows qualification remains the priority. The [opening review](CONNECT_OPENING_REVIEW.md) and its NO-GO decisions still apply. Gate B deferred and unpassed. Public release on HOLD.
+
+- Edge 158 offline passed 42 selected browser cases including five theme tests, plus eight current public-profile cases. Eleven selected release/distribution checks passed. No failures or skips in the selection. Excluded historical packet, retained website and new-build checks. Both Windows folders remain historical. No OS or live acceptance.
+- Checked all three palettes at 320, 360, 375, 390, 414, 430, 768, 1024, 1280, 1440 and 1920 CSS px across public routes, help, signed fixture readings, inspection and receipts. Fixed undersized guest links, excessive landscape header height, missing reload notices and outer frame scrolling. Repeated all five theme tests after the scroll correction. At 390 × 844 the tabs now end at 844 after directory scrolling, previously 674. Also exercised focus return, short screens, long input, keyboard selection, reduced motion, reload fallback and sandbox isolation.
+- Sampled text token contrast minima were 6.89, 6.37 and 6.22 to one in selector order. Theme CSS added 13,729 decoded bytes in memory. One offline sample measured 438 ms regular and 565 ms themed to DOMContentLoaded, with 101.4 ms for 30 palette changes including computed style reads. No production cost or speed inference. On-screen keyboard overlap, cutouts, assistive technology and phone rendering still need device review.
+
+Only `tools/preview.sh`, `tools/preview-access.mjs`, `tests/browser.test.mjs`, `tests/distribution.test.mjs`, `docs/RELEASE.md`, `docs/CHANGELOG.md` and this handoff changed for this comparison. Screenshots stay outside the repository.
+
+## December 15 · Offline opening prototype and commitment review
+
+**Local development GO. Registration, builds, native execution and beta NO-GO pending separate decisions. Gate B deferred and unpassed. Public release on HOLD.** See the [qualification review](CONNECT_OPENING_REVIEW.md) for the exact provisional hashes, Windows plan and changed files. Preserve both 114522d8e74855a7 builds, all prior evidence and the active approval pins.
+
+Run `bash tools/preview.sh opening` in Git Bash for a guest-only, inert Connect button. No protocol dispatch or installation. Real pairing remains app-first. Fixed near-100% measurement display, improved first visit and clarified the two native approval decisions. Offline selection included 306 distinct cases with 304 passes, one opt-in skip and one retained source commitment failure. Independent local asset comparison also rejected current bytes against the old pin.
+
+Next decision is owner review of three changed source inputs and eight local routes before any pin update. No new candidate or production access. The two High operational risks still require independent Windows and disposable daemon evidence. The primary-machine trial remains suspended.
+
+## December 15 · Integrated review, phases 5–8
+
+**Offline development GO. Native execution and beta NO-GO. Feature freeze active. Gate B deferred and unpassed. Public release on HOLD.** See the [integrated owner review](INTEGRATED_REVIEW_2026-12-15.md) for the findings, evidence, limits and decisions. Both Connect 0.9.37.49 builds (114522d8e74855a7) remain historical and predate current website corrections. The MSI trial remains suspended.
+
+Signed Edge cases covered refresh, monitoring, root selection, refusal, capacity, preservation, duplicate prevention, revocation and interrupted receipt recovery. Corrected whole-root scope, stale outcomes, traffic and record wording, touch spacing, repository path safeguards and prospective review labels. Of 375 distinct selected cases, 371 passed, three skipped and one failed on unreviewed Connect inputs. Independent in-memory verification also rejected the changed local assets. No approval pins were replaced.
+
+Next, review current source and embedded asset changes before any separately approved candidate. Retain app-first pairing while the public entry decision is pending. Native ownership, storage, recovery, Desktop and Web UI behavior, live providers and production hosting remain unqualified.
+
+## December 15 · Website 0.9.37 developer preview, phase 4
+
+**Offline pairing and revocation passed. Feature freeze active. Gate B deferred and unpassed. Public release on HOLD.** Both preserved private Connect 0.9.37.49 builds (114522d8e74855a7) predate the website and local status client changes. No native execution or packaging.
+
+The [public connection panel](../js/public-pinning.js) now explains the app-initiated handoff and code check. Updated only the current public adapter commitment. The [local status client](../connect/website/status.js.txt) explains malformed launches and removes late connection fragments before reload. The [signed fixture](../connect/tests/signed-session.mjs) now carries terminal frames and observes cancellation for the lifetime of the review stream.
+
+Final runs passed 9 [offline Edge cases](../tests/browser.test.mjs) and 8 [signed session](../connect/tests/archive.mjs), hosted entry and profile checks. Covered unpaired and unavailable states, decline, approval, expiry, competing tabs, independent MOOP and local gates, authorized fixture reads, changed node, lost stream, reload, revocation and fresh approval. Wrong origins, hosts, proofs and old signed requests were refused. The public site remains a guide. Only the app-opened local tab can pair. Owner decisions, clocks and node data were simulated. Native dialogs, real loopback transport and production HTTPS remain unqualified.
+
+Next exercise signed read-only monitoring with changing synthetic readings. Compare overall node traffic with PinHive accounting, then check stale readings, refresh and revocation.
+
+## December 14 · Website 0.9.37 developer preview, phase 3
+
+**Offline CID viewer passed. Feature freeze active. Gate B deferred and unpassed. Public release on HOLD.** Both retained private Windows builds of Connect 0.9.37.49 (114522d8e74855a7) predate the website corrections through phase 3. Preserve them and their original qualification evidence. No package, commitment or activation changes.
+
+The [viewer](../js/viewer.js) now checks supported CIDs and path components before file selection or a Connect request. It identifies in-memory verification, cache inspection and Connect retrieval separately. None establishes a local pin. The [operator preview](../tools/preview-access.mjs) marks generated examples in the panel, clears stale labels on exit or replacement and disables its unavailable personal file controls.
+
+Final filtered [Edge run](../tests/browser.test.mjs) passed all 16 viewer and signed in-memory cases. Coverage included simulated clipboard events and browser edits, CIDv0/v1, nested navigation, seven widths from 320 to 1440 px, keyboard focus, text, PNG, JPEG, static sites, script fallback, inert source, unsupported bytes without download, cancellation, stale results, retry and MOOP access loss. The isolated frame denied parent and storage access. Edge also denied Playwright's own service-worker probe in that frame. The signed fixture recorded separate consent for cache inspection and retrieval plus local readback. All five [parser and sanitizer tests](../tests/viewer.test.mjs) passed.
+
+No OS clipboard access, real node, wallet, live retrieval, preservation or native execution. Next exercise the website's signed session in memory from an unpaired state through denial, approval and revocation. Verify that the old session loses access before any node operation.
+
+## December 14 · Website 0.9.37 developer preview, phases 1 and 2
+
+**Offline Edge preview passed. Feature freeze active. Gate B deferred and unpassed. Public release on HOLD.** The latest operator decision suspends the MSI sign-out and isolation trial. Both private Connect 0.9.37.49 builds (114522d8e74855a7) remain preserved outside the repository. Neither ran. The public source has since changed. Preserve the original evidence and keep application execution separate.
+
+Used [the synthetic preview](RELEASE.md#synthetic-moop-preview) with the approved runtime and installed Edge 158.0.4370.61. Changes to plan inputs now clear obsolete save and validation notices. The public guide distinguishes MOOP eligibility from node authority, explains the separate local tab and avoids implying that public traffic readings exist. The current public adapter has a new exact source digest. Historical verification of the earlier .37 website requires its exact retained manifest and matching contents. Leave native source and asset commitments frozen pending a separate package review.
+
+Final focused checks passed in [browser.test.mjs](../tests/browser.test.mjs) (four operator cases), [public-candidate.test.mjs](../tests/public-candidate.test.mjs) (three wallet-enabled, preview-only cases covering 70 navigation layouts, 48 walkthrough layouts and access revocation), and [release.test.mjs](../tests/release.test.mjs) (three read-only checks). No real wallet, live service, local node, installer or production host participated. Next exercise the CID viewer's manual entry and generated directory in the offline preview when approved.
+
+## December 14 · Connect 0.9.37.49 private source
+
+**Feature freeze. Gate B deferred and unpassed. Public release on HOLD.** [Owner history and publication readback](../connect/DEVELOPMENT.md#private-windows-candidate-093749) integrated with activation closed. [Qualification](../connect/tests/NATIVE-ACCEPTANCE.md#owner-readback-qualification) used offline fixtures only. No candidate generated. The website remains wallet-enabled 0.9.37.
+
+Owner confirmed the December 11 NativeChecks.exe block. The second notification could not be located. [Both incidents](../connect/packaging/WINDOWS.md#bitdefender-review-worksheet) remain open. [Tooling and source checks](../connect/packaging/WINDOWS.md#build-only-security-decision) support requesting a narrow exception to the prior vendor-response prerequisite for [two private builds and static comparison](../connect/packaging/WINDOWS.md#reproducible-private-package-after-separate-approvals) only. No approval yet. Recheck [Node freshness](../connect/packaging/WINDOWS.md#fresh-node-issuer-results) before December 22 at 22:33 UTC or refresh. Preserve the protected payload and retired helper exclusions. Execution still needs both dispositions, independent digest approval, Kubo trust and separate owner consent. Earlier instructions below are historical.
+
+## December 14 · Connect 0.9.37.48 private source
+
+**Feature freeze. Gate B deferred and unpassed. Release on HOLD.** PinHive 0.9.37 remains wallet-enabled. [Automatic setup](../connect/DEVELOPMENT.md#private-windows-candidate-093748) covers Windows volume discovery, two fixed mainnet providers, first-use history and the private viewer route. [Disposable evidence](../connect/tests/NATIVE-ACCEPTANCE.md#automatic-setup-and-private-exercise) demonstrates a misleading repo/stat path. Require actual Windows corroboration. No new executable or installer.
+
+Next obtain [fresh status evidence](../connect/packaging/WINDOWS.md#exact-node-status-check), separate [Bitdefender dispositions](../connect/packaging/WINDOWS.md#bitdefender-review-worksheet), independent review and [private approvals](../connect/packaging/WINDOWS.md#minimal-private-approvals). The restricted folder cannot exercise content or live chain operations. Preserve the existing Gate B payload and all holds. Prior records below are historical.
+
+## December 14 · Connect 0.9.37.47 private source
+
+**Feature freeze. Gate B deferred and unpassed. Hold beta and public distribution.** The owner approved application-scoped control. Use [stock session approval and protected allowances](../connect/DEVELOPMENT.md#private-windows-candidate-093747), [shared-block measurements](../connect/tests/NATIVE-ACCEPTANCE.md#stock-rpc-and-shared-blocks) and [private approvals](../connect/packaging/WINDOWS.md#minimal-private-approvals). PinHive 0.9.37 remains wallet-enabled. No build. Earlier checkpoints below are historical.
+
+No Kubo credential issuance or restart for stock reads. Preserve existing protected installations and independent node confirmation. Both owner content gates stay false. Verify on real disposable Desktop after approval. Resolve trustworthy automatic volume and provider binding, first-use continuity, worker confinement and native accounting before content activation. No master switch for unrelated IPFS activity. Keep both antivirus holds and the independent trust review. 100 selected checks and two package tests passed. Historical helper coverage remains excluded.
+
+## December 14 · Connect 0.9.37.46 private source
+
+**Feature freeze. Gate B deferred and unpassed. Public release on HOLD.** Website 0.9.37 remains wallet-enabled. [Owner-held verified import and 83 offline checks](../connect/DEVELOPMENT.md#private-windows-candidate-093746) · [Interrupted import and offline block results](../connect/tests/NATIVE-ACCEPTANCE.md#interrupted-import-and-local-block-inspection) · [Remaining approvals](../connect/packaging/WINDOWS.md#minimal-private-approvals). Unbuilt. The new digest-bound private protocol retains legacy evidence. Never combine revisions.
+
+Native content activation stays closed. The tested grant can fetch in another mode. An interrupted import left a block without a pin. No automatic Desktop-wide enrollment, hard per-operation peer or disk quota, or Windows execution proof. Preserve the earlier evidence and both antivirus holds. No upstream contact, live configuration changes or Gate B preparation. Next useful work requires trust clearance, private build authorization and a separately approved disposable Windows exercise.
+
+## December 14 · Connect 0.9.37.45 private source
+
+**Feature freeze. Gate B deferred and unpassed. Hold all distribution.** [Current design and 81 offline tests](../connect/DEVELOPMENT.md#private-windows-candidate-093745) · [New verified CAR / GC workload and cleanup](../connect/tests/NATIVE-ACCEPTANCE.md#verified-car-import-during-garbage-collection) · [Private build and remaining approvals](../connect/packaging/WINDOWS.md). No native candidate built. Website stays wallet-enabled 0.9.37. A new private source revision separates the incompatible read protocol.
+
+Follow the independent route. The prior IPFS inquiries are archived. Do not contact maintainers or wait on upstream work. Keep the native read transport and bounded staged CAR review. Desktop enrollment, direct access confinement, authenticated local inspection, physical limits and native import remain open. No global NoFetch toggle. Require separate Desktop/Windows acceptance approval before exercising those applications. Retain the earlier trust, antivirus, signing, browser and production gates.
+
+## December 14 · Connect 0.9.37.44 private source
+
+**Hold beta and public distribution. Gate B deferred and unpassed.** [Real Kubo measurements and cleanup](../connect/tests/NATIVE-ACCEPTANCE.md#measured-kubo-results) · [Source and tests](../connect/DEVELOPMENT.md#private-windows-candidate-093744) · [Windows trust and build procedure](../connect/packaging/WINDOWS.md). The disposable lab was removed. No existing daemon was changed. No credential, key or configuration should be recovered from the experiment.
+
+The [additional private pair](../connect/tests/NATIVE-ACCEPTANCE.md#alternative-gateway-and-import-experiment) was removed. Both gateway misses transferred zero blocks but returned unusable HTTP 200 responses. Incomplete offline CAR import fetched a missing child and pinned. Keep content scopes disabled. No deployment, enrollment, host change or feature work.
+
+Historical [three unsent inquiries and A plus B proposal](../connect/DEVELOPMENT.md#enrollment-and-enforcement-decision). Keep the offline pin/import finding private. Require supported Desktop enrollment, confined authority, enforceable limits and local-only final traversal. No proxy or new daemon approved. Retain the guest, wallet, contribution and safety rules. Node provenance is resolved. [Fresh revocation evidence](../connect/packaging/WINDOWS.md#fresh-revocation-evidence), both [vendor dispositions](../connect/packaging/WINDOWS.md#bitdefender-review-worksheet), [signing eligibility](../connect/packaging/WINDOWS.md#signpath-application-brief) and separate build and execution approvals remain open.
+
+## December 14 · Connect 0.9.37.43 private source
+
+**Integrated beta on hold. Gate B deferred and unpassed.** [Verified ZIP provenance and remaining holds](../connect/packaging/WINDOWS.md#runtime-provenance) · [Source changes and 271 passing tests](../connect/DEVELOPMENT.md#private-windows-candidate-093743) · [One acceptance matrix](../connect/tests/NATIVE-ACCEPTANCE.md#integrated-beta-matrix). The .42 discrepancy is resolved for the exact ZIP member. Preserve the runtime pin, both AV cases and all existing execution restrictions. The new packaging verifier is a required source input. No build, installer, host change or new archive.
+
+Next obtain supported Desktop issuance, revocation and datastore attestation, and decide whether to require upstream mode enforcement or seek independent review of an application-enforced exception. Default remains closed. The lab procedure needs separate approval and cannot replace stock-user acceptance. No automatic edits to Desktop. Recheck Windows trust and advisories, then seek separate runtime, build and disposable execution clearance. Preserve wallet-enabled 0.9.37, the two unqualified browser integrations and restricted recovery-only 0.9.35. Earlier checkpoint notes below are historical.
+
+## December 14 · Connect 0.9.37.42 operational source
+
+The [.42 source results](../connect/DEVELOPMENT.md#private-windows-candidate-093742) predate authentication of the original ZIP. The earlier review archive and packet do not describe .43.
+
+The private path consumes existing grants, declines ambient initial access, validates volume identity and adds explicit recovery, encrypted export and observation-only reconciliation. It cannot issue grants on stock Desktop. Next establish a supported issuer, datastore mapping and an approved application-versus-daemon enforcement model. Keep the four logical capabilities, existing worker and native owner. No new broker. Run the disposable matrix and native acceptance only with separate clearance. Wallet-enabled 0.9.37 remains primary. The restricted fallback remains recovery-only. Retain both unqualified browser integrations.
+
+## December 14 · Security remediation after published ccbbb29
+
+Review the unstaged fixes against `ccbbb29ffb41a3e3202b622ae34092ef7742b91f`. [Assessment and next decisions](BETA_REVIEW.md#external-review-remediation) · [Ledger recovery](FOUNDING_HIVE.md#interrupted-ledger-writes). Website 0.9.37 and Connect 0.9.37.41 remain the reviewed versions. The previous ZIP and packet describe the earlier checkpoint. Do not reuse those hashes for these edits.
+
+Source-only Windows fixtures reproduced the four Connect failures before correction. Final main suite 152 passed. Connect 42 passed, two optional Edge tests skipped, one Windows native-helper test excluded. No real ledger, Kubo, wallet, native package or public host qualification. Keep both antivirus holds, normal activation off, Gate B deferred and unpassed, and both separate browser integration exclusions. Next decision is whether Desktop can supply enforceable narrow grants and cache-only behavior before designing automatic enrollment. No architecture, policy, credentials, dependencies, hosting, CI or distribution changes authorized here.
+
 ## December 14 · Connect 0.9.37.41 private Windows host
 
 **Read this first.** [Host and evidence](BETA_REVIEW.md#current-windows-inputs-and-remaining-work) · [Build inputs and acceptance](../connect/packaging/WINDOWS.md) · [Technical record](../connect/DEVELOPMENT.md#private-windows-host-093741). The earlier 0.9.37.40 plan and Edge hold below are historical. No binary or installer was generated. The worker is now in the source build graph. Normal activation remains off. Gate B is deferred and unpassed. Preserve all prepared materials, both antivirus holds, the retired test mechanisms and the two browser exclusions.

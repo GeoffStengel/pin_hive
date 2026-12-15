@@ -1,10 +1,24 @@
 # PinHive release and rollback
 
-The December 14 Windows source update uses `release/review-wallet-enabled-v0.9.37-connect41` and the external `PinHive-wallet-enabled-v0.9.37-connect41-source-review.zip`. Both retain website 0.9.37. The Windows plan is 0.9.37.41. Earlier review packets remain immutable. Verify the private source catalog and route digests before a separately approved [Windows build](../connect/packaging/WINDOWS.md). Neither an operational lab launcher nor its unsigned private MSIX is a distribution artifact.
+Current development review names are `release/review-wallet-enabled-v0.9.37-connect49-development` and the external `PinHive-wallet-enabled-v0.9.37-connect49-development-source-review.zip`. These names describe source following the 0.9.37.49 builds. No new packet or executable is approved. Preserve earlier .41 and .44 evidence and both verified .49 builds. Reconcile the website manifest, source and embedded asset commitments before a separately approved [Windows build](../connect/packaging/WINDOWS.md). Neither a private launcher nor its unsigned private MSIX is a distribution artifact.
 
 **Primary product: wallet-enabled.** A guest uses this same build without connecting a wallet. MOOP Verified unlocks eligible features for the session. Local node authority remains separate. The restricted-wallet-free profile is for security recovery only. Both use the same source and retain the privileged local interface boundary. No deployment is authorized.
 
 ## Synthetic MOOP preview
+
+For the mobile-first comparison, run this in Git Bash on the development laptop after the safety checks below.
+
+```bash
+cd ~/Desktop/pin_hive_website/pin_hive/pin_hive && bash tools/preview.sh themes
+```
+
+Choose Quantum Hive, Cyber Forest or Digital Network in the header. You can also Tab to the selected theme and use the arrow keys, Home or End. Change themes while editing a CID or browsing a page. The choice follows navigation and reloads in this disposable profile. Changing themes keeps your work in place. Reloading the page still resets temporary application state and closing the preview discards the profile.
+
+The default opens Pin with a synthetic verified wallet. Append one option to `themes` for a different starting point, such as `themes opening` for guest setup, `themes insufficient` for the access restriction, `themes verified` for Personal or `themes directory` for a generated archive. The signed dashboard and preservation receipt are separate in-memory browser test fixtures. This command never grants local access.
+
+The header, layout and shared color tokens are applied only to the intercepted preview. Only a palette name can be saved by the selector. The selector has no authority over wallets, pairing, viewer frames or preservation. Keep the comparison out of both distributed profiles and the embedded website pending a design decision.
+
+For the offline Connect opening prototype run `bash tools/preview.sh opening` from the application root in Git Bash. Press Connect in Storage → Personal. The preview models a welcome request and displays the next steps. It starts no companion, registers no handler and cannot grant node access. Use the existing app-first instructions for any separately approved Windows trial.
 
 In Git Bash from the application root run `bash tools/preview.sh guest`. Choose one option per run. `guest`, `insufficient` and `verified` open Storage → Personal. `personal` is a guest shortcut. `viewer` opens Pin with MOOP Verified and an empty, focused CID field. Type a public CID or paste a plain-text IPFS URL and press Enter. Select all to replace it. `directory` supplies a generated PinHive archive for folder and index navigation. `PinHive` and `MOOP` open the corresponding synthetic website. Close the window before switching. `check` performs the preflight only.
 

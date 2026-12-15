@@ -57,7 +57,8 @@ test("opt-in development PinHive serves the status UI at its exact origin and re
     fetch: () => assert.fail("The PinHive page must not contact the bridge before initialization")
   });
   assert.equal(location.hash, "");
-  assert.deepEqual([...listeners.keys()].sort(), ["DOMContentLoaded", "visibilitychange"]);
+  assert.deepEqual([...listeners.keys()].sort(), ["DOMContentLoaded", "pinhive:access-change", "visibilitychange"]);
+  assert.equal(listeners.get("pinhive:access-change").name, "paintReadings");
 });
 
 test("an opener, frame or existing service worker cannot initialize a native launch", async () => {

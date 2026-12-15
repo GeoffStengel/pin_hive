@@ -3,6 +3,71 @@
 
 All notable project changes are documented here.
 
+## Unreleased · 2026-12-15 · Offline onboarding and qualification
+
+- Added a [preview-only mobile theme comparison](RELEASE.md#synthetic-moop-preview) with bottom navigation, wider touch targets, short-screen scrolling and keyboard selection. Restored the offline notice and optional opening example on reload. Neither distributed profile includes the experiment.
+
+- Added an isolated, gesture-only [opening preview](RELEASE.md#synthetic-moop-preview) and refusal cases. Clarified the first visit, installation, storage and preservation instructions. Fixed near-100% rounding and localized singular pin labels.
+- Compared historical input and asset approvals with [the current proposal](CONNECT_OPENING_REVIEW.md). No approval pins, handler registration, installer, activation or website release changes.
+
+## Unreleased · 2026-12-14 · Connect 0.9.37.49 private source
+
+- Recorded the [two open antivirus cases](../connect/packaging/WINDOWS.md#bitdefender-review-worksheet), reviewed tool provenance and tightened [private build checks](../connect/packaging/WINDOWS.md#build-only-security-decision). Bound both asset packer calls to the approved site digest. No build or launch authorization.
+
+- Connected cache-only historical verification, explicit observation-only reconciliation and signed publication readback to the gated native owner. Corrected unrelated pending status on historical checks.
+- Bound additional owner and worker policy inputs to the build, tightened independent folder checks and recorded [fresh signed issuer evidence](../connect/packaging/WINDOWS.md#fresh-node-issuer-results). No executable generated, activated or released.
+
+## Unreleased · 2026-12-14 · Connect 0.9.37.48 private source
+
+- Replaced manual drive and provider entries with a verified-layout admission path and two fixed mainnet providers. [Kubo checks](../connect/tests/NATIVE-ACCEPTANCE.md#automatic-setup-and-private-exercise) confirmed that a reported path can be wrong.
+- Added first-use confirmation during approved setup, protected PH1 defaults and a second sealed history head. Connected viewer consent, charge and independent verification to the owner transport.
+- Updated private build and source catalogs, issuer status instructions and the independent folder comparison. No native build, chain access, content activation or release.
+
+## Unreleased · 2026-12-14 · Connect 0.9.37.47 private source
+
+- Added explicit stock Desktop read approval without Kubo configuration changes, bearer provisioning or restart. Retained support for existing restricted installations and independent website consent.
+- Separated cumulative CAR retrieval charges, interrupted holds and logical preservation commitments from informational IPFS totals. Bound owner evidence and recovery to protected usage. Added native allowance controls and updated monitoring language.
+- Preserved the verified import and GC records. Added [shared-block evidence](../connect/tests/NATIVE-ACCEPTANCE.md#stock-rpc-and-shared-blocks). Updated private package pins. Content activation and distribution remain closed.
+
+## Unreleased · 2026-12-14 · Connect 0.9.37.46 private source
+
+- Added the Windows owner's guarded CAR export and import transport, separate network-restricted verification mode, consent-bound digest and durable reservation checks. Earlier journal rows retain their original encoding.
+- Added offline rejection and interruption coverage. [Disposable Kubo evidence](../connect/tests/NATIVE-ACCEPTANCE.md#interrupted-import-and-local-block-inspection) documents partial storage and a path grant permitting online reads. Updated private package inputs. Content remains disabled. No build, installation or release.
+
+## Unreleased · 2026-12-14 · Connect 0.9.37.45 private source
+
+- Moved authenticated reads into the Windows owner. Removed credential replies to both workers and restricted the operational worker to approved monitoring reads.
+- Staged privately verified CAR bytes through the preservation coordinator with one-use dispatch and cleanup after transport drain. Kept native content routes disabled.
+- [Concurrent GC experiment](../connect/tests/NATIVE-ACCEPTANCE.md#verified-car-import-during-garbage-collection) preserved the complete fixture without observed peer transfers. The configured datastore target did not prevent excess storage. No native build, enrollment, submission or release.
+
+## Unreleased · 2026-12-14 · Connect 0.9.37.44 source
+
+- [Follow-up experiment](../connect/tests/NATIVE-ACCEPTANCE.md#alternative-gateway-and-import-experiment) measured two no-fetch gateway misses with HTTP 200 and zero new blocks. Both failed independent verification. Offline root pinning during incomplete CAR import fetched a 20-byte child. Keep content access closed.
+- Recorded [three unsent maintainer inquiries, threat model and design comparison](../connect/DEVELOPMENT.md#enrollment-and-enforcement-decision), [fresh certificate status procedure](../connect/packaging/WINDOWS.md#fresh-revocation-evidence) and separate vendor drafts. Feature freeze and version unchanged.
+
+- Controlled Kubo 0.43.1 experiments confirmed reversible synthetic enrollment and two failed daemon guarantees. A cache bearer can fetch content and recursive pinning can fetch missing descendants despite offline options.
+- Bound Windows credential selection, packaged worker admission and package review to the measured restrictions. Kept the complete wallet-enabled website and existing safety and recovery rules.
+- Recorded [measured acceptance and cleanup evidence](../connect/tests/NATIVE-ACCEPTANCE.md#measured-kubo-results), runtime trust checks and first-release constraints. No native Connect build or release approval.
+
+## Unreleased · 2026-12-14 · Connect 0.9.37.43 source
+
+- Verified the Node 26.15.0 signed checksum list, Windows ZIP and exact runtime and license members. Corrected the standalone comparison without changing the runtime pin. Both packaging scripts require the new pinned offline verifier.
+- Recheck anonymous denial, grant continuity, socket and final request options. Invalidate cancelled consent and reject changed scopes, volumes and provider bindings. Preserve wallet-free contribution controls.
+- Validate node-bound histories before restore, retain the minimum journal state after uncertain acknowledgments and withhold personal evidence on cancelled reconciliation.
+- Consolidated [integrated acceptance](../connect/tests/NATIVE-ACCEPTANCE.md#integrated-beta-matrix). Desktop issuance and daemon enforcement remain open. Gate B is deferred and unpassed. No new Windows artifacts or distribution authority.
+
+## Unreleased · 2026-12-14 · Connect 0.9.37.42 source
+
+- Bound the private host to a reviewed Desktop image inventory, explicit enrolled access and volume identity. Kept status independent of retrieval and preserved separate wallet-free contribution decisions.
+- Added protected continuity for both histories, disconnected recovery controls and optional encrypted backups. Reconciliation records an independently checked observation without retry or credit. Full allowance stops retrieval.
+- Added operational and package regression fixtures, updated candidate inputs and recorded the unresolved upstream runtime checksum discrepancy. Build and package preparation stop before invoking the disputed runtime. Native acceptance and release remain on hold.
+
+## Unreleased · 2026-12-14 · External review remediation
+
+- Replaced the ownerless Founding Hive lock with a per-write owner marker and conservative local process recovery. Existing unidentified locks require operator review.
+- Validated both companion confirmation formats before fixed-length timing-safe comparison. Preserved expiration, pairing, request binding and single use.
+- Removed Connect test dependencies on ignored website builds and checked access-change registration in both simulated documents. Added isolated ledger and confirmation regressions. No distribution or activation change.
+
 ## Connect 0.9.37.41 · 2026-12-14 · Private source review
 
 - Linked the signed local website controller to a standard-user Windows owner, scoped socket grants, independent eligibility reads, protected storage and recovery. Missing optional grants restrict the available actions.

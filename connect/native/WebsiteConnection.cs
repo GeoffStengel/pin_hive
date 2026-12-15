@@ -43,7 +43,7 @@ sealed partial class WebsiteConnection : IDisposable {
     this.owner=owner;
     View=owner.Block(56,426);
     View.Visible=false;
-    owner.TextAt(View,"Allow read-only access?",20,14,408,42,16,owner.paper,true);
+    owner.TextAt(View,BuildIdentity.Operational?"Allow status and review requests?":"Allow read-only access?",20,14,408,42,16,owner.paper,true);
     owner.TextAt(View,Origin,20,56,408,29,10,owner.historical,true);
     status=owner.TextAt(View,"Starting the local website…",20,99,408,64,10,owner.muted);
     code=owner.TextAt(View,"",20,171,252,54,22,owner.lime,true);
@@ -258,6 +258,8 @@ sealed partial class WebsiteConnection : IDisposable {
       case "view-retrieve":title="Retrieve and inspect content without pinning";break;
       case "voluntary-check":title="Verify this contribution against the local record";break;
       case "verify-record":title="Verify local pin and saved evidence";break;
+      case "personal-reconcile":case "voluntary-reconcile":
+        title="Check the existing pin again and close its uncertain record without retry or credit";break;
       case "publication-readback":title="Verify a signed publication on this node";break;
       case "traffic-sample":title="Share one traffic sample";break;
       case "monitor-session":title="Sample traffic every minute for this verification session and save accounting history on this PC";break;
@@ -268,6 +270,11 @@ sealed partial class WebsiteConnection : IDisposable {
     }
     bool write=fields[4].EndsWith("-recursive",StringComparison.Ordinal);
     bool traffic=fields[4]=="traffic-sample"||fields[4]=="monitor-session";
+    // Refuse content prompts unless the owner independently admits this transition.
+    if(access==null||(traffic?(!access.CanSample||fields[4]=="monitor-session"&&!access.Continuous):
+       !CanReviewPreservation(fields,write))){
+      Fail();return;
+    }
     bool retrieving=write||fields[4]=="view-retrieve"||fields[4]=="personal-review"||fields[4]=="voluntary-review";
     int bytes=int.Parse(fields[10],CultureInfo.InvariantCulture),blocks=int.Parse(fields[11],CultureInfo.InvariantCulture);
     if((traffic!=(fields[6]=="-"))||(traffic!=(bytes==0))||(retrieving!=(fields[9]=="retrieve"))||
@@ -278,24 +285,31 @@ sealed partial class WebsiteConnection : IDisposable {
     if(SnapshotRecent&&OwnerMatches()&&owner.MatchesOperationNode(this,fields[5])&&owner.Visible&&
         owner.WindowState!=FormWindowState.Minimized&&owner.Current==null&&detailCheck==null){
       var elapsed=Stopwatch.StartNew();
+      var generation=consentGeneration;
       reviewingOperation=true;
       try{
         string detail=title+"?\n\n"+(traffic?"":("CID  "+fields[6]+"\n"+
-          (write?"Encoded bytes  ":"Read limit or publication bytes  ")+fields[10]+"\n"))+
+          (write?"Encoded bytes  ":"Read limit or publication bytes  ")+fields[10]+"\n"+
+          (write?"Verified CAR SHA-256  "+stageHash+"\n":"")))+
           (fields[7]=="-"?"Request  "+fields[8]:fields[4]=="publication-readback"?"Publisher  "+fields[7]:
-            "Account  "+fields[7]+"\nThe configured Ethereum provider will see this address for MOOP checks.")+
+            "Account  "+fields[7]+"\nPublicNode and dRPC will see this address and your IP for MOOP checks.")+
           "\nNode  "+fields[5]+"\n\n"+
-          (write?"This uses disk space until removed. Connect saves a local record. No automatic retry.":
-          fields[9]=="retrieve"?"Retrieval may use network bandwidth and local cache. No pin.":"No pin or publication.");
+          (write?"The full encoded size counts toward PinHive storage, including shared blocks. No automatic retry.":
+          fields[9]=="retrieve"?"Connect checks the local repository layout and counts retrieved CAR bytes. IPFS may use more network traffic and disk space. No pin.":
+          ReadbackMode(fields[4])?"Only a cached recursive pin will be checked. No retrieval, new pin, publication or credit.":
+          fields[4]=="view-cache"?"Only cached data is requested. No network retrieval or pinning.":
+          "Overall IPFS activity is informational. It does not consume PinHive allowances.");
         yes=MessageBox.Show(owner,detail,"PinHive Connect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
           MessageBoxDefaultButton.Button2)==DialogResult.Yes;
       }finally{reviewingOperation=false;}
-      yes=yes&&elapsed.ElapsedMilliseconds>=1000&&elapsed.ElapsedMilliseconds<30000&&
+      yes=yes&&generation==consentGeneration&&elapsed.ElapsedMilliseconds>=1000&&elapsed.ElapsedMilliseconds<30000&&
         SnapshotRecent&&OwnerMatches()&&owner.MatchesOperationNode(this,fields[5])&&
         owner.Visible&&owner.WindowState!=FormWindowState.Minimized&&owner.Current==null&&detailCheck==null;
     }
     if(Connected){
-      yes=yes&&access!=null&&access.Current&&access.Node==fields[5]&&(!write||ContinuesReview(fields));
+      bool reconcile=fields[4].EndsWith("-reconcile",StringComparison.Ordinal);
+      yes=yes&&access!=null&&access.Current&&access.Node==fields[5]&&
+        (traffic||CanReviewPreservation(fields,write))&&(!write||ContinuesReview(fields))&&(!reconcile||ContinuesVerification(fields));
       if(yes)SetScope(fields);else ClearScope();
       Send("decision "+(yes?"yes ":"no ")+fields[3]);
     }
@@ -306,9 +320,12 @@ sealed partial class WebsiteConnection : IDisposable {
     if(phase==Phase.Ending&&lifetime.ElapsedMilliseconds>=3000){Fail();return;}
     if(Active&&phase!=Phase.Ending&&ownerAge.ElapsedMilliseconds>=2000){
       ownerAge.Restart();
-      if(!OwnerMatches()){Revoke("IPFS Desktop changed or stopped. Verify and authorize again.",true);return;}
+      if(!OwnerMatches()||BuildIdentity.Operational&&(access==null||!access.Current)){
+        Revoke("IPFS Desktop or its authorization changed. Verify and authorize again.",true);return;
+      }
     }
     if(phase==Phase.Review)RefreshApproval();
+    if(phase==Phase.Connected&&BuildIdentity.Operational)ExpirePreservation();
     if(phase==Phase.Connected&&lastSnapshotRecent!=SnapshotRecent){
       lastSnapshotRecent=SnapshotRecent;
       owner.RefreshWebsiteStatus(this);
@@ -391,7 +408,7 @@ sealed partial class WebsiteConnection : IDisposable {
     try{details=await owner.ReadWebsiteDetails(check,includeCids);}
     catch(Unavailable error){
       if(error.Message=="key-expired"){
-        if(ReferenceEquals(detailCheck,check))Revoke("Read key expired. Verify your node again.");
+        if(ReferenceEquals(detailCheck,check))Revoke("Read access expired. Verify your node again.");
         return;
       }
       if(error.Message=="offline"||error.Message=="identity"||error.Message=="changed"||

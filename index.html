@@ -74,7 +74,7 @@
       <!-- START: Pin workspace -->
       <section id="pin-workspace" class="workspace" role="tabpanel" aria-labelledby="pin-tab">
         <h1 id="pin-entry-heading">Explore &amp; preserve IPFS content</h1>
-        <p id="pin-entry-intro" class="muted-note">Check an IPFS address, learn how to pin it on your device, or prepare a <a href="#explore" aria-label="Preservation request — browse community requests without a wallet">preservation request</a>.</p>
+        <p id="pin-entry-intro" class="muted-note">Keep files available by pinning a copy. Check an IPFS address below or <a href="#explore" aria-label="Browse community requests without a wallet">browse community requests</a> as a guest.</p>
         <form id="pin-cid-form">
           <button id="back-to-pin" class="button button-outline button-small" type="button" hidden>Back to Pin</button>
           <div class="form-field">
@@ -819,7 +819,7 @@
         <!-- START: Connect release information -->
         <details id="connect-availability" class="request-import">
           <summary>PinHive Connect for Windows <span>In development</span></summary>
-          <p><strong>No public installer yet.</strong> You can explore requests and plan a contribution now. To pin manually, use IPFS Desktop.</p>
+          <p><strong>No public installer yet.</strong> IPFS Desktop stores files on your computer. Connect lets you approve what PinHive can see or do. You can plan a contribution without installing either app.</p>
           <dl class="request-metadata">
             <div><dt>Release version</dt><dd>Pending qualification</dd></div>
             <div><dt>Planned platform</dt><dd>Windows 11 x64</dd></div>
@@ -829,7 +829,8 @@
           <h3>When a signed release is available</h3>
           <ol>
             <li>Get the same signed MSIX from this site or the official GitHub release. Verify its publisher, version and SHA-256 against the release record.</li>
-            <li>Open the verified package to install. The runtime is included. Open IPFS Desktop and Connect separately, then follow the guide above.</li>
+            <li>Install the verified package. Start IPFS Desktop, then open Connect from Windows Start. No separate runtime is needed.</li>
+            <li>Choose Connect to PinHive in the app. Compare the new tab’s address and code with Connect before approving. If you already have an approved tab, return to it.</li>
             <li>For a manual update, exit Connect and verify the newer package before opening it. Your storage limits and access decisions are separate.</li>
           </ol>
           <p>If Windows cannot verify the publisher, the checksum differs or the codes do not match, stop. Keep antivirus enabled. Do not reset your IPFS repository or share a recovery phrase.</p>
@@ -841,7 +842,7 @@
         <p class="muted-note">Plan how much to contribute. This does not reserve space or check free disk capacity.
           <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-storage">About contribution plans</button>
         </p>
-        <p id="personal-connect-guide" class="record-note muted-note">Use PinHive’s local site with IPFS Desktop for node readings and voluntary contributions.
+        <p id="personal-connect-guide" class="record-note muted-note">For node readings, use the separate tab you approve in PinHive Connect. You can contribute manually with IPFS Desktop.
           <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-start">Local setup</button>
         </p>
         <p id="personal-guest" class="record-note" hidden>Your plan is saved in this browser. Personal readings are available only in a tab opened and approved through PinHive Connect.</p>

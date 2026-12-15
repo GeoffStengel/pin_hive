@@ -148,4 +148,12 @@
   .app-header:has(.connect-icons) { padding-inline: 7px; }
   .app-header:has(.connect-icons) .app-header-actions { gap: 2px; }
 }
+.connect-operation-tools:has(> button:not([hidden])) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 6px;
+}
+.connect-operation-tools > button { min-height: 44px; white-space: normal; }
+[data-connect-result]:not([hidden]) { display: block; margin-block: 6px; overflow-wrap: anywhere; }
 /* END: Packaged PinHive status and guest guidance */

@@ -8,7 +8,7 @@ const failure = (error,stage) => error?.name==="AbortError"?"timeout":
   error?.code==="ECONNREFUSED"?"offline":error?.code==="KUBO_DENIED"?"access":stage;
 const safeVersion = version => typeof version==="string" && /^[0-9]{1,3}(?:\.[0-9]{1,3}){2}(?:-[a-z0-9.-]{1,24})?$/i.test(version) ? version : "unknown";
 
-/* START: Fixed Desktop reads. Only the native host can supply a scoped read key. */
+/* START: Fixed Desktop reads. Packaged scoped reads accept only owner results. */
 export const observerPaths=Object.freeze({
   version:"/api/v0/version",
   identity:"/api/v0/id?offline=true&timeout=2s",
@@ -18,6 +18,39 @@ export const observerPaths=Object.freeze({
   repository:"/api/v0/repo/stat?size-only=true&timeout=2s"
 });
 const paths=observerPaths;
+
+// Native status observer and operational bridge share this response contract.
+// No authorization header, socket destination or caller-selected URL crosses it.
+export function ownerReader(exchange){
+  const stats={calls:0,received:0,sent:0,active:0};
+  let busy=false,failed=false;
+  async function read(key,cancellation){
+    cancellation?.throwIfAborted();
+    const limit=key==="roots"||key==="direct"?262144:32768;
+    check(Object.hasOwn(paths,key)&&!busy&&!failed&&stats.calls<6&&stats.active<20000&&
+      stats.sent+stats.received+limit+16384+512<=1048576,"Owner read budget");
+    const start=performance.now();
+    busy=true;
+    try{
+      const timer=AbortSignal.timeout(Math.min(3200,Math.floor(20000-stats.active)));
+      const signal=cancellation?AbortSignal.any([timer,cancellation]):timer;
+      const text=await exchange(key,++stats.calls,signal);
+      signal.throwIfAborted();
+      const match=typeof text==="string"&&/^([1-9][0-9]{0,2}) ([1-9][0-9]{0,5})\n/.exec(text);
+      check(match&&Number(match[1])<=512&&Number(match[2])<=limit+16384,"Invalid owner counts");
+      const bytes=Buffer.from(text.slice(match[0].length));
+      const framing=Number(match[2])-bytes.length;
+      check(bytes.length>0&&bytes.length<=limit&&framing>0&&framing<=16384,"Invalid owner body");
+      const result=unpack(bytes);
+      check(result&&typeof result==="object"&&!Array.isArray(result),"Invalid owner result");
+      stats.sent+=Number(match[1]);stats.received+=Number(match[2]);
+      signal.throwIfAborted();
+      return result;
+    }catch(error){failed=true;throw error;}
+    finally{stats.active+=performance.now()-start;busy=false;}
+  }
+  return {read,stats};
+}
 // Never accept a partial document, ambiguous framing or a late RPC error
 // as evidence of an identity, inventory or traffic observation.
 export function observerResponseAllowed(response, limit, received) {
@@ -37,12 +70,20 @@ export function observerResponseAllowed(response, limit, received) {
 }
 
 // Shared socket gate. Only the private owner can authorize a connected endpoint.
-export function authorizeSocket(req, signal, authenticate, beforeSend, requireScoped = true) {
+export function authorizeSocket(req, signal, path, accept, authenticate, beforeSend, requireScoped = true) {
         // No headers, including the request path, are queued before the
         // host proves the server end of this exact connected socket.
         req.once("socket",socket=>socket.once("connect",async()=>{
           const port=socket.localPort;
-          const pristine=()=>req.socket===socket&&!req.destroyed&&!req.headersSent&&!signal.aborted&&
+    // Recheck the actual ClientRequest across the asynchronous owner decision.
+    // Even a connected, verified daemon must not receive a changed request.
+    const exact=()=>{
+      const h=req.getHeaders();
+      return req.method==="POST"&&req.path===path&&Object.keys(h).length===5&&
+        h.host==="127.0.0.1:5001"&&h.accept===accept&&h["content-length"]==="0"&&
+        h["accept-encoding"]==="identity"&&h.connection==="close";
+    };
+    const pristine=()=>exact()&&req.socket===socket&&!req.destroyed&&!req.headersSent&&!signal.aborted&&
             socket.readyState==="open"&&!socket.destroyed&&socket.localPort===port&&
             socket.localAddress==="127.0.0.1"&&socket.remoteAddress==="127.0.0.1"&&socket.remotePort===5001&&
             socket.bytesRead===0&&socket.bytesWritten===0;
@@ -51,12 +92,13 @@ export function authorizeSocket(req, signal, authenticate, beforeSend, requireSc
             check(pristine()&&Number.isInteger(port)&&port>1024&&port<=65535&&port!==5001,"Socket");
             secret=await authenticate(port,signal);
             check(pristine()&&(!requireScoped||secret!==null),"Socket");
+      beforeSend();
+      check(pristine(),"Socket");
             if(secret!==null){
               check(Buffer.isBuffer(secret)&&secret.length===64&&
                 secret.every(n=>(n>=48&&n<=57)||(n>=97&&n<=102)),"Invalid authorization");
               req.setHeader("Authorization","Bearer "+secret.toString("ascii"));
             }
-            beforeSend();
             req.end();
           }catch{req.destroy(Error("Unverified connection"));}
           finally{secret?.fill(0);}
@@ -107,7 +149,7 @@ export function reader(authorize, open=request){
         req.on("error",reject);
         req.on("upgrade",(_,s)=>{s.destroy();reject(Error("Upgrade"));});
         req.on("information",()=>req.destroy(Error("Unexpected interim response")));
-      authorizeSocket(req,signal,(port,active)=>authorize(key,stats.calls,port,active),
+        authorizeSocket(req,signal,paths[key],"application/json",(port,active)=>authorize(key,stats.calls,port,active),
         ()=>{sent=true;},requireScoped);
       });
       cancellation?.throwIfAborted();

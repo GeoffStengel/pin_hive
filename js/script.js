@@ -446,8 +446,14 @@ function saveStoragePreferences() {
   }
 }
 
-storageAmountSelect.addEventListener("change", updateStoragePreview);
-customStorageAmount.addEventListener("input", updateStoragePreview);
+function editStoragePlan() {
+  // Only user edits invalidate the last save result. Metrics also refresh the preview.
+  dismissNotification("preferences-saved");
+  showMessage(preferencesMessage, "");
+  updateStoragePreview();
+}
+storageAmountSelect.addEventListener("change", editStoragePlan);
+customStorageAmount.addEventListener("input", editStoragePlan);
 savePreferencesButton.addEventListener("click", saveStoragePreferences);
 for (const scope of scopeControls) {
   scope.addEventListener("change", () => {

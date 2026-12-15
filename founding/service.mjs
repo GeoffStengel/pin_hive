@@ -1,6 +1,7 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { lstat, mkdir, open, readFile, readdir, rename, rmdir, unlink } from "node:fs/promises";
+import { hostname } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { Buffer } from "node:buffer";
 import { createKuboClient } from "../companion/kubo.mjs";
 import { createMoopCheck } from "./eligibility.mjs";
@@ -14,10 +15,67 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const tokenPattern = /^[a-f0-9]{64}$/;
 
 /* START: Atomic local persistence */
+// Local, private directory and a single host/PID namespace only. A unique
+// child makes removal conditional on the exact ownership generation. A
+// second reaper cannot unlink the next writer's marker, even with PID reuse.
+const localHost = createHash("sha256").update(process.platform + ":" + hostname()).digest("hex");
+const busy = () => new HiveError(503, "The Hive ledger is busy. Try again or ask the local operator to check it.");
+
+async function removeOwner(path, owner) {
+  await rmdir(join(path, owner));
+  await rmdir(path); // Never recursively delete a lock or unknown evidence.
+}
+
+async function readOwner(path) {
+  const info = await lstat(path);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw busy();
+  const names = await readdir(path);
+  const match = names.length === 1 &&
+    /^v1-([a-f0-9]{64})-([1-9]\d{0,9})-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.exec(names[0]);
+  if (!match || match[1] !== localHost) throw busy();
+  const pid = Number(match[2]);
+  const marker = await lstat(join(path, names[0]));
+  if (pid > 0x7fffffff || !marker.isDirectory() || marker.isSymbolicLink()) throw busy();
+  return { pid, owner: names[0] };
+}
+
+async function recoverOwner(path) {
+  const { pid, owner } = await readOwner(path);
+  if (pid === process.pid) throw busy();
+  try {
+    process.kill(pid, 0); // Existence probe only. Permission errors prove nothing.
+  } catch (error) {
+    if (error.code === "ESRCH") return removeOwner(path, owner);
+  }
+  throw busy();
+}
+
+async function acquireWriter(path) {
+  const owner = `v1-${localHost}-${process.pid}-${randomUUID()}`;
+  const create = () => mkdir(path, { mode: 0o700 });
+  try {
+    try { await create(); }
+    catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      await recoverOwner(path);
+      await create(); // Another writer may have won. Do not reclaim again.
+    }
+    await mkdir(join(path, owner), { mode: 0o700 });
+    return {
+      async requireCurrent() {
+        if ((await readOwner(path)).owner !== owner) throw busy();
+      },
+      release: () => removeOwner(path, owner)
+    };
+  } catch { throw busy(); }
+}
+
 export async function openHiveLedger(file, maximumBytes) {
   async function read() {
     try {
-      if ((await stat(file)).size > maximumBytes) throw new Error("The Founding Hive ledger exceeds its configured bound.");
+      const info = await lstat(file);
+      if (!info.isFile() || info.isSymbolicLink()) throw busy();
+      if (info.size > maximumBytes) throw new Error("The Founding Hive ledger exceeds its configured bound.");
       const content = decoder.decode(await readFile(file));
       if (Buffer.byteLength(content) > maximumBytes) throw new Error("The Founding Hive ledger exceeds its configured bound.");
       return content;
@@ -27,27 +85,38 @@ export async function openHiveLedger(file, maximumBytes) {
     }
   }
 
+  let writing = false;
   let previous = await read();
   return {
     state: previous === null ? null : parseUniqueJson(previous, "Invalid Hive ledger."),
     async persist(next) {
-      const text = JSON.stringify(next);
-      if (Buffer.byteLength(text) > maximumBytes) throw new HiveError(507, "The publisher's metadata allowance is full.");
-      await mkdir(dirname(file), { recursive: true });
-      const lockPath = `${file}.lock`;
-      let lock;
-      try { lock = await open(lockPath, "wx", 0o600); }
-      catch { throw new HiveError(503, "The Hive ledger is busy. Try again or ask the local operator to check it."); }
+      if (writing) throw busy();
       const temporary = `${file}.${randomUUID()}.tmp`;
+      writing = true;
+      let lock, handle;
       try {
+        const text = JSON.stringify(next);
+        if (Buffer.byteLength(text) > maximumBytes) throw new HiveError(507, "The publisher's metadata allowance is full.");
+        await mkdir(dirname(file), { recursive: true });
+        lock = await acquireWriter(`${file}.lock`);
         if (await read() !== previous) throw new HiveError(503, "Another process changed the Hive ledger. Restart this publisher.");
-      await writeFile(temporary, text, { flag: "wx", mode: 0o600, flush: true });
+        handle = await open(temporary, "wx", 0o600);
+        await handle.writeFile(text);
+        await handle.sync();
+        await handle.close();
+        await lock.requireCurrent();
         await rename(temporary, file);
+        handle = null;
         previous = text;
       } finally {
-        await rm(temporary, { force: true }).catch(() => {});
-        await lock.close().catch(() => {});
-        await rm(lockPath, { force: true }).catch(() => {});
+        if (handle) {
+          await handle.close().catch(() => {});
+          await unlink(temporary).catch(() => {});
+        }
+        // A committed rename must not be reported as a failed transaction.
+        // A release failure leaves the next writer blocked for inspection.
+        await lock?.release().catch(() => {});
+        writing = false;
       }
     }
   };

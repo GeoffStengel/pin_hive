@@ -14,6 +14,8 @@ public sealed class ConnectedOwner : IDisposable {
   readonly FileStream image;
   readonly int port;
   public readonly long EpochMilliseconds;
+  internal int ProcessId {get{return process.Id;}}
+  internal long Started {get{return process.StartTime.ToFileTimeUtc();}}
 
   public ConnectedOwner(int pid, int serverPort, string expectedPath, string expectedDigest)
     : this(pid, serverPort, expectedPath, expectedDigest, false) {}
@@ -21,10 +23,13 @@ public sealed class ConnectedOwner : IDisposable {
   // Only the installed, reviewed Desktop image may own the production
   // endpoint. The disposable test constructor continues to reject 5001.
   internal static ConnectedOwner ForDesktop(int pid) {
+#if REVIEWED_DESKTOP
     string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-      @"Programs\IPFS Desktop\resources\app.asar.unpacked\node_modules\kubo\kubo\ipfs.exe");
-    return new ConnectedOwner(pid, 5001, path,
-      "4ef1abe407a1abaa18b09c7abb65bcde1ecb4fbb0bb4a5a417dac3c74218f7b8", true);
+      BuildIdentity.DesktopImage);
+    return new ConnectedOwner(pid, 5001, path, BuildIdentity.DesktopDigest, true);
+#else
+    throw new InvalidDataException();
+#endif
   }
 
   ConnectedOwner(int pid, int serverPort, string expectedPath, string expectedDigest, bool desktop) {

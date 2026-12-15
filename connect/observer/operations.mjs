@@ -19,8 +19,11 @@ export async function openOperationalHost({ desktop, storage, expectedNode, pref
   const node = Buffer.from(expectedNode);
   const { authorize, epoch, makeReader, capacity } = desktop;
   const client = { authorize, epoch, makeReader };
-  const { writer, ...exports } = desktopOperations({ ...desktop,
-    capacity: desktop.authorizeRetrieval && repositoryAdmission(client, node, capacity) });
+  const { writer, ...exports } = desktop.ownerTransport ?
+    desktop.ownerTransport(repositoryAdmission(client, node, capacity, true)) :
+    !desktop.authorizeCache && !desktop.authorizeRetrieval && !desktop.authorizePin ?
+    {} : desktopOperations({ ...desktop,
+      capacity: desktop.authorizeRetrieval && repositoryAdmission(client, node, capacity) });
   const { source, trafficReader } = desktopSource({ ...exports, ...client });
   const journal = storage?.journal && protectedJournal(node.toString("hex"), storage.journal);
   check(!writer || journal?.retained, "Missing retained evidence");
@@ -37,13 +40,13 @@ export async function openOperationalHost({ desktop, storage, expectedNode, pref
   };
   signal.throwIfAborted();
   return Object.freeze({ source, expectedNode: node, preferences, signal, trafficReader,
-    journal, writer, resources, ethereum, currentWallet, publication });
+    journal, writer, resources, ethereum, currentWallet, publication, ownerPolicy: desktop.ownerPolicy });
 }
 
 // Independently check the Kubo target AND require a positive owner decision
 // for free disk, cumulative use and contribution limits. Never substitute
 // website estimates or the repository target for physical capacity.
-export function repositoryAdmission({ authorize, epoch, makeReader = reader }, expectedNode, capacity) {
+export function repositoryAdmission({ authorize, epoch, makeReader = reader }, expectedNode, capacity, ownerAccounting = false) {
   check(typeof capacity === "function", "No capacity policy");
   return async (request, signal) => {
     signal.throwIfAborted();
@@ -58,7 +61,7 @@ export function repositoryAdmission({ authorize, epoch, makeReader = reader }, e
     const { RepoSize, StorageMax } = await read("repository");
     await identify();
     check([RepoSize, StorageMax, request.bytes].every(n => Number.isSafeInteger(n) && n >= 0) &&
-      request.bytes > 0 && request.bytes <= StorageMax - RepoSize, "No repository headroom");
+      request.bytes > 0 && (ownerAccounting || request.bytes <= StorageMax - RepoSize), "No repository headroom");
     signal.throwIfAborted();
     const allowed = await capacity(Object.freeze({ ...request, RepoSize, StorageMax }), signal);
     signal.throwIfAborted();
@@ -173,13 +176,16 @@ export function operationHost(options) {
   const retained = journal?.retained === true && journal.nodeHash === nodeHash && journal.version === "0.43.1";
   const writable = retained && retrieve && typeof journal.reserve === "function" &&
     ["commit", "checkCapacity", "drained"].every(method => typeof writer?.[method] === "function");
-  if (ownership && cache) capabilities.push("cache");
-  if (ownership && retrieve) capabilities.push("viewer");
-  if (ownership && cache && retained) capabilities.push("verify");
+  // Restricted owners explicitly opt into the evidence-bound readback path.
+  const inspection = cache && (!options.ownerPolicy || retained && options.ownerPolicy.readback === true);
+  const viewer = ownership && cache && (!options.ownerPolicy || retained && options.ownerPolicy.viewer === true);
+  if (viewer) capabilities.push("cache");
+  if (viewer && retrieve) capabilities.push("viewer");
+  if (ownership && inspection && retained) capabilities.push("verify");
   if (ownership && writable) capabilities.push("personal");
   if (writable) capabilities.push("contribute");
-  if (retained && cache) capabilities.push("check-contribution");
-  if (publication?.publisher && cache) capabilities.push("publication");
+  if (retained && inspection) capabilities.push("check-contribution");
+  if (publication?.publisher && inspection) capabilities.push("publication");
   if (ownership && trafficReader) capabilities.push("traffic");
   if (ownership && trafficReader && resources?.sampleTraffic && resources?.diagnostics) capabilities.push("monitor");
   check(capabilities.length && typeof options.confirm === "function", "No operation scope");
@@ -242,7 +248,9 @@ export function operationHost(options) {
         const lifetime = external ? AbortSignal.any([controller.signal, external.signal]) : controller.signal;
         selection = { controller, external, originalSignal: external?.signal,
           wallet: Object.freeze({ address: command.address, signal: lifetime }) };
-        return { message: host.issueChallenge() };
+        const message = host.issueChallenge(await options.ownerPolicy?.challenge(signal));
+        selection.message = message;
+        return { message };
       }
       if (action === "monitor") {
         exact(command, "signature");
@@ -265,6 +273,7 @@ export function operationHost(options) {
       }
       if (action === "publication") {
         exact(command, "text", "cid", "feedId");
+        if (options.ownerPolicy) await options.ownerPolicy.publication(command.text, signal);
         const result = await host.readPublication(command, signal);
         check(result.status === "verified-content" && result.preservation === "verified-recursive", "Unverified publication");
         return { status: "verified-publication", cid: command.cid, sequence: result.sequence };
@@ -273,11 +282,15 @@ export function operationHost(options) {
       exact(command, "root", voluntary ? "volunteerRequest" : "signature");
       const root = reviewRoot(command.root);
       if (!voluntary) host.acceptOwnership(command.signature);
+      if (options.ownerPolicy && ["personal", "contribute", "viewer", "cache", "verify", "check-contribution"].includes(action)) {
+        await options.ownerPolicy.bind(voluntary ? command.volunteerRequest :
+          JSON.stringify({ message: selection.message, signature: command.signature }), signal);
+      }
       if (action === "check-contribution") {
         const result = await host.checkContribution({ root, retrieval: "cache",
           volunteerRequest: command.volunteerRequest }, signal);
         check(result.status === "verified-content" && result.preservation === "verified-recursive", "Check failed");
-        return { status: result.reconciliationRequired ? "observed-only" : "verified-recursive",
+        return { status: result.reconciled ? "reconciled" : result.reconciliationRequired ? "observed-only" : "verified-recursive",
           contributionCredit: false };
       }
       if (action === "viewer" || action === "cache") {
@@ -289,13 +302,14 @@ export function operationHost(options) {
       if (action === "verify") {
         const result = await host.verifyRecord({ root, retrieval: "cache" }, signal);
         check(result.status === "verified-content" && result.preservation === "verified-recursive", "Verification failed");
-        return { status: result.reconciliationRequired ? "observed-only" : "verified-recursive",
+        return { status: result.reconciled ? "reconciled" : result.reconciliationRequired ? "observed-only" : "verified-recursive",
           encodedBytes: result.verifiedBytes, contributionCredit: false };
       }
       check(voluntary || action === "personal", "Unavailable");
       const result = await host.preserve({ root, retrieval: "retrieve",
         volunteerRequest: voluntary ? command.volunteerRequest : undefined }, signal);
-      return { status: result.status, reconciliationRequired: result.reconciliationRequired === true ||
+      return { status: result.reason === "journal-full" ? "allowance-full" : result.status,
+        reconciliationRequired: result.reconciliationRequired === true ||
         result.reason === "reconciliation-required", contributionCredit: false };
     }
     async function run(command, signal) {

@@ -2,6 +2,7 @@
 connect/native/OperationalAccess.cs
 connect/native/OperationalHost.cs
 connect/native/PrivateStorage.cs
+connect/native/StorageBinding.cs
 connect/observer/review.mjs
 connect/observer/windows-host.mjs
 connect/observer/windows-worker.mjs
@@ -59,6 +60,7 @@ connect/packaging/WINDOWS.md
 connect/packaging/normalize.mjs
 connect/packaging/private-msix.ps1
 connect/packaging/release-record.mjs
+connect/packaging/verify-runtime.ps1
 connect/pinning/archive.mjs
 connect/native/ConnectedOwner.cs
 connect/pinning/contributions.mjs

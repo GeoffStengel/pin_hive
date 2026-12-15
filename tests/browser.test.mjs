@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import { Interface, TypedDataEncoder, Wallet, ZeroAddress } from "ethers";
 import { chromium } from "playwright-core";
 import { CID, digest } from "multiformats/basics";
-import { openPreview } from "../tools/preview-access.mjs";
+import { installThemePreview, modelOpening, openPreview, themedStyles } from "../tools/preview-access.mjs";
 import { block, website } from "./viewer-fixture.mjs";
 import { APP_CONFIG, APP_VERSION, FOUNDING_PUBLICATION_SOURCE, MOOP_CONFIG } from "../js/config.js";
 import { cidIdentity } from "../js/cid.js";
@@ -1852,7 +1852,7 @@ test("Community Storage is the wallet-free default and Personal works while disc
   await personal.click();
   await page.reload();
   assert.equal(await personal.getAttribute("aria-selected"), "true");
-  await waitForText(page, "#setup-state", "Guest mode");
+  await waitForText(page, "#setup-state", "No node access");
   assert.equal(await page.locator("#node-walkthrough a, #setup-connect-download").count(), 0);
   assert.equal(discoveryCalls, 0);
 });
@@ -4965,20 +4965,154 @@ test("unassigned contribution history preserves V10 storage math and reports cap
   await direct.getByText("Only starting block pinned", { exact: true }).waitFor();
 });
 
+test("offline operator preview keeps plan feedback current across changes and reload", async t => {
+  const page = await openPreview(browser, "guest");
+  t.after(() => page.context().close());
+  const amount = page.locator("#storage-amount");
+  const custom = page.locator("#custom-storage-amount");
+  const save = page.locator("#save-preferences-button");
+  const result = page.locator("#preferences-message");
+  await page.locator("#storage-preview").click();
+  await amount.selectOption("500");
+  await save.click();
+  assert.match(await result.innerText(), /saved in this browser/);
+  await amount.selectOption("custom");
+  assert.equal(await result.textContent(), "");
+  assert.doesNotMatch(await page.locator("#toast-stack").innerText(), /Storage preferences saved/);
+  await custom.fill("-1");
+  await save.click();
+  assert.match(await result.innerText(), /up to six decimal places/);
+  await custom.fill("350.125");
+  assert.equal(await result.textContent(), "");
+  await save.click();
+  assert.match(await result.innerText(), /saved in this browser/);
+  await custom.fill("650");
+  assert.equal(await result.textContent(), "");
+  assert.doesNotMatch(await page.locator("#toast-stack").innerText(), /Storage preferences saved/);
+  await page.reload();
+  await page.locator("#storage-preview").click();
+  assert.equal(await custom.inputValue(), "350.125");
+  assert.ok(await page.locator("#storage-dashboard").isHidden());
+});
+
+/* START: Inert Windows opening preview */
+test("opening contract rejects parameters, extra arguments and unverifiable handlers", () => {
+  const value = "pinhive-connect:open";
+  const trusted = { trustedPackage: true, handlerMatches: true, window: "closed" };
+  for (const args of [null, [], value, [null], [value, ""], ["", value], ["OPEN"], [value.toUpperCase()],
+    ...[" ", "/", "?", "?cid=test", "#", "#test", "\u0000", "\n", "\r", "\t", "%00", "%20", " \"",
+      " --help", "&test", "|test", "../file"].map(tail => [value + tail]),
+    [" " + value], ["pinhive-connect://open"], ["pinhive-connect:%6fpen"], ["pinhive-connect:оpen"]])
+    assert.equal(modelOpening(args, trusted), "manual");
+  for (const change of [{ handlerMatches: false }, { trustedPackage: false }, { window: "unknown" },
+    { handlerMatches: 1 }, { trustedPackage: "true" }])
+    assert.equal(modelOpening([value], { ...trusted, ...change }), "manual");
+  for (const [window, outcome] of Object.entries({ closed: "welcome", open: "reveal", paired: "unchanged", review: "unchanged" }))
+    assert.equal(modelOpening([value], Object.freeze({ ...trusted, window })), outcome);
+});
+
+test("opening preview uses one fixed gesture and never pairs, navigates or grants access", async t => {
+  const page = await openPreview(browser, "guest", "opening");
+  t.after(() => page.context().close());
+  await page.waitForLoadState("networkidle");
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.name));
+  let changingHistory = false;
+  page.on("request", request => {
+    // Edge re-requests this intercepted icon after each history.replaceState.
+    if (changingHistory && request.method() === "GET" && request.resourceType() === "other" &&
+        request.url() === "https://preview.pinhive.invalid/images/pin_hive_logo_128.png") return;
+    errors.push(request.resourceType());
+  });
+  const button = page.getByRole("button", { name: "Connect", exact: true });
+  const status = page.locator("#opening-status");
+  const url = page.url();
+  const storage = () => page.evaluate(() => JSON.stringify([sessionStorage, localStorage]));
+  const before = await storage();
+  await page.evaluate(() => {
+    const receiver = window.previewOpening;
+    window.eventsSeen = [];
+    window.previewOpening = value => { window.eventsSeen.push(value); return receiver(value); };
+  });
+  await button.evaluate(el => el.click());
+  assert.match(await status.innerText(), /grants no access/);
+  await button.press("Enter");
+  await button.press("Space");
+  assert.match(await status.innerText(), /Compare the address and code/);
+  for (const width of viewportWidths) {
+    await page.setViewportSize({ width, height: 840 });
+    assert.ok(await button.evaluate(el => {
+      const actions = el.parentElement, card = actions.parentElement, bounds = el.getBoundingClientRect();
+      return bounds.height >= 44 && bounds.top - actions.previousElementSibling.getBoundingClientRect().bottom >= 6 &&
+        actions.nextElementSibling.getBoundingClientRect().top - bounds.bottom >= 6 &&
+        card.scrollWidth <= card.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1;
+    }));
+  }
+  assert.deepEqual(await page.evaluate(() => window.eventsSeen), ["pinhive-connect:open"]);
+  assert.equal(page.url(), url);
+  assert.equal(await storage(), before);
+  assert.equal(await page.locator("#setup-state").innerText(), "No node access");
+  assert.equal(await page.locator("a[href^='pinhive-connect:']").count(), 0);
+  assert.equal(await page.evaluate(() => typeof window.ethereum), "undefined");
+  assert.ok(await page.locator("#storage-dashboard").isHidden());
+  assert.deepEqual(errors, []);
+  // The public tab cannot infer installation or approval from focus or a timeout.
+  changingHistory = true;
+  await page.evaluate(() => {
+    window.previewOpening = async value => { window.eventsSeen.push(value); throw Error("Unavailable"); };
+    history.replaceState(null, "", "/?redirect=unexpected#storage/personal");
+  });
+  await page.waitForTimeout(1550);
+  await button.click();
+  assert.match(await status.innerText(), /Compare the address and code/);
+  assert.deepEqual(await page.evaluate(() => window.eventsSeen), ["pinhive-connect:open"]);
+  await page.evaluate(() => history.replaceState(null, "", "/#storage/personal"));
+  await button.click();
+  await waitForText(page, "#opening-status", "Open the trusted app from Start");
+  assert.deepEqual(await page.evaluate(() => window.eventsSeen), ["pinhive-connect:open", "pinhive-connect:open"]);
+  assert.equal(await storage(), before);
+  assert.deepEqual(errors, []);
+});
+/* END: Inert Windows opening preview */
+
 for (const mode of ["guest", "insufficient", "verified"]) {
   test("offline operator preview " + mode, async t => {
     const page = await openPreview(browser, mode);
     t.after(() => page.context().close());
+    assert.equal(await page.locator(".preview-palettes, html[data-palette]").count(), 0);
     assert.equal(await page.evaluate(() => navigator.onLine), false);
     assert.equal(await page.locator("#storage-dashboard").isVisible(), mode === "verified");
     assert.equal(await page.locator("#moop-status-badge").textContent(),
       { guest: "No wallet", insufficient: "Insufficient balance", verified: "MOOP Verified" }[mode]);
     if (mode === "guest") assert.equal(await page.evaluate(() => !!window.ethereum), false);
     else await assert.rejects(page.evaluate(() => window.ethereum.request({ method: "eth_sendTransaction" })));
+
+    // A wallet changes dashboard eligibility, never the public tab's node authority.
+    await page.setViewportSize({ width: 320, height: 640 });
+    const dashboard = page.locator("#storage-dashboard");
+    assert.equal(await page.locator("#local-companion-summary").innerText(), "No node access");
+    for (let step = 1; step <= 5; step++) {
+      assert.match(await page.locator("#setup-position").innerText(), new RegExp("Step " + step + " of 5"));
+      await page.locator("#setup-next").click();
+    }
+    assert.match(await page.locator("#setup-summary").innerText(), /Node access\s+Not granted/);
+    assert.doesNotMatch(await page.locator("#setup-explain").innerText(), /as a guest/);
+    await page.locator("#setup-next").click();
+    assert.ok(await page.locator("#save-preferences-button").isEnabled());
+    assert.match(await page.locator("#accounting-intro").innerText(), /cannot measure/);
+    assert.equal(await dashboard.evaluate(panel => panel.hidden && panel.inert), mode !== "verified");
+    if (mode === "verified") {
+      assert.match(await page.locator("#node-activity-status").innerText(), /unavailable/);
+      await page.locator("#connect-wallet-button").click();
+      await page.locator("#settings-wallet-button").click();
+      await page.keyboard.press("Escape");
+      assert.ok(await dashboard.evaluate(panel => panel.hidden && panel.inert));
+      assert.ok(await page.locator("#save-preferences-button").isEnabled());
+    }
   });
 }
 
-test("embedded operations use browser signatures and independent CAR checks through the private worker", async t => {
+async function signedBrowser(t, { review, readings, refresh, operations, restricted = false, themes = false } = {}) {
   const { localEntries } = await import("../connect/website/package-local.mjs");
   const { integratedOrigin } = await import("../connect/website/bridge.mjs");
   const { linkedPage } = await import("../connect/tests/signed-session.mjs");
@@ -4989,7 +5123,7 @@ test("embedded operations use browser signatures and independent CAR checks thro
   const { root, car } = await exampleSite("PinHive");
   const expectedNode = createHash("sha256").update(secondFixtureNode).digest();
   const state = { tick: 0, now: Date.now(), calls: [], lease: { nodeHash: expectedNode.toString("hex") },
-    consent: prompt => prompt.operation === "view-retrieve" };
+    consent: prompt => ["view-cache", "view-retrieve"].includes(prompt.operation) };
   function stream(cid) {
     assert.equal(cid, root.cid.toString());
     return Object.assign(Readable.from([Buffer.from(car)]), { statusCode: 200, complete: true, headers: {}, trailers: {} });
@@ -5006,40 +5140,773 @@ test("embedded operations use browser signatures and independent CAR checks thro
         "0x" + (params[0].data === "0x313ce567" ? 18n : 10n ** 18n).toString(16).padStart(64, "0");
       return Response.json({ jsonrpc: "2.0", id: 1, result });
     } } };
-  const local = await linkedPage(t, { options, state, browser: true });
+  if (operations) {
+    const { retainedHost } = await import("../connect/tests/signed-session.mjs");
+    const { openResourceReview } = await import("../connect/observer/history.mjs");
+    const lifetime = new AbortController();
+    t.after(() => lifetime.abort());
+    state.cached = car;
+    state.records = new Map();
+    state.decisions = [];
+    state.consent = prompt => {
+      state.decisions.push(prompt.operation);
+      return ["view-cache", "view-retrieve", "personal-review", "personal-recursive",
+        "verify-record", "traffic-sample", "monitor-session"].includes(prompt.operation) && !state.deny;
+    };
+    options.source.directPins = () => Buffer.from('{"Keys":{}}');
+    options.journal = { nodeHash: state.lease.nodeHash, version: "0.43.1", retained: true,
+      scan: () => ({ records: state.records, head: "a".repeat(64) }) };
+    retainedHost({ options, state, cid: root.cid.toString() });
+    options.trafficReader = () => ({
+      stats: { calls: 0, received: 0, sent: 0, active: 0 },
+      read(key, signal, { requireScoped }) {
+        signal.throwIfAborted();
+        assert.ok(requireScoped && ["version", "identity", "traffic"].includes(key));
+        this.stats.calls++;
+        return { ID: secondFixtureNode, Version: "0.43.1", TotalIn: 3456, TotalOut: 123,
+          RateIn: 0, RateOut: 0 };
+      }
+    });
+    options.resources = await openResourceReview({ ...options, signal: lifetime.signal, create: true,
+      settings: { enabled: true, budgetEnabled: true, budgetBytes: "10000", billingDay: 1, alerts: true },
+      storage: (_, text) => ({ text, replace(value) { state.saved = JSON.parse(value).state; } }) });
+  }
+  const local = await linkedPage(t, { options, state, browser: true, review, readings, refresh }, restricted);
   const entries = await localEntries();
   const context = await browser.newContext({ offline: true, serviceWorkers: "block", acceptDownloads: false });
   t.after(() => context.close());
-  const page = await context.newPage();
-  page.setDefaultTimeout(6000);
-  const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
+  context.setDefaultTimeout(6000);
   await context.route("**/*", route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin !== integratedOrigin || !entries.has(url.pathname) || url.search ||
-        request.method() !== "GET" || request.frame() !== page.mainFrame()) return route.abort();
+        request.method() !== "GET" || request.frame().parentFrame()) return route.abort();
     const [contentType, body] = entries.get(url.pathname);
-    return route.fulfill({ contentType, body, headers: { ...productionHeaders, "Content-Security-Policy":
+    const data = themes && url.pathname === "/css/style.css" ? themedStyles(body) : body;
+    return route.fulfill({ contentType, body: data, headers: { ...productionHeaders, "Content-Security-Policy":
       productionHeaders["Content-Security-Policy"].replace(/connect-src [^;]+/, "connect-src 'none'") } });
   });
-  await provideFixture(page, "verified", integratedOrigin);
-  await page.exposeBinding("interceptSigned", ({ frame }, path, body) => {
-    assert.equal(frame, page.mainFrame());
-    assert.equal(new URL(frame.url()).origin, integratedOrigin);
-    return local.post(path, JSON.parse(body));
-  });
-  await page.addInitScript(() => {
-    if (top !== self) return;
-    window.fetch = async (url, init) => {
-      const target = new URL(url);
-      if (target.origin !== "http://127.0.0.1:49768" || init.method !== "POST") throw Error("Offline");
-      const { code, value, signature } = await window.interceptSigned(target.pathname, init.body);
-      const data = target.pathname === "/review" ? new ReadableStream({
-        start(controller) { controller.enqueue(new TextEncoder().encode(value)); }
-      }) : value;
-      return new Response(data, { status: code, headers: { "X-PinHive-Proof": signature } });
+  async function tab({ mode = "verified", fault } = {}) {
+    const page = await context.newPage();
+    const errors = [], paths = [];
+    const terminal = Promise.withResolvers();
+    const stream = new AbortController();
+    page.on("pageerror", error => errors.push(error.name + ": " + error.message));
+    page.once("close", () => stream.abort());
+    if (mode !== "guest") await provideFixture(page, mode, integratedOrigin);
+    if (themes) await installThemePreview(page, integratedOrigin);
+    const trusted = frame => {
+      assert.equal(frame, page.mainFrame());
+      assert.equal(new URL(frame.url()).origin, integratedOrigin);
     };
+    await page.exposeBinding("interceptSigned", async ({ frame }, path, body) => {
+      trusted(frame);
+      paths.push(path);
+      if (fault === "offline") throw Error("Unavailable fixture");
+      const request = JSON.parse(body);
+      if (path === "/status") state.status = request;
+      const response = await local.post(path, request, {}, path === "/review" ? stream.signal : undefined, terminal.resolve);
+      if (fault === "proof") response.signature = "0".repeat(128);
+      return response;
+    });
+    await page.exposeBinding("endSigned", ({ frame }, cancel) => {
+      trusted(frame);
+      if (cancel) return stream.abort();
+      return terminal.promise;
+    });
+    await page.addInitScript(() => {
+      if (top !== self) return;
+      window.fetch = async (url, init) => {
+        const target = new URL(url);
+        if (target.origin !== "http://127.0.0.1:49768" || init.method !== "POST" ||
+            init.credentials !== "omit" || init.redirect !== "error" || init.cache !== "no-store") throw Error("Offline");
+        const { code, value, signature } = await window.interceptSigned(target.pathname, init.body);
+        let closed = false;
+        const data = target.pathname === "/review" && code === 200 ? new ReadableStream({
+          start(controller) {
+            const encode = text => new TextEncoder().encode(text);
+            controller.enqueue(encode(value));
+            void window.endSigned(false).then(tail => {
+              if (closed) return;
+              if (tail) controller.enqueue(encode(tail));
+              controller.close();
+            });
+          },
+          cancel() { closed = true; return window.endSigned(true); }
+        }) : value;
+        return new Response(data, { status: code, headers: { "X-PinHive-Proof": signature } });
+      };
+    });
+    return { page, errors, paths, visit: (fragment = local.fragment) => page.goto(integratedOrigin + "/" + fragment) };
+  }
+  return { root, state, local, integratedOrigin, tab };
+}
+
+/* START: Signed website access in offline Edge */
+const shareReading = "D N " + Buffer.from(JSON.stringify({
+  recursive: { records: 1, count: 1, cids: [cid] }, direct: { records: 0, count: 0, cids: [] },
+  repository: { bytes: 850, target: 1000000000 }
+})).toString("base64url");
+
+async function checkDisconnected(page) {
+  assert.equal(await page.locator("#connect-trial-website").getAttribute("data-confirmed"), "false");
+  assert.equal(await page.locator("#connect-trial-reading").textContent(), "");
+  assert.equal(await page.locator("#connect-trial-inventory").textContent(), "");
+  assert.equal(await page.locator("#connect-trial-expires-at").textContent(), "");
+  assert.equal(await page.locator("#connect-trial-storage-readings").textContent(), "");
+  assert.equal(await page.locator("[data-connect-action=viewer]:not([hidden])").count(), 0);
+}
+
+test("signed website access keeps public and unpaired tabs independent of wallet verification", async t => {
+  const site = await openPreview(browser, "verified");
+  t.after(() => site.context().close());
+  await site.locator("#companion-indicator").click();
+  await waitForText(site, "#local-companion-connection", "cannot access your IPFS node");
+  assert.match(await site.locator("#local-companion-connection").innerText(), /Connect to PinHive.*new.*tab/i);
+  assert.equal(await site.locator("#connect-trial-icons,[data-connect-action]").count(), 0);
+  assert.equal(await site.locator("#check-companion-connection").isVisible(), false);
+  const { tab } = await signedBrowser(t);
+  const { page, visit, paths, errors } = await tab();
+  await visit("#storage/personal");
+  await page.locator("#connect-trial-website").click();
+  await waitForText(page, "#connect-trial-state", "Disconnected");
+  await page.locator("#connect-trial-reconnect summary").click();
+  await waitForText(page, "#connect-trial-reconnect", "Connect to PinHive");
+  await page.keyboard.press("Escape");
+  await page.locator("#connect-wallet-button").click();
+  await page.locator("#verify-access").click();
+  await waitForText(page, "#moop-status-badge", "MOOP Verified");
+  await checkDisconnected(page);
+  assert.deepEqual(paths, []);
+  assert.deepEqual(errors, []);
+});
+
+test("signed website access fails closed on unavailability, invalid proof, invalid link and expired launch", async t => {
+  const { tab, local, state } = await signedBrowser(t);
+  for (const [fault, message] of [["offline", "could not reach"], ["proof", "could not verify"],
+    ["invalid", "no longer valid"], ["expired", "no longer valid"]]) {
+    const { page, paths, errors, visit } = await tab({ fault });
+    if (fault === "expired") state.tick += 120001;
+    await visit(fault === "invalid" ? local.fragment.slice(0, -64) + "0".repeat(64) : local.fragment);
+    await waitForText(page, "#connect-trial-status", message);
+    assert.equal(page.url().includes("#connect="), false);
+    await checkDisconnected(page);
+    assert.deepEqual(paths, ["/discover"]);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test("signed website access rejects a pending request and requires a fresh launch for recovery", { timeout: 25000 }, async t => {
+  const decision = Promise.withResolvers(), requested = Promise.withResolvers();
+  let attempts = 0;
+  const { tab, local, integratedOrigin } = await signedBrowser(t, {
+    review(code) {
+      if (++attempts > 1) return "allow";
+      requested.resolve(code);
+      return decision.promise;
+    }
   });
+  const first = await tab();
+  await first.visit();
+  const status = first.page.locator("#connect-trial-status");
+  await status.locator("strong").waitFor();
+  const code = await requested.promise;
+  assert.equal(await status.locator("strong").textContent(), code);
+  assert.ok((await status.innerText()).includes(integratedOrigin));
+  assert.match(await status.innerText(), /Approve only if both match/);
+  assert.equal(first.page.url(), integratedOrigin + "/");
+  await checkDisconnected(first.page);
+  decision.resolve("reject");
+  await waitForText(first.page, "#connect-trial-status", "declined or cancelled");
+  await checkDisconnected(first.page);
+  const retry = await tab();
+  await retry.visit();
+  await waitForText(retry.page, "#connect-trial-status", "no longer valid");
+  await local.relaunch();
+  const next = await tab();
+  await next.visit();
+  await waitForText(next.page, "#connect-trial-reading", "Node identity verified");
+  await next.page.locator("#connect-trial-disconnect").click();
+  await waitForText(next.page, "#connect-trial-status", "Disconnected.");
+  await checkDisconnected(next.page);
+  assert.equal(attempts, 2);
+  assert.deepEqual([...first.errors, ...retry.errors, ...next.errors], []);
+});
+
+test("signed website access admits one racing tab and revokes the old session without another request", { timeout: 25000 }, async t => {
+  const decision = Promise.withResolvers(), prompted = Promise.withResolvers();
+  let prompts = 0;
+  const { tab, state, local } = await signedBrowser(t, {
+    readings: shareReading, review() { prompts++; prompted.resolve(); return decision.promise; }
+  });
+  const tabs = [await tab(), await tab()];
+  await Promise.all(tabs.map(x => x.visit()));
+  await Promise.all(tabs.map(x => waitForText(x.page, "#connect-trial-status", /Compare |no longer valid/)));
+  await prompted.promise;
+  const winner = tabs.find(x => x.paths.includes("/review"));
+  assert.ok(winner);
+  const other = tabs.find(x => x !== winner);
+  await checkDisconnected(other.page);
+  assert.equal(prompts, 1);
+  decision.resolve("allow");
+  const { page, paths } = winner;
+  await waitForText(page, "#connect-trial-reading", "Node identity verified");
+  await page.waitForSelector("[data-connect-action=viewer]:not([hidden])", { state: "attached" });
+  assert.ok((await page.locator("#connect-trial-inventory").textContent()).includes(cid));
+  assert.equal(await page.locator("#storage-dashboard").evaluate(el => el.open), false);
+  assert.equal(await page.locator("#connect-trial-storage-readings").textContent(), "");
+  await page.keyboard.press("Escape");
+  await page.locator("#pin-tab").click();
+  await page.locator("#cid-input").fill(cid);
+  await page.getByRole("button", { name: "Inspect cached content" }).click();
+  await page.locator("#moop-dialog").waitFor();
+  assert.deepEqual(paths, ["/discover", "/challenge", "/review", "/status"]);
+  await page.keyboard.press("Escape");
+  await page.locator("#connect-wallet-button").click();
+  await page.locator("#verify-access").click();
+  await waitForText(page, "#moop-status-badge", "MOOP Verified");
+  await page.keyboard.press("Escape");
+  assert.match(await page.locator("#connect-trial-storage-readings").textContent(), /transfer readings/);
+  await checkDisconnected(other.page);
+  const old = state.status;
+  assert.equal((await local.post("/status", old)).code, 409);
+  const invalid = { ...old, number: old.number + 1 };
+  for (const origin of ["https://pinhive.xyz", "https://example.invalid", "null", "http://localhost:49770"]) {
+    assert.equal((await local.post("/status", invalid, { origin })).code, 403);
+    assert.equal((await local.post("/operation", { ...invalid, command: { action: "cache", root: cid } }, { origin })).code, 403);
+  }
+  assert.equal((await local.post("/status", invalid)).code, 401);
+  assert.equal((await local.post("/status", invalid, { host: "localhost:49768" })).code, 403);
+  await page.locator("#connect-trial-website").click();
+  const before = paths.length;
+  await local.worker.dispatch("revoke");
+  await waitForText(page, "#connect-trial-status", "ended in PinHive Connect");
+  await checkDisconnected(page);
+  assert.equal(paths.length, before);
+  assert.equal((await local.post("/status", old)).code, 401);
+  assert.deepEqual(state.calls, []);
+  assert.equal(prompts, 1);
+  await local.relaunch();
+  const replacement = await tab({ mode: "insufficient" });
+  await replacement.visit();
+  await waitForText(replacement.page, "#connect-trial-reading", "Node identity verified");
+  await replacement.page.keyboard.press("Escape");
+  await replacement.page.locator("#connect-wallet-button").click();
+  await waitForText(replacement.page, "#moop-status-badge", "Insufficient balance");
+  await replacement.page.keyboard.press("Escape");
+  assert.equal(await replacement.page.locator("#connect-trial-storage-readings").textContent(), "");
+  assert.equal((await local.post("/status", old)).code, 401);
+  assert.equal(prompts, 2);
+  await checkDisconnected(page);
+  assert.deepEqual(replacement.errors, []);
+  assert.deepEqual(tabs.flatMap(x => x.errors), []);
+});
+
+test("signed website access expires pending and approved grants on the owner clock", async t => {
+  for (const pending of [true, false]) {
+    const { tab, local, state } = await signedBrowser(t, { restricted: true, review() {
+      if (pending) state.tick += 120001;
+      return "allow";
+    } });
+    const { page, errors, visit } = await tab({ mode: "guest" });
+    await visit();
+    if (!pending) {
+      await waitForText(page, "#connect-trial-reading", "Node identity verified");
+      assert.equal(await page.locator("[data-connect-action=viewer]:not([hidden])").count(), 0);
+      state.tick += 28800001;
+    }
+    await waitForText(page, "#connect-trial-status", pending ? "Approval expired" : "eight-hour limit");
+    await checkDisconnected(page);
+    if (!pending) assert.equal((await local.post("/status", state.status)).code, 401);
+    assert.deepEqual(errors, []);
+  }
+});
+test("signed website access scrubs late links without letting a reload claim them", async t => {
+  const { tab } = await signedBrowser(t);
+  const { page, paths, errors, visit } = await tab();
+  await visit("#storage/personal");
+  await page.locator("#connect-trial-website").waitFor();
+  await visit();
+  await waitForText(page, "#connect-trial-status", "new tab");
+  assert.equal(page.url().includes("#connect="), false, "Launch link remained in the tab address");
+  await page.reload();
+  await page.locator("#connect-trial-website").waitFor();
+  await checkDisconnected(page);
+  assert.deepEqual(paths, []);
+  assert.deepEqual(errors, []);
+});
+
+test("signed website access explains a malformed launch without requesting access", async t => {
+  const { tab } = await signedBrowser(t);
+  const { page, paths, errors, visit } = await tab();
+  await visit("#connect=incomplete");
+  assert.equal(page.url().includes("#connect="), false);
+  assert.match(await page.locator("#connect-trial-status").textContent(), /invalid|incomplete/i);
+  assert.equal(await page.locator("#connect-trial-status").isVisible(), true);
+  await checkDisconnected(page);
+  assert.deepEqual(paths, []);
+  assert.deepEqual(errors, []);
+});
+
+test("signed website access clears readings after stream loss, node change and reload", async t => {
+  const { tab, state, local } = await signedBrowser(t, { readings: shareReading });
+  for (const reason of ["node", "stream", "reload"]) {
+    if (reason === "stream") await local.relaunch();
+    const { page, errors, visit } = await tab();
+    await visit();
+    await waitForText(page, "#connect-trial-reading", "Node identity verified");
+    const prior = state.status;
+    assert.equal(await page.evaluate(([token, id]) => {
+      const storage = JSON.stringify([localStorage, sessionStorage, document.cookie, document.body.textContent, location.href]);
+      return storage.includes(token) || storage.includes(id);
+    }, [local.fragment.slice(-64), prior.id]), false);
+    if (reason === "reload") {
+      await page.reload();
+      await page.locator("#connect-trial-website").click();
+      await waitForText(page, "#connect-trial-status", "Guest browsing");
+    } else if (reason === "node") {
+      await local.worker.dispatch("revoke node-changed");
+      await waitForText(page, "#connect-trial-status", "changed or stopped");
+    } else {
+      await local.relaunch();
+      await waitForText(page, "#connect-trial-status", "ended unexpectedly");
+    }
+    await checkDisconnected(page);
+    assert.equal((await local.post("/status", prior)).code, 401);
+    assert.deepEqual(errors, []);
+  }
+});
+
+/* END: Signed website access in offline Edge */
+
+/* START: Isolated theme and mobile review */
+const themeWidths = [320, 360, 375, 390, 414, 430, 768, 1024, 1280, 1440, 1920];
+const themeNames = ["Quantum Hive", "Cyber Forest", "Digital Network"];
+const swatch = (page, index) => page.getByRole("radio", { name: themeNames[index], exact: true });
+const themeSize = width => ({ width, height: width < 620 ? 844 : 980 });
+
+async function minimumThemeContrast(page) {
+  return page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    const light = key => {
+      const color = style.getPropertyValue("--" + key).trim();
+      if (!/^#[0-9a-f]{6}$/i.test(color)) throw Error("Unexpected preview color");
+      const [r,g,b] = color.slice(1).match(/../g).map(x => parseInt(x,16)/255)
+        .map(n => n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4);
+      return .2126*r + .7152*g + .0722*b;
+    };
+    const contrast = (bright,dark) => (light(bright)+.05)/(light(dark)+.05);
+    return Math.min(...["text","muted","info","accent","danger","traffic-out"].map(k=>contrast(k,"surface-raised")),
+      contrast("accent","accent-text"),contrast("shine","accent-text"));
+  });
+}
+
+async function measureTheme(page, label, findings) {
+  const issues = await page.evaluate(() => {
+    const issues = [];
+    const frame = document.querySelector(".app-frame").getBoundingClientRect();
+    if (Math.abs(frame.left + frame.right - document.documentElement.clientWidth) > 2) issues.push("centering");
+    for (const el of document.querySelectorAll("html,body,.app-frame,.site-scroll-area,.workspace,.app-header,.app-tabs,.preview-palettes,.preview-palettes button,dialog[open],.setup-card,.node-activity,.static-viewer")) {
+      if (el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+        issues.push((el.id || el.className || el.tagName) + " overflow " + (el.scrollWidth - el.clientWidth));
+    }
+    const modal = document.querySelector("dialog[open]") || document;
+    for (const el of modal.querySelectorAll("button,a[href],input,textarea,summary,select,[role=button]")) {
+      if (el.closest("[hidden], [inert], .sr-only") || el.matches(".skip-link") || !el.checkVisibility({visibilityProperty:true})) continue;
+      const area = el.labels?.[0]?.contains(el) ? el.labels[0] : el;
+      const box = area.getBoundingClientRect();
+      if (!box.width || !box.height || box.width >= 43.99 && box.height >= 43.99) continue;
+      issues.push((el.id || el.className || el.tagName + "." + el.parentElement.id) + " " + Math.round(box.width) + "x" + Math.round(box.height));
+    }
+    return [...new Set(issues)];
+  });
+  for (const issue of issues) findings.add(label + " " + issue);
+}
+
+test("theme preview preserves the active route, draft and scroll with keyboard and reload", async t => {
+  const page = await openPreview(browser, "verified", "viewer", true);
+  t.after(() => page.context().close());
+  await page.setViewportSize({ width: 375, height: 745 });
+  const field = page.locator("#cid-input");
+  const long = "ipfs://" + cid + "/" + "file".repeat(170);
+  await field.fill(long);
+  const route = page.url();
+  const offset = await page.locator("main").evaluate(el => { el.scrollTop = 110; return el.scrollTop; });
+  assert.ok(offset > 0);
+  await swatch(page, 0).press("ArrowRight");
+  assert.equal(await swatch(page, 1).getAttribute("aria-checked"), "true");
+  assert.ok(await swatch(page, 1).evaluate(b => b.matches(":focus-visible") && getComputedStyle(b).outlineStyle !== "none"));
+  await swatch(page, 1).press("End");
+  assert.equal(await field.inputValue(), long);
+  assert.equal(await page.locator("main").evaluate(el => el.scrollTop), offset);
+  assert.equal(page.url(), route);
+  assert.equal(await page.locator("#moop-status-badge").textContent(), "MOOP Verified");
+  assert.equal(await page.evaluate(() => localStorage.getItem("pinhive.preview.palette")), "Digital Network");
+  await page.locator("#explore-tab").click();
+  await page.reload();
+  assert.equal(await swatch(page, 2).getAttribute("aria-checked"), "true");
+  assert.match(await page.locator("#preview-source").textContent(), /Offline preview/);
+  await page.evaluate(() => localStorage.setItem("pinhive.preview.palette", "unknown"));
+  await page.reload();
+  assert.equal(await swatch(page, 0).getAttribute("aria-checked"), "true");
+  await page.locator("#pin-tab").click();
+  await page.setViewportSize({width:390,height:375});
+  await field.fill(long);
+  await field.scrollIntoViewIfNeeded();
+  assert.ok(await field.evaluate(el => el.matches(":focus") && el.getBoundingClientRect().top >= 0 &&
+    el.getBoundingClientRect().bottom <= document.querySelector(".app-tabs").getBoundingClientRect().top));
+});
+
+test("theme preview measures public workspaces, opening, settings, help and installation", { timeout: 150000 }, async t => {
+  const page = await openPreview(browser, "guest", "opening", true);
+  t.after(() => page.context().close());
+  await page.reload();
+  assert.match(await page.locator("#opening-status").textContent(), /grants no access/);
+  const errors = new Set();
+  page.on("pageerror", e => errors.add(e.name));
+  page.on("request", request => {
+    if (new URL(request.url()).origin !== "https://preview.pinhive.invalid") errors.add("external request");
+  });
+  await page.evaluate(() => {
+    window.themeViolations = [];
+    document.addEventListener("securitypolicyviolation", event => {
+      window.themeViolations.push([event.effectiveDirective, event.blockedURI, event.sourceFile]);
+    });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const contrast = [];
+  for (const width of themeWidths) {
+    await page.setViewportSize(themeSize(width));
+    for (let i = 0; i < themeNames.length; i++) {
+      await swatch(page, i).click();
+      assert.equal(await page.locator("html").getAttribute("data-palette"), String(i));
+      assert.ok(await swatch(page,i).evaluate(el=>getComputedStyle(el).transitionDuration === "0s"));
+      const ratio = await minimumThemeContrast(page);
+      assert.ok(ratio >= 4.5);
+      if (width === themeWidths[0]) contrast.push(ratio.toFixed(2));
+      await swatch(page,i).press("ArrowRight");
+      await swatch(page,(i+1)%3).press("ArrowLeft");
+      assert.ok(await swatch(page,i).evaluate(el=>el.matches(":focus-visible") && el.getAttribute("aria-checked")==="true"));
+      for (const tab of ["pin","explore","my-hive","my-requests","my-publications","my-pins","storage","storage-community","storage-personal"]) {
+        await page.locator("#" + tab + "-tab").click();
+        assert.equal(await page.locator("#" + tab + "-tab").getAttribute("aria-selected"),"true");
+        await measureTheme(page, tab, errors);
+      }
+      await page.locator("#connect-availability summary").click();
+      await measureTheme(page, "installation", errors);
+      await page.locator("#settings-button").click();
+      await page.locator("#app-settings").waitFor();
+      await measureTheme(page, "settings", errors);
+      await page.locator("#help-guides summary").first().click();
+      await measureTheme(page, "help", errors);
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("#app-settings").isVisible(), false);
+    }
+  }
+  console.log("minimum token contrast", contrast);
+  // Explore's configured IPNS lookups must be refused before any network request.
+  const expected = ["https://ipfs.io", "https://gateway.pinata.cloud"]
+    .map(origin => origin + "/ipns/" + FOUNDING_PUBLICATION_SOURCE.name);
+  for (const [directive, uri, source] of await page.evaluate(() => window.themeViolations)) {
+    assert.equal(directive, "connect-src");
+    assert.equal(source, "https://preview.pinhive.invalid/js/gateway.js");
+    assert.ok(expected.includes(uri));
+  }
+  assert.deepEqual([...errors], []);
+});
+
+test("theme preview signed dashboard and preservation feedback remain separate from theme choice", {timeout:90000}, async t => {
+  const { page, state, root, errors } = await approvedDashboard(t, { themes: true });
+  const issues = new Set();
+  for (const width of themeWidths) {
+    await page.setViewportSize(themeSize(width));
+    for (let i=0; i<3; i++) {
+      await swatch(page,i).click();
+      await measureTheme(page,"dashboard",issues);
+    }
+  }
+  assert.equal(state.writes,0);
+  assert.deepEqual(state.decisions,[]);
+  await page.setViewportSize({width:375,height:844});
+  await page.locator("#pin-tab").click();
+  await page.locator("#cid-input").fill(root.cid.toString());
+  await page.locator("[data-connect-action=cache]").click();
+  await waitForText(page,".static-viewer","Read from the node cache");
+  const inspect = async label => {
+    for (const width of themeWidths) {
+      await page.setViewportSize(themeSize(width));
+      for (let i=0;i<3;i++) {
+        await swatch(page,i).click();
+        await measureTheme(page,label,issues);
+      }
+    }
+  };
+  await inspect("viewer");
+  await page.getByText("Close viewer",{exact:true}).click();
+  await page.locator("[data-connect-action=personal]").click();
+  await waitForText(page,"[data-connect-result]","Recursive pin and content verified");
+  await inspect("receipt");
+  assert.match(await page.locator("[data-connect-result]").first().textContent(), /Recursive pin and content verified/);
+  assert.equal(state.writes,1);
+  assert.deepEqual(state.decisions,["view-cache","personal-review","personal-recursive"]);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual([...issues],[]);
+});
+
+test("theme preview never enters a rendered site or changes a wallet decision", async t => {
+  const limited = await openPreview(browser, "insufficient", undefined, true);
+  t.after(() => limited.context().close());
+  const page = await openPreview(browser, "verified", "PinHive", true);
+  t.after(() => page.context().close());
+  const frame = page.locator(".static-viewer iframe");
+  const issues = new Set();
+  for (let i = 0; i < themeNames.length; i++) {
+    await limited.setViewportSize(themeSize(320));
+    await swatch(limited, i).click();
+    assert.equal(await limited.locator("#moop-status-badge").textContent(), "Insufficient balance");
+    assert.ok(await limited.locator("#storage-dashboard").isHidden());
+    await measureTheme(limited, "insufficient", issues);
+    await page.setViewportSize(themeSize([320, 390, 768][i]));
+    await swatch(page, i).click();
+    await measureTheme(page, "static site", issues);
+    await page.locator(".static-viewer").evaluate(el => el.scrollIntoView({block: "start"}));
+    assert.ok(await page.evaluate(() => {
+      const nav = document.querySelector(".app-tabs").getBoundingClientRect();
+      return document.querySelector(".app-header").getBoundingClientRect().top >= 0 &&
+        (innerWidth >= 760 || Math.abs(nav.bottom - innerHeight) <= 1);
+    }));
+    assert.equal(await frame.getAttribute("sandbox"), "");
+    assert.equal(await frame.contentFrame().locator("html[data-palette], .preview-palettes").count(), 0);
+    assert.ok(await frame.evaluate(el => el.contentDocument === null));
+    assert.match(await page.locator("#preview-source").textContent(), /Synthetic PinHive/);
+  }
+  assert.deepEqual([...issues], []);
+});
+
+test("theme preview keeps short screens, focus and the MOOP permission dialog usable", {timeout:60000}, async t => {
+  const page = await openPreview(browser,"guest",undefined,true);
+  t.after(() => page.context().close());
+  const issues = new Set();
+  for (const [width,height] of [[320,568],[390,340],[740,360],[844,390],[1024,768]]) {
+    await page.setViewportSize({width,height});
+    for (let i=0;i<3;i++) {
+      await swatch(page,i).click();
+      await page.locator("#pin-tab").click();
+      const input = page.locator("#cid-input");
+      await input.fill(cid);
+      await input.scrollIntoViewIfNeeded();
+      await measureTheme(page,"compact",issues);
+      await page.locator("#inspect-offline-cid").click();
+      const dialog = page.locator("#moop-dialog");
+      await dialog.waitFor();
+      assert.ok(await dialog.evaluate(d => d.matches(":modal") && d.contains(document.activeElement) &&
+        d.getBoundingClientRect().top >= 0 && d.getBoundingClientRect().bottom <= innerHeight));
+      await measureTheme(page,"dialog",issues);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state:"hidden"});
+      assert.ok(await page.locator("#inspect-offline-cid").evaluate(el=>el===document.activeElement));
+    }
+  }
+  assert.deepEqual([...issues],[]);
+});
+/* END: Isolated theme and mobile review */
+
+/* START: Integrated readings and preservation with synthetic owner decisions */
+async function approvedDashboard(t, settings = {}) {
+  const setup = await signedBrowser(t, { operations: true, readings: shareReading, ...settings });
+  const { page, visit, errors, paths } = await setup.tab();
+  await visit();
+  await waitForText(page, "#connect-trial-reading", "Node identity verified");
+  await page.keyboard.press("Escape");
+  await verifyMoop(page);
+  const dashboard = page.locator("#storage-dashboard");
+  if (!await dashboard.evaluate(el => el.open)) await dashboard.locator("summary").click();
+  await page.locator("#node-bytes").waitFor();
+  return { ...setup, page, errors, paths };
+}
+
+test("integrated dashboard refresh separates measured traffic, missing readings and planning", async t => {
+  const sample = (bytes, incoming, outgoing) => "S A " + Buffer.from(JSON.stringify({
+    recursive: { records: 3, count: 2, cids: null }, direct: { records: 1, count: 1, cids: null },
+    repository: { bytes, target: 1000000 }
+  })).toString("base64url") + " " + (Date.now() - 1000) + " 60000 " + incoming + " " + outgoing;
+  let checks = 0;
+  const { page, state, local, errors } = await approvedDashboard(t, {
+    readings: sample(250000, 60000, 30000), refresh: () => ++checks === 1 ? sample(510000, 0, 0) : null
+  });
+  const value = key => page.locator("#node-" + key).textContent();
+  assert.equal(await value("repository-share"), "25%");
+  assert.equal(await value("bandwidth-share"), "66.7%");
+  assert.equal(await value("recursive"), "3");
+  assert.equal(await value("unique-recursive"), "2");
+  assert.equal(await value("total-in"), "60 kB");
+  assert.equal(await value("total-out"), "30 kB");
+  for (const width of viewportWidths) {
+    await page.setViewportSize({ width, height: 780 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 &&
+      [...document.querySelectorAll("main,#storage-dashboard,#node-activity")].every(el =>
+        el.scrollWidth <= el.clientWidth + 1)), true, "Dashboard overflow at " + width);
+  }
+  const refresh = page.locator("#connect-trial-compact-refresh");
+  await refresh.press("Enter");
+  await waitForText(page, "#node-repository-share", "51%");
+  assert.equal(await value("total-in"), "0 bytes");
+  assert.equal(await value("bandwidth-share"), "—");
+  await refresh.click();
+  await page.waitForFunction(() => document.getElementById("connect-trial-status").textContent.includes("Wait 30"));
+  assert.equal(checks, 1);
+  state.tick += 30001;
+  await refresh.click();
+  await page.waitForFunction(() => document.getElementById("node-bytes").dataset.state === "stale");
+  assert.equal(checks, 2);
+  assert.match(await value("activity-status"), /Historical/);
+  await local.worker.dispatch("revoke");
+  await page.waitForFunction(() => document.getElementById("node-bytes").textContent === "—");
+  await checkDisconnected(page);
+  assert.deepEqual(errors, []);
+});
+
+test("integrated dashboard distinguishes small overages and nonzero outgoing traffic from exactly 100 percent", async t => {
+  const readings = "S A " + Buffer.from(JSON.stringify({
+    recursive: { records: 0, count: 0, cids: null }, direct: { records: 0, count: 0, cids: null },
+    repository: { bytes: 1000001, target: 1000000 }
+  })).toString("base64url") + " " + (Date.now() - 1000) + " 60000 999999 1";
+  const { page } = await approvedDashboard(t, { readings });
+  assert.deepEqual(await page.locator("#node-repository-share,#node-bandwidth-share").allTextContents(),
+    [">100%", "<100%"]);
+});
+
+test("integrated dashboard runs approved traffic and monitoring without treating samples as PinHive spend", async t => {
+  const { page, state, local, errors } = await approvedDashboard(t);
+  const click = key => page.locator("[data-connect-action=" + key + "]").click();
+  await click("traffic");
+  await waitForText(page, "#storage-dashboard", "Overall IPFS totals");
+  await waitForText(page, "#storage-dashboard", "3.46 kB");
+  assert.match(await page.locator("#connect-trial-brief").textContent(), /^1 pin record ·/);
+  await waitForText(page, "#storage-dashboard", "123 bytes");
+  assert.equal(state.saved, undefined);
+  await click("monitor");
+  await waitForText(page, "#storage-dashboard", "Overall IPFS activity");
+  await waitForText(page, "#storage-dashboard", "PinHive accounts for its own operations separately");
+  assert.equal(state.saved.revision, 1);
+  await click("stop");
+  await page.locator("[data-connect-action=traffic]").waitFor();
+  assert.deepEqual(state.decisions, ["traffic-sample", "monitor-session"]);
+  await local.worker.dispatch("revoke");
+  await page.waitForFunction(() => document.getElementById("connect-trial-website").dataset.confirmed === "false");
+  await checkDisconnected(page);
+  assert.deepEqual(errors, []);
+});
+
+test("integrated dashboard requires a deliberate root for preservation of a nested link", async t => {
+  const { page, state, root, errors } = await approvedDashboard(t);
+  await page.locator("#pin-tab").click();
+  await page.locator("#cid-input").fill("ipfs://" + root.cid + "/guide/index.html");
+  const pin = page.locator("[data-connect-action=personal]");
+  await pin.click();
+  await page.waitForFunction(() => !document.querySelector("[data-connect-action=personal]").disabled);
+  await page.locator("#use-root-cid").waitFor();
+  await page.locator("[data-connect-action=verify]").click();
+  assert.deepEqual(state.decisions, []);
+  assert.equal(state.writes, 0);
+  await page.locator("#use-root-cid").click();
+  assert.equal(await page.locator("#cid-input").inputValue(), root.cid.toString());
+  assert.deepEqual(state.decisions, []);
+  await pin.click();
+  await waitForText(page, "[data-connect-result]", "Recursive pin and content verified");
+  await page.locator("#connect-trial-website").click();
+  await page.locator("#connect-trial-disconnect").click();
+  await waitForText(page, "#connect-trial-status", "Disconnected.");
+  assert.equal(await page.locator("[data-connect-result]:visible").count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("integrated dashboard carries approved retrieval through preservation, duplicate refusal and readback", async t => {
+  const { page, state, root, errors, local } = await approvedDashboard(t);
+  await page.locator("#pin-tab").click();
+  const field = page.locator("#cid-input");
+  await field.fill(root.cid.toString());
+  const button = action => page.locator("[data-connect-action=" + action + "]");
+  await button("cache").click();
+  await waitForText(page, ".static-viewer", "Read from the node cache");
+  await page.getByText("Close viewer", { exact: true }).click();
+  await button("personal").click();
+  await page.waitForFunction(() => !document.querySelector("[data-connect-action=personal]").disabled);
+  assert.deepEqual(state.decisions, ["view-cache", "personal-review", "personal-recursive"]);
+  assert.equal(state.writes, 1);
+  const status = page.locator("span:has(> [data-connect-action=personal]) + [data-connect-result]");
+  assert.match(await status.textContent(), /Recursive pin and content verified/);
+  await button("personal").click();
+  await page.waitForFunction(() => !document.querySelector("[data-connect-action=personal]").disabled);
+  assert.equal(state.writes, 1);
+  assert.doesNotMatch(await status.textContent(), /Recursive pin and content verified/);
+  await button("verify").click();
+  await page.waitForFunction(() => !document.querySelector("[data-connect-action=verify]").disabled);
+  assert.match(await status.textContent(), /Recursive pin and content verified/);
+  await field.fill(cid);
+  assert.equal(await status.textContent(), "");
+  await local.worker.dispatch("revoke");
+  await page.waitForFunction(() => document.getElementById("connect-trial-website").dataset.confirmed === "false");
+  await checkDisconnected(page);
+  assert.deepEqual(errors, []);
+});
+
+test("integrated dashboard withholds success after a declined pin or failed capacity check", async t => {
+  for (const failure of ["declined", "full"]) {
+    const { page, state, root, errors } = await approvedDashboard(t);
+    const allow = state.consent;
+    state.full = failure === "full";
+    state.consent = prompt => allow(prompt) && !(failure === "declined" && prompt.requiresWrite);
+    await page.locator("#pin-tab").click();
+    await page.locator("#cid-input").fill(root.cid.toString());
+    await page.locator("[data-connect-action=personal]").click();
+    await page.waitForFunction(() => !document.querySelector("[data-connect-action=personal]").disabled);
+    const outcome = await page.locator("span:has(> [data-connect-action=personal]) + [data-connect-result]").textContent();
+    assert.match(outcome, /Pin unconfirmed|No new pin confirmed|allowance is full/);
+    assert.doesNotMatch(outcome, /Recursive pin and content verified/);
+    if (failure === "declined") {
+      assert.deepEqual(state.decisions, ["personal-review", "personal-recursive"]);
+      assert.equal(state.calls.filter(call => call === "retrieve").length, 1);
+    }
+    assert.equal(state.writes, 0);
+    assert.equal(state.records.size, 0);
+    assert.deepEqual(errors, []);
+  }
+});
+
+test("integrated dashboard reports an interrupted receipt without retry or credit across reconnection", async t => {
+  const { page, state, root, tab, local, errors } = await approvedDashboard(t);
+  state.lostReceipt = true;
+  const openPin = async p => {
+    await p.locator("#pin-tab").click();
+    await p.locator("#cid-input").fill(root.cid.toString());
+  };
+  await openPin(page);
+  await page.locator("[data-connect-action=personal]").click();
+  await waitForText(page, "[data-connect-result]", "Unresolved operation");
+  assert.equal(state.writes, 1);
+  assert.equal(state.records.get(root.cid.toString()).unresolved, true);
+  await local.worker.dispatch("revoke");
+  await page.waitForFunction(() => document.getElementById("connect-trial-website").dataset.confirmed === "false");
+  assert.equal(await page.locator("[data-connect-result]:visible").count(), 0);
+  await local.relaunch();
+  const next = await tab();
+  await next.visit();
+  await waitForText(next.page, "#connect-trial-reading", "Node identity verified");
+  await next.page.keyboard.press("Escape");
+  await verifyMoop(next.page);
+  await openPin(next.page);
+  await next.page.locator("[data-connect-action=verify]").click();
+  await waitForText(next.page, "[data-connect-result]", "No new credit or retry");
+  assert.equal(state.writes, 1);
+  assert.equal(state.calls.filter(call => call === "retrieve").length, 1);
+  assert.deepEqual([...errors, ...next.errors], []);
+});
+/* END: Integrated readings and preservation with synthetic owner decisions */
+
+test("embedded operations use browser signatures and independent CAR checks through the private worker", async t => {
+  const { root, state, local, integratedOrigin, tab } = await signedBrowser(t);
+  const { page, errors } = await tab();
   try {
     await page.goto(integratedOrigin + "/" + local.fragment);
     await page.waitForSelector("[data-connect-action=viewer]:not([hidden])", { state: "attached" });
@@ -5049,15 +5916,32 @@ test("embedded operations use browser signatures and independent CAR checks thro
     await waitForText(page, "#moop-status-badge", "MOOP Verified");
     await page.keyboard.press("Escape");
     await page.locator("#pin-tab").click();
+    await page.locator("#cid-input").fill("ipfs://" + root.cid + "/%2e%2e");
+    await page.getByRole("button", { name: "Retrieve and view" }).click();
+    await waitForText(page, "#offline-cid-status", "Check the CID and file path");
+    assert.deepEqual(state.calls, []);
     await page.locator("#cid-input").fill(root.cid.toString());
+    await page.getByRole("button", { name: "Inspect cached content" }).click();
+    await waitForText(page, ".static-viewer", "Read from the node cache. Pin status unverified.");
+    assert.deepEqual(state.calls, ["consent", "local"]);
+    await page.getByRole("button", { name: "Close viewer" }).click();
     await page.getByRole("button", { name: "Retrieve and view" }).click();
     await page.getByText("Folder · guide").waitFor();
-    assert.deepEqual(state.calls, ["consent", "retrieve", "local"]);
+    await waitForText(page, ".static-viewer", "Retrieved through Connect and checked against the node cache.");
+    assert.deepEqual(state.calls, ["consent", "local", "consent", "retrieve", "local"]);
+    assert.deepEqual(errors, []);
     await page.getByRole("button", { name: "Preview index.html" }).click();
     assert.equal(await page.locator(".static-viewer iframe").getAttribute("sandbox"), "");
+    await page.frameLocator(".static-viewer iframe").getByText("Community preservation").waitFor();
+    assert.deepEqual(state.calls, ["consent", "local", "consent", "retrieve", "local"]);
     await page.locator("#cid-input").fill(cid);
     assert.equal(await page.locator(".static-viewer").count(), 0);
-    assert.deepEqual(errors, []);
+    // Playwright's serviceWorkers: "block" init script probes navigator.serviceWorker
+    // even in opaque frames. Edge may reject just that probe when the frame loads.
+    if (errors.length) assert.deepEqual(errors, [
+      "SecurityError: Failed to read the 'serviceWorker' property from 'Navigator': " +
+      "Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag."
+    ]);
   } catch (error) {
     t.diagnostic(JSON.stringify({ errors, calls: state.calls, status: await page.locator(
       "#offline-cid-status,#connect-trial-status,#connect-trial-reading").allTextContents() }));
@@ -5066,6 +5950,111 @@ test("embedded operations use browser signatures and independent CAR checks thro
 });
 
 /* START: Synthetic offline static viewer */
+test("static viewer supports keyboard navigation and narrow layouts through nested previews", async t => {
+  const page = await openPreview(browser, "verified", "directory");
+  t.after(() => page.context().close());
+  const viewer = page.locator(".static-viewer");
+  const press = (name, key = "Enter") => viewer.getByRole("button", { name, exact: true }).press(key);
+  async function fits() {
+    for (const width of [320, 375, 390, 430, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 720 });
+      assert.equal(await viewer.evaluate(panel => document.documentElement.scrollWidth <= innerWidth + 1 &&
+        panel.scrollWidth <= panel.clientWidth + 1 && panel.getBoundingClientRect().right <= innerWidth + 1),
+      true, "Viewer overflow at " + width);
+    }
+  }
+  await fits();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await press("Folder · guide", "Space");
+  await waitForText(page, ".static-viewer h4", "/guide");
+  assert.equal(await viewer.locator("h4").evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Up one level");
+  await press("Preview index.html");
+  await viewer.locator("iframe").waitFor();
+  await fits();
+  await press("View source");
+  await waitForText(page, ".static-viewer pre", "Getting started");
+  await fits();
+  await press("Static preview", "Space");
+  await viewer.locator("iframe").waitFor();
+  await press("Up one level");
+  await viewer.getByRole("button", { name: "Preview index.html" }).waitFor();
+  await press("Up one level");
+  await press("File · README.txt");
+  await waitForText(page, ".static-viewer pre", "Synthetic site for PinHive");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "inspect-offline-cid");
+  await waitForText(page, "#preview-source", "Only the address");
+  assert.equal(await page.title(), "PinHive offline preview · verified");
+});
+
+test("static viewer rejects truncated data, retries CIDv0 paths and keeps unsupported bytes inert", async t => {
+  const { page } = await fixture(t, { verified: true });
+  const { root, car } = await website();
+  const downloads = [];
+  page.on("download", event => downloads.push(event.suggestedFilename()));
+  const field = page.locator("#cid-input");
+  await field.fill("ipfs://" + root.cid.toV0() + "/site/picture.png");
+  const inspect = async buffer => {
+    await page.locator("#inspect-offline-cid").click();
+    await page.locator(".static-viewer input").setInputFiles({
+      name: "sample.car", mimeType: "application/octet-stream", buffer
+    });
+  };
+  await inspect(car.subarray(0, -1));
+  await waitForText(page, "#offline-cid-status", "Cannot verify this content");
+  await inspect(car);
+  await waitForText(page, ".static-viewer h4", "/site/picture.png");
+  await waitForText(page, ".static-viewer", "File verified in memory. Pin status unverified.");
+  await page.getByRole("img", { name: "picture.png" }).waitFor();
+  await page.getByRole("button", { name: "Root folder" }).click();
+  await waitForText(page, ".static-viewer h4", "Root");
+  const binary = await block([0, 255, 3, 4]);
+  await field.fill(binary.cid.toString());
+  await page.locator("#inspect-offline-cid").click();
+  await page.locator(".static-viewer select").selectOption("block");
+  await page.locator(".static-viewer input").setInputFiles({
+    name: "binary.html", mimeType: "text/html", buffer: binary.bytes
+  });
+  await waitForText(page, ".static-viewer", "Preview unavailable");
+  assert.equal(await page.locator(".static-viewer :is(a,iframe,object,embed,canvas,pre,[download])").count(), 0);
+  assert.deepEqual(downloads, []);
+});
+
+test("static viewer ignores a late read across rapid CID replacements", async t => {
+  const { page } = await fixture(t, { verified: true });
+  const old = await block("Earlier request"), latest = await block("New request");
+  await page.evaluate(() => {
+    const read = FileReader.prototype.readAsArrayBuffer;
+    FileReader.prototype.readAsArrayBuffer = function (file) {
+      FileReader.prototype.readAsArrayBuffer = read;
+      window.finishOld = () => new Promise(resolve => {
+        this.addEventListener("loadend", () => resolve(), { once: true });
+        read.call(this, file);
+      });
+    };
+  });
+  const load = async sample => {
+    await page.locator("#cid-input").fill(sample.cid.toString());
+    await page.locator("#inspect-offline-cid").click();
+    await page.locator(".static-viewer select").selectOption("block");
+    await page.locator(".static-viewer input").setInputFiles({
+      name: "example.txt", mimeType: "text/plain", buffer: sample.bytes
+    });
+  };
+  await load(old);
+  await page.waitForFunction(() => typeof window.finishOld === "function");
+  await waitForText(page, "#offline-cid-status", "Reading the selected file");
+  await page.locator(".static-viewer [aria-busy=true]").waitFor({ state: "attached" });
+  await page.locator("#cid-input").fill(cid);
+  await load(latest);
+  await waitForText(page, ".static-viewer pre", "New request");
+  await page.evaluate(() => window.finishOld());
+  assert.equal(await page.locator(".static-viewer pre").textContent(), "New request");
+  assert.equal(await page.locator("#offline-cid-status").textContent(), "");
+});
+
 test("offline operator preview opens the verified CID directory before rendering", async t => {
   const page = await openPreview(browser, "verified", "directory");
   t.after(() => page.context().close());
@@ -5078,6 +6067,7 @@ test("offline operator preview opens the verified CID directory before rendering
   await waitForText(page, "#preview-source", "Synthetic PinHive");
   await page.locator("#cid-input").fill(cid);
   assert.equal(await page.locator(".static-viewer").count(), 0);
+  assert.equal(await page.title(), "PinHive offline preview · verified");
   await waitForText(page, "#preview-source", "Only the address");
 });
 
@@ -5108,9 +6098,21 @@ test("offline operator preview accepts manual CID replacement and scoped plain t
     assert.equal(await field.inputValue(), value === "bad input" ? value : cid);
     assert.equal(await field.getAttribute("aria-invalid"), value === "bad input" ? "true" : null);
   }
-  await field.fill("ipfs://" + cid + "/guide/index.html");
+  const { root } = await website();
+  const unsupported = await block("sample", 0x71);
+  for (const value of ["ipns://example.invalid", "https://user@example.invalid/ipfs/" + cid,
+    unsupported.cid.toString(), "ipfs://" + cid + "/file",
+    ...["%2e%2e", "%2F", "%", "/file", "%00"].map(part => "ipfs://" + root.cid + "/site/" + part)]) {
+    await field.fill(value);
+    await page.locator("#inspect-offline-cid").click();
+    await waitForText(page, "#offline-cid-status", "Check the CID and file path");
+    assert.equal(await page.locator(".static-viewer").count(), 0);
+  }
+  await field.fill("ipfs://" + root.cid + "/site/index.html");
   await page.locator("#inspect-offline-cid").click();
   await page.locator(".static-viewer input").waitFor();
+  assert.equal(await page.locator(".static-viewer input").isDisabled(), true);
+  await waitForText(page, ".static-viewer", "Personal file selection is disabled.");
   await field.fill(fixtureNode);
   assert.equal(await page.locator(".static-viewer").count(), 0);
   assert.equal(await page.evaluate(() => navigator.onLine), false);
@@ -5123,8 +6125,12 @@ for (const example of ["MOOP", "PinHive"]) {
     const inner = page.frameLocator(".static-viewer iframe");
     assert.equal(await inner.locator("script,form,link,iframe,img,[href],[src],meta[http-equiv=refresh]").count(), 0);
     assert.equal(await inner.locator("body").evaluate(() => typeof window.ethereum), "undefined");
+    await waitForText(page, ".static-viewer h3", "Synthetic " + example);
     if (example === "PinHive") await inner.getByText("Community preservation").waitFor();
-    else await waitForText(page, ".static-viewer", "may require JavaScript");
+    else {
+      await waitForText(page, ".static-viewer", "may require JavaScript");
+      await inner.getByText("This example needs JavaScript.").waitFor();
+    }
     await page.getByText("View source", { exact: true }).click();
     await waitForText(page, ".static-viewer pre", "script.invalid");
     await page.getByText("Up one level").click();
@@ -5135,8 +6141,10 @@ for (const example of ["MOOP", "PinHive"]) {
     await page.getByText("Folder · assets").click();
     await page.getByText("File · app.js").click();
     await waitForText(page, ".static-viewer pre", "eth_requestAccounts");
-    await page.locator("#my-hive-tab").click();
+    if (example === "MOOP") await page.locator("#clear-preview-cid").click();
+    else await page.locator("#my-hive-tab").click();
     await page.locator(".static-viewer").waitFor({ state: "detached" });
+    assert.equal(await page.title(), "PinHive offline preview · verified");
   });
 }
 
@@ -5197,7 +6205,13 @@ test("static viewer isolates HTML, source and image previews under restrictive h
   assert.equal(await frame.evaluate(node => node.contentDocument), null);
   const inner = page.frameLocator(".static-viewer iframe");
   await inner.locator("h1 em").waitFor();
-  assert.equal(await inner.locator("body").evaluate(() => typeof window.ethereum), "undefined");
+  assert.deepEqual(await inner.locator("body").evaluate(() => {
+    const denied = read => {
+      try { read(); return false; } catch (error) { return error.name === "SecurityError"; }
+    };
+    return [typeof window.ethereum, denied(() => parent.document), denied(() => parent.ethereum),
+      denied(() => localStorage.length), denied(() => sessionStorage.length), denied(() => document.cookie)];
+  }), ["undefined", true, true, true, true, true]);
   assert.equal(await inner.locator("script,iframe,a,img,form,input,style,[style],[src],[href]").count(), 0);
   await waitForText(page, ".static-viewer", "may require JavaScript");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 321 &&
@@ -5265,8 +6279,10 @@ test("static viewer cancels interrupted reads and renders raw text without inter
   assert.equal(await page.locator(".static-viewer svg").count(), 0);
   await page.getByText("Close viewer").click();
   await page.evaluate(() => {
+    const { readAsArrayBuffer, abort } = FileReader.prototype;
     FileReader.prototype.readAsArrayBuffer = () => { window.readStarted = true; };
     FileReader.prototype.abort = function () {
+      Object.assign(FileReader.prototype, { readAsArrayBuffer, abort });
       window.readStopped = true;
       this.dispatchEvent(new Event("loadend"));
     };
@@ -5277,6 +6293,9 @@ test("static viewer cancels interrupted reads and renders raw text without inter
   await waitForText(page, "#offline-cid-status", "Inspection cancelled");
   assert.equal(await page.evaluate(() => window.readStopped), true);
   assert.equal(await page.locator(".static-viewer").count(), 0);
+  await load();
+  await waitForText(page, ".static-viewer pre", "<svg");
+  assert.equal(await page.locator("#offline-cid-status").textContent(), "");
 });
 
 for (const change of ["expiry", "silent switch", "balance"]) {

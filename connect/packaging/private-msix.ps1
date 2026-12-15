@@ -1,6 +1,6 @@
 #Requires -Version 7.4
 param([switch]$Repeat, [switch]$ResourceCandidate, [switch]$LicensedCandidate, [string]$VerifyOnly, [string]$InspectSigned,
-  [switch]$OperationalCandidate, [switch]$PrepareReview,
+  [switch]$OperationalCandidate, [switch]$PrepareReview, [string]$RuntimeDistribution,
   [string]$CandidateLauncherSha256, [string]$CandidateObserverSha256,
   [string]$CandidateWebsiteSha256, [string]$CandidateOperationsSha256, [string]$CandidateContainerSha256,
   [long]$PackageBytes, [long]$RecordExpiresMs,
@@ -37,7 +37,7 @@ $buildId = if ($LicensedCandidate) { '43c3fd6662f9ccc2' } elseif ($ResourceCandi
 $labVersion = if ($LicensedCandidate) { '0.9.32.40' } else { '0.9.31.40' }
 if ($OperationalCandidate) {
   $buildId = $CandidateLauncherSha256.Substring(0,16).ToLowerInvariant()
-  $labVersion = '0.9.37.41'
+  $labVersion = '0.9.37.49'
 }
 $app = Join-Path $connect ".build/$buildId"
 $art = Join-Path $workspace 'PinHive-Connect-Stage13-disposable/window'
@@ -219,7 +219,7 @@ if ($InspectSigned) {
   $expected['notices/Vendor-LICENSES.txt'] = '6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D'
   $expected['notices/PinHive-LICENSE.txt'] = $licensePin
   $expected['notices/ATTRIBUTION.txt'] = $attributionPin
-  if ($Version -ceq '0.9.37.41') { $expected['operations.cjs'] = '' }
+  if ($Version -cin @('0.9.37.41','0.9.37.42','0.9.37.43','0.9.37.44','0.9.37.45','0.9.37.46','0.9.37.47','0.9.37.48','0.9.37.49')) { $expected['operations.cjs'] = '' }
   function Assert-ReleaseWindow {
     $time = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($time -lt $startedAt -or $time -ge $RecordExpiresMs -or
@@ -292,6 +292,16 @@ if ($InspectSigned) {
   } finally { $locked.Dispose() }
   return
 }
+if (!$RuntimeDistribution) { throw 'Runtime distribution required for package creation' }
+if ($env:NODE_OPTIONS -or $env:NODE_PATH -or $env:NODE_V8_COVERAGE -or $env:NODE_COMPILE_CACHE -or
+    $env:OPENSSL_CONF -or $env:OPENSSL_MODULES -or $env:NODE_EXTRA_CA_CERTS) { throw 'Clean build environment required' }
+$normalizer = Join-Path $PSScriptRoot 'normalize.mjs'
+Assert-Hash $normalizer 'A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566'
+$proof = Join-Path $PSScriptRoot 'verify-runtime.ps1'
+Assert-Hash $proof '088DC1695DE53AC593EC5A37204E7BCF543588FD576879D2D6E97D2B2BCBBFE9'
+if ((& $proof -Distribution $RuntimeDistribution -RuntimeDirectory $app) -cne 'verified-node-26.15.0-zip-members') {
+  throw 'Runtime distribution check failed'
+}
 $node = Join-Path $app 'runtime/node.exe'
 $inputs = [ordered]@{}
 foreach ($name in $expected.Keys) {
@@ -327,7 +337,12 @@ for ($pass=1; $pass -le $passes; $pass++) {
 }
 $package = Join-Path $work "PinHive-Connect-$labVersion-private-unsigned-x64.msix"
 $layout = if ($OperationalCandidate) { 'operations' } elseif ($LicensedCandidate) { 'licensed' } else { 'original' }
-$hash = & $node (Join-Path $PSScriptRoot 'normalize.mjs') $layout $package @raw
+$runtimeLock = [IO.File]::OpenRead($node)
+try {
+  Assert-Hash $node $expected['runtime/node.exe']
+  Assert-Hash $normalizer 'A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566'
+  $hash = & $node $normalizer $layout $package @raw
+} finally { $runtimeLock.Dispose() }
 if ($LASTEXITCODE -or $hash -cnotmatch '^[A-F0-9]{64}$') { throw 'Normalization failed' }
 # Only a first private double pack may produce a new review digest.
 # VerifyOnly still requires a separately supplied, previously reviewed pin.

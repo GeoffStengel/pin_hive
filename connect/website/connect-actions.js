@@ -30,20 +30,23 @@ export function decodedArchive(result, cid) {
   return bytes;
 }
 
-export function connectActions({ wallet, access, volunteer, cidInput, parseCidInput, formatStorageSize }) {
+export function connectActions({ wallet, access, volunteer, cidInput, resolveCidInput, formatStorageSize }) {
   let pending, closeViewer, monitoring, interval;
+  let generation = 0;
   const note = document.createElement("p");
   note.className = "muted-note";
   note.setAttribute("role", "status");
   note.hidden = true;
   const available = name => channel?.capabilities.has(name);
+  const clearResult = item => { item.textContent = ""; item.hidden = true; };
   function reset() {
+    generation++;
     pending?.abort();
     clearInterval(interval);
     monitoring = null;
     closeViewer?.();
-    note.textContent = "";
-    note.hidden = true;
+    clearResult(note);
+    document.querySelectorAll("[data-connect-result]").forEach(clearResult);
   }
   repaint = () => {
     if (!channel) reset();
@@ -82,10 +85,10 @@ export function connectActions({ wallet, access, volunteer, cidInput, parseCidIn
   const tell = (target, text) => { target.hidden = false; target.textContent = text; };
   const usage = view => {
     const count = view.combined == null ? "awaiting measurements" : formatStorageSize(view.combined);
-    const billing = view.billingBytes == null ? "" : " Billing period · " + formatStorageSize(view.billingBytes) + ".";
-    const alert = view.threshold ? " Reached " + view.threshold + "% of the advisory allowance." : "";
-    tell(note, "Monitoring this session · Last hour · " + count + "." + billing + alert +
-      " Partial observations are estimates. No throttling.");
+    const billing = view.billingBytes == null ? "" : " Current period · " + formatStorageSize(view.billingBytes) + ".";
+    const alert = view.threshold ? " Reached " + view.threshold + "% of the node activity warning." : "";
+    tell(note, "Overall IPFS activity · Last hour · " + count + "." + billing + alert +
+      " Partial observations can miss traffic. PinHive accounts for its own operations separately.");
   };
   async function stop() {
     const send = channel?.send;
@@ -105,18 +108,29 @@ export function connectActions({ wallet, access, volunteer, cidInput, parseCidIn
       if (pending || monitoring) return;
       const ticket = protectedAction ? access.require() : null;
       if (protectedAction && !ticket) return;
+      // Pinning and verification operate on a complete root. Never silently
+      // widen the scope of a nested viewer address.
+      const usesInput = action === "personal" || action === "verify";
+      const selected = usesInput ? resolveCidInput() : null;
+      if (usesInput && !selected) return;
+      const started = generation;
+      let changed = false;
       const cancel = new AbortController();
       const interrupt = () => cancel.abort();
+      const invalidate = () => { changed = true; interrupt(); };
       const sensitive = action === "personal" || action === "contribute";
       const stopButton = control("cancel", "Cancel", interrupt);
       stopButton.hidden = false;
       button.after(stopButton);
       button.disabled = true;
-      if (action === "personal" || action === "verify") cidInput.addEventListener("input", interrupt);
+      if (usesInput) cidInput.addEventListener("input", invalidate);
+      clearResult(target);
       try {
-        const command = await prepare();
+        const command = selected ? { root: selected.cid } : await prepare();
+        if (started !== generation || changed) return;
         tell(target, "Review the operation in Connect. No automatic retry.");
         const result = await operate({ action, ...command }, ticket, cancel.signal);
+        if (started !== generation || changed) return;
         if (action === "monitor") {
           monitoring = ticket;
           usage(result);
@@ -130,8 +144,13 @@ export function connectActions({ wallet, access, volunteer, cidInput, parseCidIn
             } catch { await stop(); }
           }, 65000);
         } else if (action === "traffic") {
-          tell(target, "Node totals · Received " + formatStorageSize(result.incoming) +
-            " · Sent " + formatStorageSize(result.outgoing));
+          tell(target, "Overall IPFS totals · Received " + formatStorageSize(result.incoming, { useKilobytes: true }) +
+            " · Sent " + formatStorageSize(result.outgoing, { useKilobytes: true }) +
+            ". Includes other IPFS activity. Counters can reset when the node restarts.");
+        } else if (result.status === "allowance-full") {
+          tell(target, "The local preservation allowance is full. No new retrieval or pin was started.");
+        } else if (result.status === "reconciled") {
+          tell(target, "Verified the existing pin and closed the pending record. No retry or contribution credit.");
         } else if (result.status === "observed-only") {
           tell(target, "Recursive pin observed. A saved operation remains unresolved. No new credit or retry.");
         } else if (result.reconciliationRequired) {
@@ -140,10 +159,11 @@ export function connectActions({ wallet, access, volunteer, cidInput, parseCidIn
         else if (result.status === "verified-recursive") tell(target, "Recursive pin and content verified on this node.");
         else tell(target, "No new pin confirmed. Check existing pins and prior records.");
       } catch {
+        if (started !== generation || changed) return;
         tell(target, sensitive ? "Pin unconfirmed. Check the record before trying again." :
           "Operation stopped or unavailable. Check the address and Connect access.");
       } finally {
-        cidInput.removeEventListener("input", interrupt);
+        cidInput.removeEventListener("input", invalidate);
         stopButton.remove();
         button.disabled = false;
       }
@@ -152,6 +172,7 @@ export function connectActions({ wallet, access, volunteer, cidInput, parseCidIn
   };
   const status = () => {
     const item = document.createElement("span");
+    item.dataset.connectResult = "";
     item.setAttribute("role", "status");
     item.hidden = true;
     return item;
@@ -171,6 +192,7 @@ export function connectActions({ wallet, access, volunteer, cidInput, parseCidIn
   };
   const storage = document.getElementById("connect-trial-storage-readings");
   const tools = document.createElement("div");
+  tools.className = "connect-operation-tools";
   storage.after(tools);
   group(tools, "traffic", "Check traffic", () => ({}), true);
   group(tools, "monitor", "Monitor this session", () => ({}), true);
@@ -179,12 +201,13 @@ export function connectActions({ wallet, access, volunteer, cidInput, parseCidIn
     viewer(trigger, open, close) {
       closeViewer = close;
       const actions = document.createElement("span");
+      actions.className = "connect-operation-tools";
       const message = status();
-      const root = () => ({ root: parseCidInput(cidInput.value).cid });
+      cidInput.addEventListener("input", () => clearResult(message));
       actions.append(control("cache", "Inspect cached content", () => open("cache")),
         control("viewer", "Retrieve and view", () => open("viewer")));
-      group(actions, "personal", "Pin with Connect", root, true, message);
-      group(actions, "verify", "Verify local pin", root, true, message);
+      group(actions, "personal", "Pin with Connect", null, true, message);
+      group(actions, "verify", "Verify local pin", null, true, message);
       trigger.after(actions, message);
       repaint();
     },

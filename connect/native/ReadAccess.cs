@@ -11,18 +11,29 @@ using System.Windows.Forms;
 /* START: Session-only read credential. Never serialize it into settings or command arguments. */
 sealed class ReadAccess : IDisposable {
   readonly SecureString value;
+  readonly Func<bool> stillEnrolled;
+  internal readonly string EnrollmentDigest;
   readonly string node;
   readonly long owner;
   readonly Stopwatch age=Stopwatch.StartNew();
   readonly DateTime issued=DateTime.UtcNow;
   bool disposed;
+  internal bool Stock {get{return value==null;}}
+#if WEBSITE_TRIAL
+  // Anonymous at Kubo, still bound to one verified Desktop lifetime in Connect.
+  internal ReadAccess(string fingerprint,long stamp){
+    if(!BuildIdentity.Operational||!Observation.IsFingerprint(fingerprint)||stamp==0)
+      throw new InvalidDataException();
+    node=fingerprint;owner=stamp;
+  }
+#endif
 
-  internal ReadAccess(SecureString secret,string fingerprint,long stamp){
+  internal ReadAccess(SecureString secret,string fingerprint,long stamp,Func<bool> valid=null,string digest=null){
     if(secret==null||secret.Length!=64||!Observation.IsFingerprint(fingerprint)||stamp==0)
       throw new InvalidDataException();
     value=secret.Copy();
     value.MakeReadOnly();
-    node=fingerprint;owner=stamp;
+    node=fingerprint;owner=stamp;stillEnrolled=valid;EnrollmentDigest=digest;
   }
   internal bool Expired {
     get{
@@ -33,33 +44,190 @@ sealed class ReadAccess : IDisposable {
   internal void Require(string fingerprint,long stamp){
     if(node!=fingerprint||owner!=stamp)throw new Unavailable("changed");
     if(Expired)throw new Unavailable("key-expired");
+    if(stillEnrolled!=null&&!stillEnrolled())throw new Unavailable("access");
   }
-  // Send exactly one short-lived proof to the locked private observer.
-  // Bypass the text writer's reusable character buffer for secret bytes.
-  internal void Release(StreamWriter writer,string proof,string fingerprint,long stamp){
-    Require(fingerprint,stamp);
-    var prefix=Encoding.ASCII.GetBytes(proof+"|");
-    var bytes=new byte[prefix.Length+66];
-    var pointer=Marshal.SecureStringToGlobalAllocUnicode(value);
-    try{
-      prefix.CopyTo(bytes,0);
-      for(int i=0;i<64;i++){
-        int c=Marshal.ReadInt16(pointer,i*2);
-        if(!((c>=48&&c<=57)||(c>=97&&c<=102)))throw new InvalidDataException();
-        bytes[prefix.Length+i]=(byte)c;
+  // The native owner both verifies and uses the exact connected socket.
+  // No worker-provided path, header, socket descriptor or credential response.
+  static string Route(string name){
+    switch(name){
+      case "version":return "version";
+      case "identity":return "id?offline=true&timeout=2s";
+      case "traffic":return "stats/bw?poll=false&timeout=2s";
+      case "roots":return "pin/ls?type=recursive&offline=true&stream=false&timeout=2s";
+      case "direct":return "pin/ls?type=direct&offline=true&stream=false&timeout=2s";
+      case "repository":return "repo/stat?size-only=true&timeout=2s";
+      default:throw new InvalidDataException();
+    }
+  }
+  static string Line(byte[] wire,ref int at,int end){
+    int start=at;
+    while(at<end&&wire[at]!=13){
+      if(wire[at]<32||wire[at]>126||at-start>=8192)throw new InvalidDataException();
+      at++;
+    }
+    if(at+2>end||wire[at+1]!=10)throw new InvalidDataException();
+    at+=2;
+    return Encoding.ASCII.GetString(wire,start,at-start-2);
+  }
+  // One close-delimited connection per request. Only unambiguous JSON with
+  // explicit size or canonical chunk framing can enter the private pipe.
+  static byte[] Body(byte[] wire,int end,int limit,int sent,bool car,bool counts){
+    int at=0;
+    var status=Line(wire,ref at,end);
+    if(status.StartsWith("HTTP/1.1 403 ",StringComparison.Ordinal)||
+       status.StartsWith("HTTP/1.1 401 ",StringComparison.Ordinal))throw new Unavailable("access");
+    if(status!="HTTP/1.1 200 OK")throw new InvalidDataException();
+    var headers=new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+    while(true){
+      var line=Line(wire,ref at,end);
+      if(at>8192||headers.Count>64)throw new InvalidDataException();
+      if(line=="")break;
+      int colon=line.IndexOf(':');
+      if(colon<1)throw new InvalidDataException();
+      var key=line.Substring(0,colon);
+      if(!System.Text.RegularExpressions.Regex.IsMatch(key,@"\A[A-Za-z0-9-]+\z"))throw new InvalidDataException();
+      // Repeated CORS metadata has no bearing on this non-browser client.
+      if(!key.StartsWith("Access-Control-",StringComparison.OrdinalIgnoreCase)&&
+         !key.Equals("Vary",StringComparison.OrdinalIgnoreCase))
+        headers.Add(key,line.Substring(colon+1).Trim().ToLowerInvariant());
+    }
+    string type,size,transfer;
+    if(!headers.TryGetValue("content-type",out type)||
+       (car?type!="application/octet-stream"&&type!="application/vnd.ipld.car":
+         !System.Text.RegularExpressions.Regex.IsMatch(type,@"\Aapplication/json(?:; *charset=utf-8)?\z"))||
+       headers.ContainsKey("content-encoding")||headers.ContainsKey("content-range")||
+       headers.ContainsKey("location")||headers.ContainsKey("www-authenticate")||headers.ContainsKey("x-stream-error")||
+       headers.TryGetValue("content-length",out size)==headers.TryGetValue("transfer-encoding",out transfer))
+      throw new InvalidDataException();
+    var info=counts?Encoding.ASCII.GetBytes(sent.ToString(System.Globalization.CultureInfo.InvariantCulture)+" "+
+      end.ToString(System.Globalization.CultureInfo.InvariantCulture)+"\n"):new byte[0];
+    using(var output=new MemoryStream()){
+      output.Write(info,0,info.Length);
+      if(size!=null){
+        if(size!=(end-at).ToString(System.Globalization.CultureInfo.InvariantCulture)||end-at>limit)throw new InvalidDataException();
+        output.Write(wire,at,end-at);
+      }else{
+        if(transfer!="chunked")throw new InvalidDataException();
+        while(true){
+          var line=Line(wire,ref at,end);
+          if(!System.Text.RegularExpressions.Regex.IsMatch(line,@"\A(?:0|[1-9a-fA-F][0-9a-fA-F]{0,4})\z"))throw new InvalidDataException();
+          int count=Convert.ToInt32(line,16);
+          if(count>end-at||output.Length-info.Length+count>limit)throw new InvalidDataException();
+          output.Write(wire,at,count);
+          at+=count;
+          if(Line(wire,ref at,end)!="")throw new InvalidDataException();
+          if(count==0)break;
+        }
+        if(at!=end)throw new InvalidDataException();
       }
-      bytes[bytes.Length-2]=13;bytes[bytes.Length-1]=10;
-      writer.Flush();
+      if(output.Length==info.Length||end-(output.Length-info.Length)>16384)throw new InvalidDataException();
+      return output.ToArray();
+    }
+  }
+  internal async Task<byte[]> Read(string name,string fingerprint,long stamp,ConnectedOwner held,
+      System.Threading.CancellationToken cancel){
+    return await Exchange(Route(name),fingerprint,stamp,held,cancel,
+      name=="roots"||name=="direct"?262144:32768,null,null,false,null);
+  }
+#if WEBSITE_TRIAL
+  internal Task<byte[]> Export(string root,bool local,int limit,string fingerprint,long stamp,ConnectedOwner held,
+      System.Threading.CancellationToken cancel,Action guard){
+    if(!BuildIdentity.Operational||!BuildIdentity.OwnerLocalExportQualified||
+       !System.Text.RegularExpressions.Regex.IsMatch(root,@"\A[a-zA-Z0-9]{32,160}\z")||limit<1||limit>8388608)
+      throw new InvalidDataException();
+    return Exchange("dag/export?arg="+root+(local?"&offline=true":"")+"&timeout=25s",
+      fingerprint,stamp,held,cancel,limit,null,null,true,guard);
+  }
+  internal async Task Import(byte[] car,string digest,string root,string fingerprint,long stamp,ConnectedOwner held,
+      System.Threading.CancellationToken cancel,Action guard){
+    if(!BuildIdentity.Operational||!BuildIdentity.OwnerLocalExportQualified||!BuildIdentity.OwnerImportQualified||
+       !System.Text.RegularExpressions.Regex.IsMatch(root,@"\A[a-zA-Z0-9]{32,160}\z")||
+       car.Length<1||car.Length>8388608||PrivateStorage.Digest(car)!=digest)throw new InvalidDataException();
+    string boundary="ph"+Guid.NewGuid().ToString("N");
+    // Never let a delimiter inside a block form a second file.
+    var marker=Encoding.ASCII.GetBytes("--"+boundary);
+    for(int i=0;i<=car.Length-marker.Length;i++){
+      if(car[i]!=45)continue;
+      int j=1;
+      while(j<marker.Length&&car[i+j]==marker[j])j++;
+      if(j==marker.Length)throw new InvalidDataException();
+    }
+    var first=Encoding.ASCII.GetBytes("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"verified.car\"\r\nContent-Type: application/octet-stream\r\n\r\n");
+    var last=Encoding.ASCII.GetBytes("\r\n--"+boundary+"--\r\n");
+    var body=new byte[first.Length+car.Length+last.Length];
+    try{
+      first.CopyTo(body,0);car.CopyTo(body,first.Length);last.CopyTo(body,first.Length+car.Length);
+      var reply=await Exchange("dag/import?pin-roots=true&offline=true&fast-provide-root=false&fast-provide-dag=false&timeout=20s",
+        fingerprint,stamp,held,cancel,4096,body,boundary,false,guard);
+      var expected="{\"Root\":{\"Cid\":{\"/\":\""+root+"\"},\"PinErrorMsg\":\"\"}}";
+      var text=Encoding.ASCII.GetString(reply);
+      if(text!=expected&&text!=expected+"\n")throw new InvalidDataException();
+    }finally{Array.Clear(body,0,body.Length);}
+  }
+#endif
+#if WEBSITE_TRIAL
+  internal Task<byte[]> StorageHint(string fingerprint,long stamp,ConnectedOwner held,
+      System.Threading.CancellationToken cancel,Action guard){
+    return Exchange("repo/stat?offline=true&timeout=2s",fingerprint,stamp,held,cancel,4096,null,null,false,guard);
+  }
+#endif
+  async Task<byte[]> Exchange(string route,string fingerprint,long stamp,ConnectedOwner held,
+      System.Threading.CancellationToken cancel,int limit,byte[] body,string boundary,bool car,Action guard){
+    Require(fingerprint,stamp);
+    var prefix=Encoding.ASCII.GetBytes("POST /api/v0/"+route+" HTTP/1.1\r\nHost: 127.0.0.1:5001\r\n"+
+      (car?"Accept: application/vnd.ipld.car, application/octet-stream\r\n":"Accept: application/json\r\n")+
+      (body==null?"":"Content-Type: multipart/form-data; boundary="+boundary+"\r\n")+
+      "Content-Length: "+(body==null?"0":body.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))+
+      "\r\nAccept-Encoding: identity\r\nConnection: close\r\n"+(Stock?"\r\n":"Authorization: Bearer "));
+    var request=new byte[prefix.Length+(Stock?0:68)];
+    using(var deadline=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(cancel))
+    using(var tcp=new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetwork))
+    using(deadline.Token.Register(tcp.Close)){
+      deadline.CancelAfter(car?25000:body!=null?20000:2900);
+      await tcp.ConnectAsync(System.Net.IPAddress.Loopback,5001);
+      var port=((System.Net.IPEndPoint)tcp.Client.LocalEndPoint).Port;
+      var stream=tcp.GetStream();
+      var pointer=Stock?IntPtr.Zero:Marshal.SecureStringToGlobalAllocUnicode(value);
+      try{
+        prefix.CopyTo(request,0);
+        for(int i=0;!Stock&&i<64;i++){
+          int c=Marshal.ReadInt16(pointer,i*2);
+          if(!((c>=48&&c<=57)||(c>=97&&c<=102)))throw new InvalidDataException();
+          request[prefix.Length+i]=(byte)c;
+        }
+        if(!Stock){
+          request[request.Length-4]=request[request.Length-2]=13;
+          request[request.Length-3]=request[request.Length-1]=10;
+        }
+        Require(fingerprint,stamp);
+        guard?.Invoke();
+        if(Desktop.Owner()!=stamp||!held.Matches(port)||tcp.Available!=0)throw new Unavailable("changed");
+        deadline.Token.ThrowIfCancellationRequested();
+        await stream.WriteAsync(request,0,request.Length,deadline.Token);
+      }finally{
+        Array.Clear(request,0,request.Length);
+        if(pointer!=IntPtr.Zero)Marshal.ZeroFreeGlobalAllocUnicode(pointer);
+      }
+      if(body!=null){
+        guard();
+        await stream.WriteAsync(body,0,body.Length,deadline.Token);
+      }
+      var wire=new byte[limit+16385];
+      int used=0;
+      while(true){
+        int count=await stream.ReadAsync(wire,used,wire.Length-used,deadline.Token);
+        if(count==0)break;
+        used+=count;
+        if(used==wire.Length)throw new InvalidDataException();
+      }
       Require(fingerprint,stamp);
-      writer.BaseStream.Write(bytes,0,bytes.Length);
-      writer.BaseStream.Flush();
-    }finally{
-      Array.Clear(bytes,0,bytes.Length);
-      Marshal.ZeroFreeGlobalAllocUnicode(pointer);
+      if(Desktop.Owner()!=stamp)throw new Unavailable("changed");
+      deadline.Token.ThrowIfCancellationRequested();
+      return Body(wire,used,limit,request.Length,car,guard==null);
     }
   }
   public void Dispose(){
-    if(!disposed){disposed=true;value.Dispose();}
+    if(!disposed){disposed=true;value?.Dispose();}
   }
 }
 /* END: Session-only read credential */
@@ -80,8 +248,8 @@ public sealed partial class LocalWindow {
       ClearAccess();
       if(Current!=null)Cancel("key-expired");
       if(closing)return;
-      if(resetting)settingFeedback.Text="Read key expired. Choose Verify again.";
-      else if(activity)Note.Text="Read key expired. Verify your node again from My node.";
+      if(resetting)settingFeedback.Text="Access expired. Choose Verify again.";
+      else if(activity)Note.Text="Access expired. Verify your node again from My node.";
       else if(!selecting&&Home.Visible)RenderHome();
       PaintState();
 #if WEBSITE_TRIAL
@@ -94,6 +262,12 @@ public sealed partial class LocalWindow {
     accessButton.Visible=resetting&&!blocked&&(deniedOwner!=0||readAccess!=null);
     accessButton.Text=readAccess==null?"Kubo key":"Clear key";
     accessButton.AccessibleName=readAccess==null?"Enter session Kubo read key":"Clear session Kubo read key";
+#if WEBSITE_TRIAL
+    if(BuildIdentity.Operational){
+      accessButton.Text=readAccess==null?"Approve":"End access";
+      accessButton.AccessibleName=readAccess==null?"Approve enrolled read access":"End session read access";
+    }
+#endif
   }
   void ClearAccess(){
     accessTimer.Stop();
@@ -110,6 +284,9 @@ public sealed partial class LocalWindow {
   }
   async Task<Reading> Observe(Observation check,bool roots,Action started,bool identityOnly=false,char details='\0'){
     var access=readAccess;
+#if WEBSITE_TRIAL
+    if(BuildIdentity.Operational&&!HasScopedRead)throw new Unavailable("access");
+#endif
     try{
       var result=await check.Run(expected,roots,started,identityOnly,details,access);
       if(!ReferenceEquals(access,readAccess))throw new OperationCanceledException();
@@ -129,6 +306,32 @@ public sealed partial class LocalWindow {
     }
   }
 
+#if WEBSITE_TRIAL
+  internal bool HasScopedRead {get{return readAccess!=null&&(readAccess.Stock||readAccess.EnrollmentDigest!=null)&&!readAccess.Expired;}}
+  internal ReadAccess ApprovedRead(long stamp){
+    if(!HasScopedRead)throw new InvalidDataException();
+    readAccess.Require(expected,stamp);
+    return readAccess;
+  }
+  bool ApproveEnrolledRead(Observation current,long stockOwner=0){
+    bool stock=stockOwner!=0;
+    long stamp=stock?stockOwner:deniedOwner;
+    string node=expected;
+    if(stamp==0||closing||blocked||!Visible||Current!=current||!Observation.IsFingerprint(node))return false;
+    string question=stock?"Allow Connect to read this local IPFS Desktop node? Other local apps retain their own IPFS access. No Desktop settings will change.":
+      "Use this node’s enrolled read grant for this session?";
+    if(MessageBox.Show(this,question+"\n\n"+node+
+      "\n\nConnect can check identity, traffic, pin lists and repository size for up to eight hours. Retrieval and pinning need separate approval. End access in Settings or exit to stop this session.",
+      "PinHive Connect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes||
+      closing||!Visible||blocked||Current!=current||expected!=node||(!stock&&deniedOwner!=stamp)||readAccess!=null)return false;
+    try{
+      if(Desktop.Owner()!=stamp)return false;
+      readAccess=stock?new ReadAccess(node,stamp):OperationalAccess.EnrolledRead(node,stamp);
+      InvalidateReadiness();deniedOwner=0;accessTimer.Start();ShowAccess();
+      return true;
+    }catch{ClearAccess();return false;}
+  }
+#endif
   void EditAccess(){
     if(!resetting||blocked||closing||Current!=null||Confirm.Checked)return;
 #if WEBSITE_TRIAL
@@ -137,27 +340,14 @@ public sealed partial class LocalWindow {
 #endif
     if(readAccess!=null){
       ClearAccess();
-      settingFeedback.Text="Key cleared. Choose Verify again to reconnect.";
+      settingFeedback.Text="Access ended. Choose Verify again to reconnect.";
       return;
     }
     long stamp=deniedOwner;
     if(stamp==0)return;
 #if WEBSITE_TRIAL
     if(BuildIdentity.Operational){
-      var approved=MessageBox.Show(this,
-        "Use the read-only Kubo key enrolled for node "+expected+" in Windows Credential Manager for this session?"+
-        "\n\nThis permits node checks. Retrieval and pinning require separate decisions.",
-        "PinHive Connect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
-      if(approved!=DialogResult.Yes||closing||Current!=null||deniedOwner!=stamp||!resetting||blocked)return;
-      try{
-        readAccess=OperationalAccess.EnrolledRead(expected,stamp);
-        InvalidateReadiness();
-        deniedOwner=0;accessTimer.Start();ShowAccess();
-        settingFeedback.Text="Session key ready. Select Verify again.";
-      }catch{
-        ClearAccess();
-        settingFeedback.Text="Enrolled key unavailable. Check private setup and verify again.";
-      }
+      settingFeedback.Text=ApproveEnrolledRead(null)?"Session grant ready. Select Verify again.":"Read access unavailable.";
       return;
     }
 #endif

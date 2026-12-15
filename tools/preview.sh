@@ -2,13 +2,20 @@
 # Operator-only, local synthetic Edge preview. Run with Git Bash.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+options=()
+if [[ "${1-}" == themes ]]; then
+  options=(--themes)
+  shift
+  if (( $# == 0 )); then set -- viewer; fi
+fi
 if (( $# > 1 )); then echo 'Choose one preview.' >&2; exit 2; fi
 case "${1-guest}" in
   guest|insufficient|verified) mode=("${1-guest}");;
   personal) mode=(guest);;
+  opening) mode=(guest opening);;
   check) mode=(check);;
   viewer|directory|PinHive|MOOP) mode=(verified "$1");;
-  *) echo 'Choose guest, insufficient, verified, personal, viewer, directory, PinHive or MOOP.' >&2; exit 2;;
+  *) echo 'Choose themes or a preview: guest, insufficient, verified, personal, opening, viewer, directory, PinHive or MOOP.' >&2; exit 2;;
 esac
 runtime=./connect/.build/67307f9192097c41/runtime/node.exe
 if [[ -n "${NODE_OPTIONS-}${NODE_PATH-}${PWDEBUG-}${PINHIVE_BROWSER-}${PINHIVE_TEST_EDGE-}${NODE_INSPECT_RESUME_ON_START-}" ]]; then
@@ -26,5 +33,5 @@ check_protection() {
 check_protection
 if [[ "${mode[0]}" == check ]]; then echo 'Runtime and service preflight passed.'; exit 0; fi
 echo 'Offline preview only. Keep wallets disconnected and protection active. Stop on any alert.'
-"$runtime" ./tools/preview-access.mjs "${mode[@]}"
+"$runtime" ./tools/preview-access.mjs "${options[@]}" "${mode[@]}"
 check_protection

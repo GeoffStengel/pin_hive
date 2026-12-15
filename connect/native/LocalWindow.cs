@@ -196,12 +196,17 @@ public sealed partial class LocalWindow:Form {
     }
     if(reason=="changed"||reason=="mismatch"||reason=="image"){blocked=true;history=null;ClearAccess();}
 #if WEBSITE_TRIAL
-    if(reason=="offline"||reason=="changed"||reason=="mismatch"||reason=="image"||reason=="access"||reason=="key-expired")RevokeWebsite();
+    if(reason=="offline"||reason=="changed"||reason=="mismatch"||reason=="image"||reason=="access"||reason=="key-expired"||reason=="unscoped")RevokeWebsite();
 #endif
     State.Text="Check stopped";State.ForeColor=reason=="offline"?inactive:error;
     switch(reason){
-      case "key-expired":State.Text="Read key expired";Note.Text="Verify your node again from My node.";break;
-      case "access":State.Text="Access denied";Note.Text=deniedOwner!=0?"Kubo refused this read. If you have a separate read-only Kubo key, enter it in Settings.":"Kubo refused this read. Verify the node again. Keep access restrictions enabled.";break;
+      case "key-expired":State.Text="Access expired";Note.Text="Verify your node again from My node.";break;
+      case "unscoped":State.Text="Access changed";Note.Text="Check Desktop and verify again. Connect will ask before changing access. Guest browsing remains available.";break;
+      case "access":State.Text="Access denied";
+#if WEBSITE_TRIAL
+        if(BuildIdentity.Operational){Note.Text="An enrolled read grant is required. Verify the approved Desktop setup or use guest browsing.";break;}
+#endif
+        Note.Text=deniedOwner!=0?"Kubo refused this read. If you have a separate read-only Kubo key, enter it in Settings.":"Kubo refused this read. Verify the node again. Keep access restrictions enabled.";break;
       case "image":State.Text="Kubo unverified";Note.Text="Connect requires the reviewed Kubo 0.43.1 bundled with IPFS Desktop. The location or file could not be verified.";break;
       case "offline":State.Text="Unavailable";Note.Text="Open IPFS Desktop and let it finish starting. Return to My node to verify again.";break;
       case "mismatch":case "changed":State.Text="Node changed";Note.Text="Compare the node ID in IPFS Desktop. Use Settings to forget this session before setting up a different node.";break;

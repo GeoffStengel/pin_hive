@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $expected = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'public-source.txt') |
   Where-Object { $_ -and !$_.StartsWith('#') })
-$shared = @('LICENSE','package-lock.json','js/config.js','tools/release.mjs','tools/pages.mjs','tests/pages.test.mjs',
+$shared = @('founding/eligibility.mjs','LICENSE','package-lock.json','js/config.js','tools/release.mjs','tools/pages.mjs','tests/pages.test.mjs',
   'tools/build-vendor.mjs','js/vendor/LICENSES.txt','js/feed-publication.js',
   'tools/dev.mjs','js/local-pinning.js','js/script.js','js/community.js','js/gateway.js','tests/community.test.mjs','js/logger.js','companion/server.mjs',
   'js/node-activity.js','js/notifications.js','tests/companion.test.mjs','tests/browser.test.mjs','index.html','css/style.css','package.json','docs/CHANGELOG.md',
@@ -13,7 +13,8 @@ $shared = @('LICENSE','package-lock.json','js/config.js','tools/release.mjs','to
   'js/workspaces.js','js/public-pinning.js','tests/public-candidate.test.mjs','tools/build-verification.mjs',
   'js/vendor/verification.js','js/content-cards.js','js/feeds.js','js/hive.js','js/requests.js','js/wallet.js')
 $invalid = @($expected | Where-Object {
-  $_ -cnotin $shared -and $_ -cnotmatch '\Aconnect/(?:[A-Za-z0-9_-]+/)*(?:\.gitignore|[A-Za-z0-9_-]+\.(?:cs|mjs|cjs|ps1|md|txt|html|css|json|js\.txt))\z'
+  $_ -cnotin $shared -and $_ -cne 'connect/website/connect-actions.js' -and
+    $_ -cnotmatch '\Aconnect/(?:[A-Za-z0-9_-]+/)*(?:\.gitignore|[A-Za-z0-9_-]+\.(?:cs|mjs|cjs|ps1|md|txt|html|css|json|js\.txt))\z'
 })
 if (!$expected.Count -or $invalid.Count -or ($expected | Sort-Object -Unique).Count -ne $expected.Count) {
   throw 'Malformed Connect source allowlist.'

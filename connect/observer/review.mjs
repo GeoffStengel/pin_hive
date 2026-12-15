@@ -1,6 +1,6 @@
 import { accountingView, advanceAccounting, emptyAccounting, ranges, validSample,
   validateAccounting, validateSettings } from "../../companion/bandwidth-history.mjs";
-import { captureViewerResponse, compareInventory, exportLength, reviewKuboResponse, reviewPreferences, reviewRoot } from "../pinning/car.mjs";
+import { captureViewerResponse, compareInventory, exportLength, reviewKuboResponse, reviewPreferences, reviewRoot, stageVerifiedCar } from "../pinning/car.mjs";
 import { requireStableJournal, reservationConflict } from "../pinning/records.mjs";
 import { kuboCompatibility } from "../kubo-compatibility.mjs";
 import { historicalContributions, contributionCoverage } from "../pinning/contributions.mjs";
@@ -281,7 +281,7 @@ export function contentReview({ expectedNode, preferences, signal }) {
   }
   // Host-only transport contract. Never accept an endpoint, authorization
   // header, request mode or replacement limits from a website.
-  async function readContent(root, source, cancellation, mode, { publication, journal, now } = {}) {
+  async function readContent(root, source, cancellation, mode, { publication, journal, now, retain } = {}) {
     const verification = mode === "verify-record";
     const retrievingView = mode === "view-retrieve";
     const viewing = mode === "view-cache" || retrievingView;
@@ -358,17 +358,22 @@ export function contentReview({ expectedNode, preferences, signal }) {
       async function scanHistory() {
         check(journal?.retained === true && journal.nodeHash === key && journal.version === version,
           "Journal binding unavailable");
-        const { records, head } = await journal.scan();
+        const { records, head, remainingBytes } = await journal.scan();
         sameProcess();
         check(records instanceof Map && typeof head === "string" && /^[a-f0-9]{64}$/.test(head) &&
           journal.retained === true && journal.nodeHash === key && journal.version === version, "Invalid journal scan");
-        return { records, head };
+        return { records, head, remainingBytes };
       }
       let before;
       if (planning || verification) {
         before = await scanHistory();
         const conflict = planning && reservationConflict(before.records, cid);
         if (conflict) return blocked(conflict);
+        if (planning && before.remainingBytes !== undefined) {
+          check(Number.isSafeInteger(before.remainingBytes) && before.remainingBytes >= 0, "Invalid allowance");
+          if (!before.remainingBytes) return blocked("journal-full");
+          limits = { ...limits, encodedBytes: Math.min(limits.encodedBytes, before.remainingBytes) };
+        }
         // A provider may reuse its mutable result while we await the export.
         before.records = structuredClone(before.records);
       }
@@ -416,7 +421,9 @@ export function contentReview({ expectedNode, preferences, signal }) {
             try {
               sameProcess();
               check(second !== response, "Reused export");
-              const copy = await reviewKuboResponse(cid, second, limits, active);
+              const copy = retain ?
+                await stageVerifiedCar(cid, second, limits, active, report.summary.archiveBytes, retain) :
+                await reviewKuboResponse(cid, second, limits, active);
               sameProcess();
               check(copy.status === "verified-content" &&
                 Object.keys(report.summary).every(name => copy.summary[name] === report.summary[name]),
@@ -439,8 +446,9 @@ export function contentReview({ expectedNode, preferences, signal }) {
               const coverage = contributionCoverage(rows, cid, "verified");
               check(coverage.verifiedEncodedBytes === null || coverage.verifiedEncodedBytes === report.verifiedBytes,
                 "Inconsistent contribution size");
-              return Object.freeze({ ...report, coverage: Object.freeze(coverage),
-                preservation: "verified-recursive", reconciliationRequired: rows.pending > 0, contributionCredit: false });
+              return Object.freeze({ ...report, coverage: Object.freeze(coverage), reviewedHead: after.head,
+                preservation: "verified-recursive", reconciliationRequired: before.records.get(cid)?.unresolved === true,
+                contributionCredit: false });
             }
             return Object.freeze({ ...report, status: "reviewed-only", inventory: prior,
               verificationBytes: 3 * report.summary.archiveBytes, limits: policy,
@@ -478,8 +486,8 @@ export function contentReview({ expectedNode, preferences, signal }) {
     reviewViewerRetrieval: (root, source, cancellation) => readContent(root, source, cancellation, "view-retrieve"),
     planPreservation: (root, source, journal, cancellation) =>
       readContent(root, source, cancellation, "plan", { journal }),
-    planRetrievedPreservation: (root, source, journal, cancellation) =>
-      readContent(root, source, cancellation, "retrieve-and-review", { journal }),
+    planRetrievedPreservation: (root, source, journal, cancellation, retain) =>
+      readContent(root, source, cancellation, "retrieve-and-review", { journal, retain }),
     verifyPreserved: (root, source, cancellation) => readContent(root, source, cancellation, "verify"),
     verifyPublication: (root, text, source, cancellation, publisher) =>
       readContent(root, source, cancellation, "publication", { publication: { text, publisher } }) });

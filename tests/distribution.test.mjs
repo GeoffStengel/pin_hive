@@ -2,14 +2,34 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { reviewCatalog, riskCategories, packetFiles, windowsPlan } from "../tools/release-evidence.mjs";
+import { dependencyEvidence, reviewCatalog, reviewLabel, riskCategories, packetFiles, windowsPlan } from "../tools/release-evidence.mjs";
+import { APP_VERSION } from "../js/config.js";
+import { assertNoPrivateReleasePaths, fallback, primary, releaseContents } from "../tools/release.mjs";
+import { fileURLToPath } from "node:url";
 import { exampleSite } from "./viewer-sites.mjs";
 import { inspectViewerBytes } from "../js/viewer-archive.js";
 import { staticDocument } from "../js/viewer-static.js";
 import { sourceReview } from "../tools/source-review.mjs";
 
 /* START: Local release and review fixtures */
+test("distribution dependency notices and lock records match independently of Windows packaging", async () => {
+  const packages = await dependencyEvidence();
+  assert.equal(packages.filter(item => !item.development).length, 10);
+});
+
+test("distribution preview profiles contain no flagged paths or credential patterns", async () => {
+  for (const profile of [primary, fallback]) {
+    const files = await releaseContents(fileURLToPath(new URL("../", import.meta.url)), APP_VERSION, profile);
+    assertNoPrivateReleasePaths([...files.keys()]);
+    for (const [name, bytes] of files) {
+      assert.deepEqual(riskCategories(bytes.toString("utf8")), [], profile + " " + name);
+      assert.doesNotMatch(bytes.toString("utf8"), /pinhive-connect:|previewOpening|modelOpening|preview-palettes|pinhive\.preview\.palette|Quantum Hive|Cyber Forest|Digital Network/i);
+    }
+  }
+});
+
 test("distribution source review binds each archived path to the pinned inventory", async () => {
+  assert.equal(reviewLabel, "wallet-enabled-v0.9.37-connect49-development");
   const catalog = reviewCatalog(await readFile(new URL("../tools/release-source.txt", import.meta.url)));
   const { archive, files, sums } = await sourceReview();
   assert.equal(archive.readUInt32LE(0), 0x04034b50);
@@ -44,7 +64,7 @@ test("distribution packet matches exact website, recovery inventory, notices and
   const site = JSON.parse(packet.get("website.json"));
   const windows = JSON.parse(packet.get("windows-history.json"));
   const plan = JSON.parse(packet.get("windows-plan.json"));
-  assert.equal(plan.assembly, site.version + ".41");
+  assert.equal(plan.assembly, site.version + ".49");
   assert.equal(plan.built, false);
   assert.equal(plan.productionWrites, false);
   assert.equal(plan.retrievalRoute, false);
@@ -60,7 +80,7 @@ test("distribution packet matches exact website, recovery inventory, notices and
   assert.ok(plan.operational.includedInPlan);
   assert.equal(plan.operational.activation, "private-acceptance-only");
   assert.equal(plan.operational.inputs.length, 34);
-  assert.equal(plan.native.length, 14);
+  assert.equal(plan.native.length, 15);
   assert.ok(plan.operational.inputs.some(row => row.path === "connect/pinning/coordinator.mjs"));
   assert.equal(plan.operational.entry, "connect/observer/windows-worker.mjs");
   assert.ok(!plan.operational.dependencies.includes("node:fs"));

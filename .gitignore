@@ -3,6 +3,9 @@ playwright-report/
 test-results/
 /release/
 .pinhive/
+.ipfs/
+IPFS Desktop/
+PinHive-Backups/
 
 AGENTS.md
 docs/DIRECTORY_TREE.md

@@ -79,7 +79,7 @@ export async function developmentStyles() {
 
 export function connectApplication(bytes) {
   const source = replaceOnce(bytes.toString("utf8"), "initializeViewer({ access, input: cidInput,",
-    "initializeViewer({ native: connectActions({ wallet, access, volunteer, cidInput, parseCidInput, formatStorageSize }), access, input: cidInput,");
+    "initializeViewer({ native: connectActions({ wallet, access, volunteer, cidInput, resolveCidInput, formatStorageSize }), access, input: cidInput,");
   return Buffer.from('import { connectActions } from "./connect-actions.js";\n' + source);
 }
 
@@ -110,8 +110,8 @@ export function insertStatusPanel(html) {
   page = replaceOnce(page, 'aria-expanded="false" disabled>Preview content</button>',
     'aria-controls="pin-cid-message" disabled>Inspect CID</button>');
   page = replaceOnce(page, '<strong>Preview text and JSON</strong><br><span class="muted-note">Enter a CID, then choose Preview content to read a small file already on your IPFS node.</span>',
-    '<strong>Check an address without a wallet or node</strong><br><span class="muted-note">Inspect CID checks the address only. Viewing files requires MOOP Verified. <span data-connect-hint="viewer" data-fallback="Connect cannot fetch files." data-approved="Retrieve and view asks for separate approval. Nothing is pinned.">Connect cannot fetch files.</span></span>');
+    '<strong>Check an address without a wallet or node</strong><br><span class="muted-note">Inspect CID checks the address only. Viewing files requires MOOP Verified. <span data-connect-hint="viewer" data-fallback="Connect cannot fetch files." data-approved="Inspect cached content checks local data. Retrieve and view can use the network with approval. Neither action pins content.">Connect cannot fetch files.</span></span>');
   page = replaceOnce(page, "Use your own IPFS Desktop with separate node approval.",
-    '<span data-connect-hint="personal" data-fallback="Use IPFS Desktop to pin. Connect is read-only." data-approved="Pin with Connect requires MOOP Verified and separate approval in Connect.">Use IPFS Desktop to pin. Connect is read-only.</span>');
+    '<span data-connect-hint="personal" data-fallback="Use IPFS Desktop to pin. Connect is read-only." data-approved="Pin with Connect keeps a copy on your node. Review retrieval first, then approve pinning separately. MOOP Verified is required.">Use IPFS Desktop to pin. Connect is read-only.</span>');
   return Buffer.from(page);
 }

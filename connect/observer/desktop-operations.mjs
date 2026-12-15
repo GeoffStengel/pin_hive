@@ -18,9 +18,9 @@ export function desktopOperations({ authorize, authorizeCache, authorizeRetrieva
     check(!pending.size, "Pending socket");
     return new Promise((resolve, reject) => {
       let sent = false;
+      const accept = descriptor.action === "pin" ? "application/json" : "application/vnd.ipld.car, application/octet-stream";
       const req = open({ host: "127.0.0.1", port: 5001, family: 4, method: "POST", path,
-        agent: false, signal, maxHeaderSize: 8192, headers: { Accept: descriptor.action === "pin" ?
-          "application/json" : "application/vnd.ipld.car, application/octet-stream",
+        agent: false, signal, maxHeaderSize: 8192, headers: { Accept: accept,
           "Content-Length": "0", "Accept-Encoding": "identity", Connection: "close" } }, res => {
         if (!sent || signal.aborted || res.socket?.remoteAddress !== "127.0.0.1" ||
             res.socket.remotePort !== 5001 || res.statusCode !== 200) {
@@ -41,7 +41,7 @@ export function desktopOperations({ authorize, authorizeCache, authorizeRetrieva
       req.on("error", reject);
       req.on("upgrade", (_, socket) => { socket.destroy(); reject(Error("Upgrade")); });
       req.on("information", () => req.destroy(Error("Unexpected response")));
-      authorizeSocket(req, signal, (port, active) => authorize(Object.freeze(descriptor), port, active),
+      authorizeSocket(req, signal, path, accept, (port, active) => authorize(Object.freeze(descriptor), port, active),
         () => { guard(); sent = true; });
     });
   }
@@ -71,7 +71,7 @@ export function desktopOperations({ authorize, authorizeCache, authorizeRetrieva
         await drained();
         guard();
         const res = await post("/api/v0/pin/add?arg=" + encodeURIComponent(cid) +
-          "&recursive=true&progress=false&offline=true&timeout=20s", { action: "pin", intent },
+          "&recursive=true&progress=false&offline=true&fast-provide-root=false&fast-provide-dag=false&timeout=20s", { action: "pin", intent },
           authorizePin, signal, guard);
         try {
           const chunks = [];

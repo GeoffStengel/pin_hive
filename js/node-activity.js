@@ -48,7 +48,10 @@ function updateRatio(name, part, total, stale) {
   const ring = document.getElementById(`node-${name}-ring`);
   const label = document.getElementById(`node-${name}-share`);
   const ratio = part != null && total != null && total > 0n ? Number((part * 1000n + total / 2n) / total) / 10 : null;
-  const formatted = ratio !== null && ratio < 0.1 && part > 0n ? "<0.1" : ratio;
+  // Preserve the direction of a near-boundary reading after rounding.
+  let formatted = ratio;
+  if (ratio === 0 && part > 0n) formatted = "<0.1";
+  if (ratio === 100 && part !== total) formatted = part > total ? ">100" : "<100";
   label.textContent = ratio === null ? "—" : `${formatted}%`;
   // Keep the underlying fraction independent of the rounded display text.
   const percent = ratio === null ? 0 : Math.min(Number(part) / Number(total) * 100, 100);
@@ -74,15 +77,16 @@ export function canReadDashboard(local) { return dashboardAccess(local, personal
 export function prepareReadOnlyDashboard(access) {
   personalAccess = () => access.current();
   const field = id => document.getElementById(id);
-  field("node-activity-intro").textContent = "Repository usage includes all IPFS data. The Kubo target is separate from your plan and free disk space.";
-  field("node-activity-status").textContent = document.documentElement.dataset.localPinInterface === "guest" ?
+  field("node-activity-intro").textContent = "These readings cover your whole IPFS node. The storage target is separate from your contribution plan and free disk space.";
+  const publicSite = document.documentElement.dataset.localPinInterface === "guest";
+  field("node-activity-status").textContent = publicSite ?
     "Local activity readings are unavailable on this site." :
     "Open PinHive from PinHive Connect and approve a local tab for readings.";
   // Peers, object scans, disk capacity and uptime are outside the read-only grant.
   for (const [slot, name, label] of [
     ["peers", "recursive", "Recursive pin records"], ["objects", "direct", "Direct pin records"],
     ["free", "unique-recursive", "Unique recursive roots"], ["uptime", "unique-direct", "Unique direct roots"],
-    ["target", "target", "Kubo storage target"],
+    ["target", "target", "IPFS storage target"],
     ["total-in", "total-in", "Received (sample)"], ["total-out", "total-out", "Sent (sample)"],
     ["rate-in", "rate-in", "Average incoming"], ["rate-out", "rate-out", "Average outgoing"]
   ]) {
@@ -93,7 +97,8 @@ export function prepareReadOnlyDashboard(access) {
   for (const id of ["node-live-history", "count-node-objects", "node-scan-help"]) field(id).hidden = true;
   const protection = field("resource-protection");
   for (const child of protection.children) child.hidden = !child.matches("summary, p:first-of-type, #bandwidth-account-status");
-  field("accounting-intro").textContent = "Shared activity covers one interval of IPFS traffic only.";
+  field("accounting-intro").textContent = publicSite ?
+    "This site cannot measure your IPFS traffic." : "Each sample includes other IPFS traffic. It cannot tell you how much data PinHive alone used.";
   field("bandwidth-account-status").textContent = "Monthly totals, alerts and live history are unavailable here.";
 }
 

@@ -4,6 +4,7 @@ import { parseCidInput, cidIdentity } from "./cid.js";
 /* START: Bounded offline CID inspection */
 export const viewerLimit = 8 * 1024 * 1024;
 const fileLimit = 2 * 1024 * 1024;
+const maxDepth = 12;
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const equal = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
 
@@ -46,6 +47,21 @@ function component(name) {
   valid(name.length && name.length <= 255 && name !== "." && name !== ".." &&
     name.normalize() === name && !/[\/\\\p{Cc}\p{Cf}]/u.test(name));
   return name;
+}
+
+// Validate the viewer's subset before choosing a file or requesting a root from Connect.
+// Other CID actions can still extract a root without interpreting a path.
+function supported(key) {
+  return [0x55, 0x70].includes(key.code) && key.multihash.code === 18 && key.multihash.size === 32;
+}
+
+export function viewerTarget(input) {
+  const { cid, nestedPath } = parseCidInput(input);
+  const root = CID.parse(cid);
+  valid(supported(root));
+  const parts = nestedPath ? nestedPath.slice(1).replace(/\/$/, "").split("/") : [];
+  valid(parts.length <= maxDepth && (!parts.length || root.code === 0x70));
+  return { cid, root, names: parts.map(part => component(decodeURIComponent(part))) };
 }
 
 function unixNode(bytes) {
@@ -100,7 +116,7 @@ function unixNode(bytes) {
 // No URL handling, filesystem resolution, provider, node or pinning capability.
 export async function inspectViewerBytes(input, bytes, signal, format = "car") {
   signal.throwIfAborted();
-  const { cid, nestedPath } = parseCidInput(input);
+  const target = viewerTarget(input);
   valid(bytes instanceof Uint8Array && bytes.length <= viewerLimit && ["car", "block"].includes(format));
   const copy = new Uint8Array(bytes);
   const blocks = new Map(), visited = new Set();
@@ -119,8 +135,7 @@ export async function inspectViewerBytes(input, bytes, signal, format = "car") {
   async function add(key, body) {
     active();
     const id = key.toString();
-    valid(blocks.size < 256 && !blocks.has(id) && body.length <= fileLimit &&
-      [0x55, 0x70].includes(key.code) && key.multihash.code === 18 && key.multihash.size === 32);
+    valid(blocks.size < 256 && !blocks.has(id) && body.length <= fileLimit && supported(key));
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
     active();
     valid(equal(hash, key.multihash.digest));
@@ -132,7 +147,7 @@ export async function inspectViewerBytes(input, bytes, signal, format = "car") {
   function visit(key, name, depth) {
     active();
     const block = blocks.get(key);
-    valid(block && depth <= 12 && ++visits <= 1024);
+    valid(block && depth <= maxDepth && ++visits <= 1024);
     expanded += block.size;
     valid(expanded <= 2 * viewerLimit);
     visited.add(key);
@@ -163,7 +178,7 @@ export async function inspectViewerBytes(input, bytes, signal, format = "car") {
     } };
   }
   try {
-    let root = CID.parse(cid);
+    let root = target.root;
     if (format === "block") await add(root, copy);
     else {
       const archive = reader(copy), header = reader(archive.field());
@@ -172,7 +187,7 @@ export async function inspectViewerBytes(input, bytes, signal, format = "car") {
       reference.expect(0);
       root = blockCid(reference);
       reference.done();
-      valid(cidIdentity(root.toString()) === cidIdentity(cid) &&
+      valid(cidIdentity(root.toString()) === cidIdentity(target.cid) &&
         equal(header.rest(), [103,118,101,114,115,105,111,110,1]));
       while (archive.peek() !== undefined) {
         const record = reader(archive.field());
@@ -182,13 +197,10 @@ export async function inspectViewerBytes(input, bytes, signal, format = "car") {
     const tree = visit(root.toString(), "/", 0);
     valid(visited.size === blocks.size);
     const path = [tree];
-    if (nestedPath) {
-      for (const part of nestedPath.slice(1).replace(/\/$/, "").split("/")) {
-        const name = component(decodeURIComponent(part));
-        const match = path.at(-1).children?.find(child => child.name === name);
-        valid(match);
-        path.push(match);
-      }
+    for (const name of target.names) {
+      const match = path.at(-1).children?.find(child => child.name === name);
+      valid(match);
+      path.push(match);
     }
     return { path, dispose };
   } catch (error) {

@@ -69,16 +69,23 @@ export function reviewPayloadInputs(rows, sums, reviewedSumsSha256, layout = "le
     createHash("sha256").update(sums).digest("hex") === reviewedSumsSha256);
   const lines = sums.toString("latin1").split("\n");
   requireValid(lines.pop() === "" && lines.length <= 512);
+  // gpgv's exact cleartext for the reviewed v26.15.0 document ends in
+  // two LF bytes. Authenticate before consuming its single terminal blank.
+  if (reviewedSumsSha256 === "3d6f22489e6bcd8d822bc957c6944136d0f345b7c22efa8c9f02757267360f0a")
+    requireValid(lines.pop() === "");
   const names = new Set();
-  let runtime;
+  let standalone, archive;
   for (const line of lines) {
     const match = /^([0-9a-f]{64})  ([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)$/.exec(line);
     requireValid(match && !names.has(match[2].toLowerCase()) &&
       match[2].split("/").every(part => !part.endsWith(".")));
     names.add(match[2].toLowerCase());
-    if (match[2] === "win-x64/node.exe") runtime = match[1];
+    if (match[2] === "win-x64/node.exe") standalone = match[1];
+    if (match[2] === "node-v26.15.0-win-x64.zip") archive = match[1];
   }
-  requireValid(runtime === requiredInputs["runtime/node.exe"]);
+  // The installed runtime is the pinned ZIP member. The loose executable is a different artifact.
+  requireValid(archive === "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53" &&
+    standalone === "833569f1bb586ea2e7547383f02b5f1fc3fb70fd9204399c40625603c3794588");
   requireValid(Array.isArray(rows) && rows.length === payloadNames.length);
   const inputs = new Map();
   for (const row of rows) {
@@ -209,7 +216,7 @@ function matchInspection(record, inspection, policy, floor, now, staging) {
   // Require independent staging evidence from the same review process. A
   // matching downloaded report cannot stand in for the checked input list.
   requireValid(stagingReports.has(staging) && staging.reviewedSumsSha256 === policy.reviewedSumsSha256);
-  requireValid(staging.layout === (record.version === "0.9.37.41" ? "connect41" : "legacy"));
+  requireValid(staging.layout === (["0.9.37.41", "0.9.37.42", "0.9.37.43", "0.9.37.44", "0.9.37.45", "0.9.37.46", "0.9.37.47", "0.9.37.48", "0.9.37.49"].includes(record.version) ? "connect41" : "legacy"));
   for (const key of ["manifestSha256", "payloadSha256", "projectLicenseSha256"])
     requireValid(staging[key] === policy[key]);
   requireValid(verifiedReports.has(record) && record.state === "metadata-and-bytes-only" && record.requiresWindowsVerification === true &&

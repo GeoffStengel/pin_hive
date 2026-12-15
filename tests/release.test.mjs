@@ -24,6 +24,14 @@ test("release safety flags private artifact paths without printing filenames and
     error.message === "Release safety check found 12 suspicious private artifact path(s)." && !error.message.includes(canary));
 });
 
+test("release safety rejects IPFS profiles and repository backups at any depth", () => {
+  for (const name of [".ipfs/config", "copy/.IPFS/keystore/key", "IPFS Desktop/config.json",
+    "copy/PinHive-Backups/repo/config", "nested/.ipfs"]) {
+    assert.throws(() => assertNoPrivateReleasePaths([name]), /1 suspicious private artifact/);
+  }
+  assert.throws(() => assertNoPrivateReleasePaths(["config"], "copy/.ipfs/"), /1 suspicious private artifact/);
+});
+
 test("public walkthrough is guest-only and cannot replace the reviewed 0.9.34 adapter", async () => {
   const files = await releaseContents(project, APP_VERSION, fallback);
   const adapter = files.get("js/local-pinning.js").toString("utf8");
@@ -35,6 +43,21 @@ test("public walkthrough is guest-only and cannot replace the reviewed 0.9.34 ad
   assert.doesNotMatch(files.get("index.html").toString("utf8"), /data-verify-access/);
   assert.doesNotMatch(files.get("js/wallet.js").toString("utf8"), /accessDomain|verifyAccess|eth_call/);
   await assert.rejects(releaseContents(project, "0.9.34", fallback), /Review the public guest adapter/);
+});
+
+test("the retained .37 walkthrough stays distinct from the current public preview", async t => {
+  const current = await releaseContents(project, APP_VERSION, primary);
+  assert.match(current.get("js/local-pinning.js").toString("utf8"), /No node access/);
+  const retained = join(project, "release/pinhive-wallet-enabled-v0.9.37");
+  try {
+    await readFile(join(retained, "manifest.json"));
+  } catch (error) {
+    if (error.code === "ENOENT") return t.skip("Historical packet not retained in this checkout");
+    throw error;
+  }
+  const record = await verifyRelease(retained, "0.9.37", primary);
+  assert.equal(record.files.find(file => file.path === "js/local-pinning.js").sha256,
+    "74704cc434cc9720534958b571325a860aef51361e46c88c2a904d43bcd1a2f2");
 });
 
 test("release profiles cannot relabel an older application version", async () => {

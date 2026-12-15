@@ -1,6 +1,5 @@
 import { element, action } from "./ui.js";
-import { parseCidInput } from "./cid.js";
-import { inspectViewerBytes, viewerLimit } from "./viewer-archive.js";
+import { inspectViewerBytes, viewerLimit, viewerTarget } from "./viewer-archive.js";
 import { raster, staticDocument } from "./viewer-static.js";
 
 /* START: Verified static CID viewer */
@@ -78,7 +77,7 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
   trigger.setAttribute("aria-expanded", "false");
   if (document.documentElement.dataset.localPinInterface === "guest") {
     mount.querySelector(".muted-note").textContent =
-      "Inspect CID checks the address for free. Offline file inspection and health checks require MOOP Verified.";
+      "A CID identifies content on IPFS. Inspect CID checks the address for free. Offline file inspection and health checks require MOOP Verified.";
   }
   const status = element("p", "", "muted-note");
   status.id = "offline-cid-status";
@@ -105,8 +104,10 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     const ticket = access.require();
     if (!ticket) return;
     const target = input.value;
-    try { parseCidInput(target); } catch {
-      status.textContent = "Enter a CID or IPFS link first.";
+    let cid;
+    try { ({ cid } = viewerTarget(target)); } catch {
+      close(target.trim() ? "Check the CID and file path. This viewer supports SHA-256 raw blocks and UnixFS content." :
+        "Enter a CID or IPFS link first.");
       input.focus();
       return;
     }
@@ -117,7 +118,9 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     const panel = element("section", "", "content-viewer static-viewer");
     const heading = element("div", "", "preview-heading");
     const exit = action("Close viewer", () => close(session?.busy ? "Inspection cancelled. No content was pinned." : "", true));
-    heading.append(element("h3", remote ? "Verified CID viewer" : "Offline CID viewer"), exit);
+    const origin = remote === "cache" ? "Connect · Local cache" :
+      remote === "viewer" ? "Connect · Retrieval" : "Offline CID viewer";
+    heading.append(element("h3", origin), exit);
     const body = element("div");
     panel.append(heading, body);
     mount.append(panel);
@@ -176,7 +179,7 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
           status.textContent = remote ? "Check your wallet, then review the request in Connect…" : "Reading the selected file…";
           failure = remote ? "Content unavailable. Check Connect and MOOP Access, then try again." :
             "File unavailable. Select the local file again.";
-          const data = remote ? await native.read(remote, parseCidInput(target).cid, ticket, signal) :
+          const data = remote ? await native.read(remote, cid, ticket, signal) :
             await readFile(selected, signal);
           try {
             check();
@@ -224,7 +227,11 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
         await access.recheck(ticket);
         check();
         status.textContent = "";
-        body.replaceChildren(label, details, nav, content);
+        const provenance = remote === "cache" ? "Read from the node cache." :
+          remote === "viewer" ? "Retrieved through Connect and checked against the node cache." :
+          "File verified in memory.";
+        const evidence = element("p", provenance + " Pin status unverified.", "muted-note");
+        body.replaceChildren(label, details, evidence, nav, content);
         body.setAttribute("aria-busy", "false");
         exit.textContent = "Close viewer";
         label.focus();

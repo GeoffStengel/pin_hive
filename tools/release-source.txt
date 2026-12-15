@@ -24,6 +24,7 @@ connect/native/PrivateStorage.cs
 connect/native/ReadAccess.cs
 connect/native/Resources.cs
 connect/native/Setup.cs
+connect/native/StorageBinding.cs
 connect/native/WebsiteConnection.cs
 connect/observer/desktop-operations.mjs
 connect/observer/history.mjs
@@ -40,6 +41,7 @@ connect/packaging/normalize.mjs
 connect/packaging/operational.json
 connect/packaging/private-msix.ps1
 connect/packaging/release-record.mjs
+connect/packaging/verify-runtime.ps1
 connect/pinning/archive.mjs
 connect/pinning/car.mjs
 connect/pinning/contributions.mjs

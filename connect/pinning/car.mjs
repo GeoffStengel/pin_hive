@@ -369,6 +369,55 @@ export function reviewKuboResponse(root, response, preferences, cancellation) {
   return parseResponse(root, response, preferences, cancellation);
 }
 
+// Only this module can bind a verified private buffer to an opaque handle.
+// Reservation and consent do not expose the staged CAR to the caller.
+const stages = new WeakMap();
+export function discardStagedCar(handle) {
+  const stage = stages.get(handle);
+  stages.delete(handle);
+  stage?.bytes.fill(0);
+}
+export function checkStagedCar(handle, summary) {
+  const stage = stages.get(handle);
+  requireValid(stage && !stage.used && Object.keys(stage.summary).every(k => stage.summary[k] === summary[k]));
+  return digest(stage.bytes).toString("hex");
+}
+export function dispatchStagedCar(handle, summary, send) {
+  checkStagedCar(handle, summary);
+  const stage = stages.get(handle);
+  stage.used = true;
+  return send(stage.bytes);
+}
+
+// Copy into private storage BEFORE parsing. The transport can reuse its own
+// chunks but cannot replace the bytes validated for the second decision.
+export async function stageVerifiedCar(root, response, preferences, cancellation, length, retain) {
+  const limits = reviewPreferences(preferences);
+  requireValid(typeof retain === "function" && Number.isSafeInteger(length) && length > 0 &&
+    length <= Math.min(8388608, limits.archiveBytes, Math.floor(limits.verificationBytes / 3)));
+  const bytes = Buffer.alloc(length);
+  let offset = 0, held = false;
+  const handle = Object.freeze({});
+  try {
+    const report = await parseResponse(root, response, { ...limits, archiveBytes: length }, cancellation, chunk => {
+      const start = offset;
+      requireValid(chunk instanceof Uint8Array && chunk.byteLength <= length - offset);
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+      return bytes.subarray(start, offset);
+    });
+    cancellation.throwIfAborted();
+    requireValid(report.status === "verified-content" && report.summary.cid === root &&
+      report.summary.archiveBytes === length && offset === length);
+    stages.set(handle, { summary: report.summary, bytes, used: false });
+    retain(handle);
+    held = true;
+    return report;
+  } finally {
+    if (!held) { stages.delete(handle); bytes.fill(0); }
+  }
+}
+
 /* START: Host-only bounded viewer capture */
 export async function captureViewerResponse(root, response, preferences, cancellation) {
   const limits = reviewPreferences(preferences);
@@ -378,8 +427,11 @@ export async function captureViewerResponse(root, response, preferences, cancell
   try {
     const captureLimits = { ...limits, archiveBytes: cap, blocks: Math.min(256, limits.blocks) };
     const report = await parseResponse(root, response, captureLimits, cancellation, chunk => {
+      const start = offset;
+      requireValid(chunk instanceof Uint8Array && chunk.byteLength <= cap - offset);
       bytes.set(chunk, offset);
-      offset += chunk.length;
+      offset += chunk.byteLength;
+      return bytes.subarray(start, offset);
     });
     cancellation.throwIfAborted();
     requireValid(report.status === "verified-content" && report.summary.blocks <= 256 && report.summary.archiveBytes === offset);
@@ -418,8 +470,7 @@ async function parseResponse(root, response, preferences, cancellation, capture)
     reason = "incomplete";
     for await (const chunk of addAbortSignal(signal, response)) {
       try {
-        parser.push(chunk);
-        capture?.(chunk);
+        parser.push(capture ? capture(chunk) : chunk);
       }
       catch (error) {
         reason = parser.usage().received > archiveBytes ? "resource-limit" : "invalid-or-unsupported";

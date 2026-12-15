@@ -4,12 +4,12 @@ import { crc32, deflateRawSync } from "node:zlib";
 import { lstat, realpath, writeFile } from "node:fs/promises";
 import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inspectSources, riskCategories, version } from "./release-evidence.mjs";
+import { assembly, inspectSources, reviewLabel, riskCategories, version } from "./release-evidence.mjs";
 import { readPublicFile } from "./release.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
-const label = "PinHive-wallet-enabled-v" + version + "-connect41-source-review";
+const label = "PinHive-" + reviewLabel + "-source-review";
 const ensure = condition => { if (!condition) throw Error("Review stopped. Check input inventory, risk markers and output location."); };
 
 /* START: Deterministic small ZIP32 with UTF-8 names and no host metadata */
@@ -71,6 +71,7 @@ export async function sourceReview() {
     entries.set(path, bytes);
   }
   ensure(JSON.parse(entries.get("package.json")).version === version &&
+    JSON.parse(entries.get("connect/packaging/operational.json")).assembly === assembly &&
     JSON.parse(entries.get("package-lock.json")).version === version &&
     entries.get("js/config.js").toString("utf8").split(/\r?\n/).includes('export const APP_VERSION = "' + version + '";'));
   const sums = rows.map(row => row.sha256 + "  " + row.path + "\n").join("");

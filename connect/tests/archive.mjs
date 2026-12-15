@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { CID } from "multiformats/cid";
 import { sha256 } from "multiformats/hashes/sha2";
@@ -17,6 +18,7 @@ import { createRequest, makeSignedEnvelope, REQUEST_DOMAIN, REQUEST_TYPES } from
 import { MOOP_CONFIG } from "../../js/config.js";
 import { integratedOrigin } from "../website/bridge.mjs";
 import { inspectViewerBytes } from "../../js/viewer-archive.js";
+import { stageVerifiedCar, discardStagedCar, dispatchStagedCar } from "../pinning/car.mjs";
 
 /* START: Offline CAR vectors. No subprocess, repository or network. */
 async function part(bytes, codec = 85) {
@@ -518,9 +520,11 @@ async function sessionFixture() {
 }
 
 /* START: Integrated website and operation session */
-import { linkedPage } from "./signed-session.mjs";
+import { linkedPage, retainedHost } from "./signed-session.mjs";
 import { decodedArchive } from "../website/connect-actions.js";
 import { reviewedIntent, reservationConflict } from "../pinning/journal.mjs";
+import { protectedJournal } from "../pinning/records.mjs";
+import { historicalContributions } from "../pinning/contributions.mjs";
 import { desktopSource } from "../observer/operations.mjs";
 
 test("integrated session verifies the signed viewer response and rejects altered or replayed commands", async t => {
@@ -547,6 +551,24 @@ test("integrated session verifies the signed viewer response and rejects altered
   await assert.rejects(tab.send({ ...command, signature: "0x" + "0".repeat(130) }));
   await tab.worker.dispatch("revoke");
   await assert.rejects(tab.send({ action: "challenge", address: state.wallet.address }));
+});
+
+test("integrated session refuses unspent signed operations across grants, expiry and revocation", async t => {
+  const first = await sessionFixture(), second = await sessionFixture();
+  const a = await linkedPage(t, first), b = await linkedPage(t, second);
+  const challenge = { action: "challenge", address: first.state.wallet.address };
+  const delayed = a.envelope(challenge);
+  const fresh = b.envelope({ ...challenge, address: second.state.wallet.address });
+  assert.equal((await b.post("/operation", delayed)).code, 401);
+  assert.equal((await b.post("/operation", { ...delayed, id: fresh.id })).code, 401);
+  await a.worker.dispatch("revoke");
+  assert.equal((await a.post("/operation", delayed)).code, 401);
+  assert.equal((await b.post("/operation", fresh)).code, 200);
+  const expired = b.envelope(challenge);
+  second.state.tick += 28800001;
+  assert.equal((await b.post("/operation", expired)).code, 401);
+  assert.deepEqual(first.state.calls, []);
+  assert.deepEqual(second.state.calls, []);
 });
 
 test("integrated session keeps normal distribution closed even with a signed page", async t => {
@@ -579,39 +601,60 @@ test("integrated session fails closed on consent loss, balance changes, corrupt 
   }
 });
 
-function retainedHost(f) {
-  const { options, state, cid } = f;
-  state.writes = 0;
-  options.source.recursivePins = () => Buffer.from(JSON.stringify({ Keys: state.pinned ?
-    { [cid]: { Type: "recursive" } } : {} }));
-  options.journal.reserve = async intent => {
-    assert.deepEqual(reviewedIntent(JSON.parse(JSON.stringify(intent)), state.lease.nodeHash, "0.43.1"), intent);
-    return async guard => {
-      guard();
-      assert.equal(reservationConflict(state.records, cid), null);
-      const entry = { intent, unresolved: true, verifiedAt: null };
-      state.records.set(cid, entry);
-      return async at => {
-        guard();
-        if (state.lostReceipt) throw Error("Interrupted");
-        entry.unresolved = false;
-        entry.verifiedAt = at;
+test("staged CAR handles bind the complete summary, allow one dispatch and reject replay after cleanup", async () => {
+  const { options, state, cid } = await sessionFixture();
+  const signal = new AbortController().signal;
+  const open = () => options.source.openLocalExport(cid, state.cached.length);
+  let handle, received;
+  const report = await stageVerifiedCar(cid, open(), options.preferences, signal, state.cached.length, h => handle = h);
+  const commit = bytes => { received = bytes; };
+  assert.deepEqual(Object.keys(handle), []);
+  assert.throws(() => dispatchStagedCar({}, report.summary, commit));
+  assert.throws(() => dispatchStagedCar(handle, { ...report.summary, blocks: 1 }, commit));
+  assert.equal(received, undefined);
+  dispatchStagedCar(handle, report.summary, commit);
+  assert.deepEqual(received, state.cached);
+  assert.throws(() => dispatchStagedCar(handle, report.summary, commit));
+  discardStagedCar(handle);
+  assert.ok(received.every(b => !b));
+  assert.throws(() => dispatchStagedCar(handle, report.summary, commit));
+  for (const data of [state.cached.subarray(0, 154), Buffer.from(state.cached)]) {
+    if (data.length === state.cached.length) data[data.length - 1] ^= 1;
+    const input = Object.assign(Readable.from([data]), { statusCode: 200, complete: true, headers: {}, trailers: {} });
+    let retained = false;
+    await assert.rejects(stageVerifiedCar(cid, input, options.preferences, signal, data.length, () => retained = true));
+    assert.equal(retained, false);
+  }
+});
+
+test("preservation stages a complete private copy and rejects partial, corrupt and unexpected content before commit", async t => {
+  for (const scenario of ["partial", "corrupt", "other", "trailing", "swap"]) {
+    const f = await sessionFixture();
+    retainedHost(f);
+    const { state, cid } = f;
+    const page = await linkedPage(t, f);
+    const send = () => page.send({ action: "contribute", root: cid, volunteerRequest: f.volunteerRequest });
+    if (scenario === "swap") {
+      state.expectedStaging = Buffer.from(state.cached);
+      state.consent = decision => {
+        if (decision.requiresWrite) state.cached.fill(0);
+        return decision;
       };
-    };
-  };
-  options.writer = {
-    checkCapacity: () => !state.full,
-    async commit(intent, signal, guard) {
-      signal.throwIfAborted();
-      guard();
+      assert.equal((await send()).status, "unresolved");
+      assert.equal(state.writes, 1);
+      assert.ok(state.staging.every(byte => byte === 0));
       assert.equal(state.records.get(cid).unresolved, true);
-      state.writes++;
-      state.pinned = true;
-      if (state.lostAck) throw Error("Lost acknowledgment");
-    },
-    async drained() { state.drained = true; }
-  };
-}
+      continue;
+    }
+    if (scenario === "partial") state.cached = state.cached.subarray(0, 154);
+    if (scenario === "corrupt") state.cached[state.cached.length - 1] ^= 1;
+    if (scenario === "other") state.cached = archive(await part(Buffer.from("other")), []);
+    if (scenario === "trailing") state.cached = Buffer.concat([state.cached, Buffer.from([1])]);
+    await assert.rejects(send());
+    assert.equal(state.writes, 0);
+    assert.equal(state.records.size, 0);
+  }
+});
 
 test("integrated session shares the coordinator across personal and voluntary preservation and recovery", async t => {
   for (const scenario of ["personal", "contribute", "deny", "full", "lostAck", "lostReceipt", "lostContribution"]) {
@@ -644,6 +687,7 @@ test("integrated session shares the coordinator across personal and voluntary pr
     assert.equal(state.calls.includes("eth_call"), !free);
     assert.equal(state.writes, 1);
     assert.ok(state.drained);
+    assert.ok(state.staging.every(byte => byte === 0));
     const uncertain = !!(state.lostAck || state.lostReceipt);
     assert.equal(result.status, uncertain ? "unresolved" : "verified-recursive");
     await page.worker.dispatch("revoke");
@@ -738,6 +782,11 @@ test("integrated session accounts scoped samples, stops without a wallet and rej
 import { EventEmitter } from "node:events";
 import { desktopOperations } from "../observer/desktop-operations.mjs";
 
+function pendingRequest(path, method, headers) {
+  const sent = Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]));
+  return Object.assign(new EventEmitter(), { path, method, getHeaders: () => ({ host: "127.0.0.1:5001", ...sent }) });
+}
+
 test("integrated session routes scoped Desktop exchanges and holds ambiguous pin outcomes", async t => {
   const shared = () => {};
   assert.throws(() => desktopOperations({ authorizeCache: shared, authorizeRetrieval: shared, capacity: shared }));
@@ -763,11 +812,11 @@ test("integrated session routes scoped Desktop exchanges and holds ambiguous pin
     const adapter = desktopOperations({
       capacity: () => scenario !== "noRoom",
       authorizeCache: credential("cache"), authorizePin: credential("pin"), authorizeRetrieval: credential("retrieve"),
-      open({ path, method, host, port }, respond) {
+      open({ path, method, host, port, headers }, respond) {
         assert.deepEqual([method, host, port], ["POST", "127.0.0.1", 5001]);
         const socket = Object.assign(new EventEmitter(), { localPort: 50400, remotePort: 5001, readyState: "open",
           localAddress: host, remoteAddress: host, bytesRead: 0, bytesWritten: 0 });
-        const req = new EventEmitter();
+        const req = pendingRequest(path, method, headers);
         req.socket = socket;
         req.destroy = error => { req.emit("error", error); req.emit("close"); };
         req.setHeader = name => { assert.equal(name, "Authorization"); req.headersSent = true; };
@@ -812,7 +861,7 @@ test("integrated session routes scoped Desktop exchanges and holds ambiguous pin
     assert.deepEqual(authorized.slice(0, 3), ["retrieve", "cache", "pin"]);
     const cache = "/api/v0/dag/export?arg=" + cid + "&offline=true&timeout=25s";
     assert.deepEqual(paths, [cache.replace("&offline=true", ""), cache,
-      ...(scenario === "cancelPin" ? [] : ["/api/v0/pin/add?arg=" + cid + "&recursive=true&progress=false&offline=true&timeout=20s"]),
+      ...(scenario === "cancelPin" ? [] : ["/api/v0/pin/add?arg=" + cid + "&recursive=true&progress=false&offline=true&fast-provide-root=false&fast-provide-dag=false&timeout=20s"]),
       ...(scenario === "success" ? [cache] : [])]);
     assert.ok(keys.every(key => key.every(byte => byte === 0)));
     assert.equal(state.records.get(cid).unresolved, scenario !== "success");
@@ -914,8 +963,114 @@ test("integrated session requires both repository headroom and owner capacity on
   await assert.rejects(admit(request, signal));
 });
 
-import { nativeDesktop, nativeEthereum, ownerPipe } from "../observer/windows-host.mjs";
-import { reader as desktopReader, observerPaths } from "../observer/read.mjs";
+test("native owner admission keeps unrelated storage separate and cannot outlive cancellation or process change", async () => {
+  const { options, state, cid, local } = await sessionFixture();
+  const { ID } = options.source.identity();
+  const calls = [];
+  const desktop = { epoch: options.source.epoch, makeReader: () => ({
+    read(key, signal, scope) {
+      signal.throwIfAborted();
+      assert.equal(scope.requireScoped, true);
+      return { ID, Version: "0.43.1", RepoSize: 101, StorageMax: 100 };
+    }
+  }) };
+  const request = { action: "retrieve", cid, bytes: 1024 };
+  // The independent owner must still approve despite the informational target.
+  const check = decide => repositoryAdmission(desktop, options.expectedNode, evidence => {
+    assert.ok(Object.isFrozen(evidence));
+    assert.deepEqual(evidence, { ...request, RepoSize: 101, StorageMax: 100 });
+    calls.push(evidence.action);
+    return decide();
+  }, true);
+  const allowed = check(() => true);
+  for (const bytes of [0, -1, 0.5, NaN, "1024", Number.MAX_SAFE_INTEGER + 1])
+    await assert.rejects(allowed({ ...request, bytes }, local.signal), /headroom/);
+  assert.deepEqual(calls, []);
+  assert.equal(await allowed(request, local.signal), true);
+  for (const answer of [false, "true", 1, null])
+    assert.equal(await check(() => answer)(request, local.signal), false);
+  assert.equal(await check(async () => { state.epoch++; return true; })(request, local.signal), false);
+  await assert.rejects(check(async () => { local.abort(); return true; })(request, local.signal), { name: "AbortError" });
+  assert.equal(calls.length, 7);
+});
+
+import { nativeDesktop, nativeEthereum, ownerPipe, windowsController, preservationDesktop, protectedStorage,
+  verifyOwnerPacket } from "../observer/windows-host.mjs";
+import { signedRequestFingerprint } from "../../js/requests.js";
+import { reader as desktopReader, identify, observerPaths, ownerReader, readDetails } from "../observer/read.mjs";
+
+test("the packaged monitor port retains node samples without touching PinHive reservations or charging restart gaps", async () => {
+  const { options, state, local } = await sessionFixture();
+  const sha = value => createHash("sha256").update(value).digest("hex");
+  let profile = "", unavailable = false;
+  const storage = protectedStorage(async (action, [key, prior], _, text) => {
+    assert.equal(key, "traffic");
+    if (unavailable) throw Error("missing witness");
+    if (action === "load") return profile;
+    assert.equal(action, "save");
+    assert.equal(prior, sha(profile));
+    assert.ok(!text.includes("PH1|") && !text.includes("carDigest"));
+    return sha(profile = text);
+  });
+  const open = () => openResourceReview({ ...options, signal: local.signal, create: true,
+    settings: storage.settings, storage: storage.profile });
+  const sample = incoming => ({ node: options.source.identity().ID, incoming: String(incoming),
+    outgoing: "0", epoch: 100, at: state.now, readStartedAt: state.now - 5 });
+  const first = await open();
+  await first.observe(sample(0));
+  state.now += 60000; // A wall-clock jump alone must not create usage.
+  await first.observe(sample(100));
+  assert.equal(first.diagnostics("5m").combined, null);
+  state.tick += 60000;
+  state.now += 60000;
+  await first.observe(sample(100000100));
+  assert.equal(first.diagnostics("5m").combined, "100000000");
+  const next = await open();
+  state.tick += 60000;
+  state.now += 60000;
+  await next.observe(sample(200000100));
+  assert.equal(next.diagnostics("5m").combined, "100000000");
+  unavailable = true;
+  await assert.rejects(open(), /missing witness/);
+});
+
+test("native result reader keeps identity, inventory, counters and cancellation separate", async () => {
+  const { options, cid } = await sessionFixture();
+  const ID = options.source.identity().ID, expected = createHash("sha256").update(ID).digest();
+  const replies = { version: { Version: "0.43.1" }, identity: { ID },
+    roots: { Keys: { [cid]: { Type: "recursive" } } }, direct: { Keys: {} },
+    repository: { RepoSize: 44202, StorageMax: 8000 } };
+  for (const mode of ["identity", "counts", "list", "revoke"]) {
+    const order = [], emitted = [];
+    const client = ownerReader((key, seq) => {
+      order.push(key);
+      assert.equal(seq, order.length);
+      if (mode === "revoke" && seq === 5) throw Object.assign(Error(), { code: "KUBO_DENIED" });
+      const text = JSON.stringify(replies[key]);
+      return "221 " + (text.length + 160) + "\n" + text;
+    });
+    const emit = (...row) => emitted.push(row);
+    if (mode === "identity") await identify(expected, emit, client);
+    else await readDetails(expected, mode === "list", emit, client);
+    const sequence = ["version", "identity", "roots", "direct", "repository", "identity"];
+    assert.deepEqual(order, sequence.slice(0, mode === "identity" ? 2 : mode === "revoke" ? 5 : 6));
+    assert.equal(emitted.length, 1);
+    if (mode === "identity") assert.equal(emitted[0][0], "identity");
+    else if (mode === "revoke") assert.deepEqual(emitted[0], ["error", "access"]);
+    else {
+      assert.equal(emitted[0][0], "details");
+      const result = JSON.parse(Buffer.from(emitted[0][2], "base64url"));
+      assert.deepEqual(result.repository, { bytes: 44202, target: 8000 });
+      assert.equal(result.recursive.count, 1);
+      assert.deepEqual(result.recursive.cids, mode === "list" ? [cid] : null);
+    }
+    assert.equal(client.stats.sent, 221 * (mode === "revoke" ? 4 : order.length));
+  }
+  const cancel = new AbortController();
+  const client = ownerReader(() => { cancel.abort(); return "221 110\n{}"; });
+  await assert.rejects(client.read("version", cancel.signal));
+  assert.equal(client.stats.received, 0);
+});
 
 // Exercise the same owner binding, frame parser, scoped callbacks, journal and
 // HTTP signature checks. Only the external Windows and socket ends are synthetic.
@@ -933,7 +1088,12 @@ async function windowsFixture(publication = false) {
   const ID = options.source.identity().ID;
   state.writes = 0;
   let upload = "", scope;
-  state.consent = prompt => (scope = prompt);
+  const grants = { read: "a", cache: "b", retrieve: "c", pin: "d" };
+  const grant = op => (grants[op] ?? grants.read).repeat(64);
+  state.consent = prompt => {
+    scope = prompt;
+    return !prompt.operation.endsWith("-reconcile") || state.reconcile === true;
+  };
   f.windows = { saved, calls, paths,
     exchange([type, id, action, op, arg, target, intent], dispatch) {
       if (type === "release") { scope = null; return; }
@@ -943,16 +1103,23 @@ async function windowsFixture(publication = false) {
       const reply = value => void dispatch("reply " + id + " " + value);
       calls.push([action, op]);
       let result;
-      if (action === "socket") {
+      if (action === "read") {
+        assert.deepEqual([arg, target, intent], ["owner", "-", "-"]);
+        assert.ok(["version", "identity", "traffic"].includes(op));
+        if (state.revoked === op) return reply("deny");
+        const bytes = JSON.stringify({ Version: "0.43.1", ID, TotalIn: 123, TotalOut: 3, RateIn: 1, RateOut: 0 });
+        result = "250 " + (bytes.length + 150) + "\n" + bytes;
+      } else if (action === "socket") {
         assert.equal(arg, "50400");
         if (["cache", "retrieve", "pin"].includes(op)) assert.equal(target, cid);
         if (op === "pin") {
           assert.equal(scope.requiresWrite, true);
           assert.equal(JSON.parse(saved.journal).id, intent);
         }
-        return reply("key|" + "a".repeat(64));
-      }
-      if (action === "ethereum") {
+        if (state.revoked === op) return reply("deny");
+        state.alter?.(op, state.pending);
+        result = "simulate";
+      } else if (action === "ethereum") {
         if (state.onChain) return state.onChain(reply);
         if (!["chain", "decimals"].includes(op)) assert.equal(op, state.wallet.address.slice(2).toLowerCase());
         result = JSON.stringify({ jsonrpc: "2.0", id: 1, result: op === "chain" ? "0x1" :
@@ -974,18 +1141,31 @@ async function windowsFixture(publication = false) {
       reply("done");
     },
     desktop(request, epoch) {
-      return { ...nativeDesktop(request, epoch), makeReader: authorize => desktopReader(authorize, open), open };
-      function open({ path, method, host, port, family, agent }, respond) {
+      // The historical content fixture retains its synthetic socket adapter.
+      // The production pipe cannot transmit a credential in either direction.
+      const simulate = async (op, port, signal, root = "-", intent = "-") => {
+        assert.equal(await request("socket", [op, String(port), root, intent], signal), "simulate");
+        return Buffer.from(grant(state.crossed?.[op] ?? op));
+      };
+      return { epoch: () => epoch, makeReader: authorize => desktopReader(authorize, open), open,
+        authorize: (key, sequence, port, signal) => simulate(key, port, signal),
+        authorizeCache: ({ cid }, port, signal) => simulate("cache", port, signal, cid),
+        authorizeRetrieval: ({ cid }, port, signal) => simulate("retrieve", port, signal, cid),
+        authorizePin: ({ intent }, port, signal) => simulate("pin", port, signal, intent.cid, intent.id),
+        capacity: async ({ action, bytes }, signal) =>
+          await request("capacity", [action, String(bytes)], signal) === "allowed" };
+      function open({ path, method, host, port, family, agent, headers }, respond) {
         assert.deepEqual([method, host, port, family, agent], ["POST", "127.0.0.1", 5001, 4, false]);
         const key = Object.keys(observerPaths).find(name => observerPaths[name] === path);
         const socket = Object.assign(new EventEmitter(), { localPort: 50400, remotePort: 5001, readyState: "open",
           localAddress: host, remoteAddress: host, bytesRead: 0, bytesWritten: 0 });
-        const req = new EventEmitter();
+        const req = pendingRequest(path, method, headers);
+        state.pending = req;
         req.socket = socket;
         req.destroy = error => { req.emit("error", error); req.emit("close"); };
         req.setHeader = (name, proof) => {
           assert.equal(name, "Authorization");
-          assert.equal(proof, "Bearer " + "a".repeat(64));
+          req.proof = proof;
           req.headersSent = true;
         };
         req.end = () => {
@@ -994,12 +1174,15 @@ async function windowsFixture(publication = false) {
           const writing = path.startsWith("/api/v0/pin/add?");
           const requested = key ?? (writing ? "pin" : path.includes("&offline=true") ? "cache" : "retrieve");
           assert.deepEqual(calls.at(-1), ["socket", requested]);
+          if (req.proof !== "Bearer " + grant(requested)) return req.destroy(Error("Scope refused"));
           if (writing) { state.writes++; state.pinned = true; }
+          if (writing && state.lostAck) return req.destroy(Error("Lost acknowledgement"));
           const result = key === "roots" || key === "direct" ?
             { Keys: key === "roots" && state.pinned ? { [cid]: { Type: "recursive" } } : {} } :
-            { ID, Version: "0.43.1", RepoSize: 100, StorageMax: 1e9,
+            { ID, Version: "0.43.1", RepoSize: 100, StorageMax: state.storageMax ?? 1e9,
               TotalIn: 123, TotalOut: 3, RateIn: 1, RateOut: 0 };
-          const data = key || writing ? Buffer.from(JSON.stringify(writing ? { Pins: [cid] } : result)) : f.car;
+          const data = key || writing ? Buffer.from(JSON.stringify(writing ? { Pins: [cid] } : result)) :
+            requested === "cache" ? state.cacheBytes ?? f.car : f.car;
           const res = Object.assign(Readable.from([data]), { socket, statusCode: 200, complete: true,
             headers: { "content-type": "application/json" }, headersDistinct: { "content-type": ["application/json"] },
             trailers: {} });
@@ -1013,6 +1196,424 @@ async function windowsFixture(publication = false) {
   };
   return f;
 }
+
+function ownerVector(f, { phase = "commit", voluntary = false, reservation, ...changes } = {}) {
+  const { state, cid, options } = f;
+  const now = state.now, node = state.lease.nodeHash, id = "1".repeat(64);
+  const account = voluntary ? "-" : state.wallet.address.toLowerCase();
+  const fingerprint = voluntary ? signedRequestFingerprint(JSON.parse(f.volunteerRequest)) : "-";
+  const sum = inspectArchive(cid, f.car);
+  const sha = b => createHash("sha256").update(b).digest("hex");
+  const intent = reviewedIntent({ id, cid, issued: now, scope: "reviewed-car-v1", bytes: sum.encodedBytes,
+    blocks: sum.blocks, carDigest: sha(state.cached), fingerprint: voluntary ? fingerprint : null,
+    ...reservation }, node, "0.43.1");
+  const historical = phase.startsWith("history-");
+  const history = historical || ["commit", "confirm"].includes(phase) ? JSON.stringify(intent) + "\n" : "";
+  const pinned = phase === "confirm" || historical;
+  const hex = value => "0x" + value.toString(16).padStart(64, "0");
+  const rpc = result => JSON.stringify({ jsonrpc: "2.0", id: 1, result });
+  const input = { proof: voluntary ? f.volunteerRequest : f.proof, car: phase === "prepare" ? "" : state.cached,
+    version: '{"Version":"0.43.1"}', identity: JSON.stringify(options.source.identity()),
+    roots: JSON.stringify({ Keys: pinned ? { [cid]: { Type: "recursive" } } : {} }), direct: '{"Keys":{}}',
+    repo: '{"RepoSize":1000,"StorageMax":100000000}', history, first: voluntary ? "" : rpc("0x1"),
+    precision: voluntary ? "" : rpc(hex(18)), balance: voluntary ? "" : rpc(hex(state.balance)),
+    last: voluntary ? "" : rpc("0x1"), usage: phase === "prepare" ? "PH1|32|1024|0|0|0|-|0" :
+      ["PH1", 32, 1024, state.cached.length, 0, 0, id, state.cached.length].join("|"), ...changes };
+  if (historical && !changes.usage) input.usage = "PH1|32|1024|0|0|0|-|0";
+  const close = phase === "history-close";
+  const header = [phase, node, cid, account, fingerprint, voluntary ? "-" : "2".repeat(64), close ? "3".repeat(64) : id,
+    ...(historical ? [sha(history), close ? sha(state.cached) : "-", close ? sum.encodedBytes : 8388608, 0] :
+      phase.startsWith("view-") ? ["-", "-", 8388608, 0] :
+      [sha(history), sha(state.cached), sum.encodedBytes, sum.blocks]), id].join("|");
+  return Buffer.from([header, ...Object.values(input).map(b => Buffer.from(b).toString("base64")), ""].join("\n"));
+}
+
+test("independent owner verifier rechecks identity, eligibility, staged bytes, budget, durable head and pin status", async () => {
+  const f = await sessionFixture();
+  const message = f.host.issueChallenge("2".repeat(64));
+  f.proof = JSON.stringify({ message, signature: await f.sign(message) });
+  const verify = (changes, elapsed = 0) => verifyOwnerPacket(ownerVector(f, changes), f.state.now + elapsed);
+  for (const voluntary of [false, true]) for (const phase of ["prepare", "stage", "commit", "confirm"]) {
+    const result = await verify({ phase, voluntary });
+    assert.match(result, phase === "prepare" ? /^ready \d+$/ : /^[a-f0-9]{64} 72 2 \d+$/);
+    if (["commit", "confirm"].includes(phase)) assert.equal(Number(result.split(" ").at(-1)), f.state.now + 30000);
+  }
+  const broken = Buffer.from(f.state.cached);
+  broken[broken.length - 1] ^= 1;
+  const wrong = await part(Buffer.from("unapproved root"));
+  for (const changes of [{ car: broken }, { car: f.state.cached.subarray(0, 154) }, { car: archive(wrong, [wrong]) },
+    { car: f.car }, // Valid same DAG in a different order. The staged digest still has to match.
+    { reservation: { carDigest: undefined } }, { reservation: { carDigest: "3".repeat(64) } },
+    { reservation: { id: "4".repeat(64) } }, { reservation: { issued: f.state.now + 1 } },
+    { history: "" }, { identity: "{}" }, { repo: '{"RepoSize":-1,"StorageMax":100}' },
+    { proof: f.proof.replace(message.nonce, "0x" + "3".repeat(64)) }, { voluntary: true, proof: "{}" },
+    { balance: '{"jsonrpc":"2.0","id":1,"result":"0x' + "0".repeat(64) + '"}' },
+    { last: '{"jsonrpc":"2.0","id":1,"result":"0x2"}' }, { phase: "confirm", roots: '{"Keys":{}}' }])
+    await assert.rejects(verify(changes));
+  await assert.rejects(verify({}, 30000));
+  await assert.rejects(verify({ phase: "stage" }, accessLifetime + 1));
+});
+
+test("owner history binds prior intent, independent identity, authorization, cache and observation", async () => {
+  for (const voluntary of [false, true]) {
+    const f = await sessionFixture();
+    const message = f.host.issueChallenge("2".repeat(64));
+    f.proof = JSON.stringify({ message, signature: await f.sign(message) });
+    const packet = (phase, changes) => ownerVector(f, { phase, voluntary, ...changes });
+    const verify = (phase, changes) => verifyOwnerPacket(packet(phase, changes), f.state.now);
+    assert.match(await verify("history-open", { car: "" }), /^ready /);
+    for (const phase of ["history-check", "history-close"]) {
+      assert.match(await verify(phase), / pending$/);
+      for (const change of [{ history: "" }, { proof: "{}" }, { roots: '{"Keys":{}}' },
+        { car: f.state.cached.subarray(0, 84) }, { reservation: { bytes: 1 } },
+        { reservation: { fingerprint: voluntary ? null : "0x" + "1".repeat(64) } },
+        { usage: "PH1|32|1024|0|0|1|" + "4".repeat(64) + "|0" }])
+        await assert.rejects(verify(phase, change));
+    }
+    for (const [i, replacement] of [[6, "1".repeat(64)], [7, "5".repeat(64)], [8, "6".repeat(64)]]) {
+      const lines = packet("history-close").toString().split("\n");
+      const fields = lines[0].split("|");
+      fields[i] = replacement;
+      lines[0] = fields.join("|");
+      await assert.rejects(verifyOwnerPacket(Buffer.from(lines.join("\n")), f.state.now));
+    }
+    if (!voluntary) {
+      f.state.balance = 0n;
+      await assert.rejects(verify("history-close"), /Eligibility/);
+    }
+  }
+});
+
+test("independent publication packet verifies pinned lineage, matching raw CAR and recursive listing", async () => {
+  const f = await windowsFixture(true);
+  const sha = b => createHash("sha256").update(b).digest("hex");
+  const verify = (open, change = {}) => {
+    const id = "5".repeat(64);
+    const header = [open ? "publication-open" : "publication-check", f.state.lease.nodeHash, checkpointCid,
+      FOUNDING_PUBLICATION_SOURCE.wallet.toLowerCase(), "-", "-", id, sha(""), "-", checkpointBytes.length,
+      f.car.length, id].join("|");
+    const data = { proof: checkpointBytes, car: open ? "" : f.car, version: '{"Version":"0.43.1"}',
+      peer: JSON.stringify(f.options.source.identity()), roots: JSON.stringify({ Keys: { [checkpointCid]: { Type: "recursive" } } }),
+      direct: '{"Keys":{}}', repo: '{"RepoSize":1024,"StorageMax":999999}', history: "", chain: "", decimals: "",
+      balance: "", last: "", usage: "PH1|32|1024|0|0|0|-|0", ...change };
+    return verifyOwnerPacket(Buffer.from([header, ...Object.values(data).map(v => Buffer.from(v).toString("base64")),
+      ""].join("\n")), f.state.now);
+  };
+  assert.match(await verify(true), /^ready /);
+  assert.equal((await verify(false)).split(" ")[0], sha(f.car));
+  for (const change of [{ car: f.car.subarray(0, 99) }, { roots: '{"Keys":{}}' }, { proof: "{}" },
+    { proof: new TextDecoder().decode(checkpointBytes) + " " }, { chain: "{}" }, { history: "prior" }])
+    await assert.rejects(verify(false, change));
+});
+
+test("independent viewer verifier requires wallet evidence, complete bytes and the proper transfer record", async () => {
+  const f = await sessionFixture();
+  const message = f.host.issueChallenge("2".repeat(64));
+  f.proof = JSON.stringify({ message, signature: await f.sign(message) });
+  const check = (phase, changes) => verifyOwnerPacket(ownerVector(f, { phase, ...changes }), f.state.now);
+  const usage = "PH1|32|0|0|0|0|-|0";
+  for (const phase of ["view-local", "view-fetch"]) {
+    assert.match(await check(phase, { car: "", usage }), /^ready /);
+    await assert.rejects(check(phase, { car: "", usage, voluntary: true }));
+    await assert.rejects(check(phase, { car: "", usage, first: "{}" }));
+  }
+  for (const phase of ["view-downloaded", "view-readback", "view-cached"]) {
+    const opts = phase === "view-cached" ? { usage } : {};
+    assert.match(await check(phase, opts), /^[a-f0-9]{64} /);
+    await assert.rejects(check(phase, { ...opts, car: f.car.subarray(0, 31) }));
+    await assert.rejects(check(phase, { ...opts, proof: "{}" }));
+    if (phase !== "view-cached") await assert.rejects(check(phase, { usage }));
+  }
+  await assert.rejects(check("view-cached", {}));
+});
+
+test("native allowance verifier ignores unrelated repository totals and rejects missing, interrupted or crossed transfer evidence", async () => {
+  const f = await sessionFixture();
+  const check = changes => verifyOwnerPacket(ownerVector(f, { voluntary: true, ...changes }), f.state.now);
+  const n = f.state.cached.length;
+  const id = "1".repeat(64);
+  const record = ["PH1", 1, 1, n, 1048576 - n, 0, id, n];
+  const usage = record.join("|");
+  assert.equal(await check({ usage }), await check({ usage, repo: '{"RepoSize":999999999,"StorageMax":10}' }));
+  for (const [index, value] of [[0,"PH2"],[1,0],[2,0],[3,n+1],[4,1048576],[5,1],[6,"2".repeat(64)],[7,n-1]]) {
+    const row = [...record];
+    row[index] = value;
+    await assert.rejects(check({ usage: row.join("|") }), /Connect allowance/);
+  }
+  for (const usage of ["", "PH1|32|1024|0|0|8388608|" + id + "|0", "PH1|1|1|0|1048576|0|-|0",
+    "PH1|1|1|00|0|0|-|0", "PH1|1|1|0|0|0|-|0|override", "PH1|1|0|0|0|0|-|0"])
+    await assert.rejects(check({ phase: "prepare", usage }), /Connect allowance/);
+  await assert.rejects(check({ phase: "prepare", usage }), /Connect allowance/);
+  await assert.rejects(check({ phase: "stage", usage: "PH1|32|1024|0|0|0|-|0" }), /Connect allowance/);
+});
+
+// Exercise the literal native wire grammars in their shared regex subset.
+// Windows handle, ACL, TLS and DPAPI behavior still needs the real owner.
+const nativeSource = name => readFile(new URL("../native/" + name + ".cs", import.meta.url), "utf8");
+function wirePattern(source, name) {
+  const raw = source.split('const string ' + name + '=@"')[1].split('";')[0].replaceAll('""', '"');
+  assert.ok(raw.startsWith("\\A") && raw.endsWith("\\z"));
+  return new RegExp("^" + raw.slice(2, -2) + "(?![\\s\\S])");
+}
+test("stock storage discovery accepts the v18 wire shape but requires independent Windows evidence", async () => {
+  const source = await nativeSource("StorageBinding"), hint = wirePattern(source, "Hint");
+  const stat = path => JSON.stringify({ RepoSize: 7451, StorageMax: 10000000000, NumObjects: 1,
+    RepoPath: path, Version: "fs-repo@18" });
+  const good = stat("D:\\custom store");
+  assert.match(good + "\n", hint);
+  for (const bad of ["", "D:", "\\\\server\\share", "D:\\foo:stream", "D:/mixed", "D:\\bad\npath", "D:\\a\\\\b"])
+    assert.doesNotMatch(stat(bad), hint);
+  for (const bad of [good + good, good.replace("@18", "@17"), good.replace("{", '{"RepoPath":"x",')])
+    assert.doesNotMatch(bad, hint);
+  const layout = { mounts: [{ mountpoint: "/blocks", path: "blocks",
+    shardFunc: "/repo/flatfs/shard/v1/next-to-last/2", type: "flatfs" },
+  { mountpoint: "/", path: "datastore", type: "levelds" }], type: "mount" };
+  assert.ok(source.includes(createHash("sha256").update(JSON.stringify(layout)).digest("hex")));
+  for (const marker of ['"repo.lock"', '"datastore","LOCK"', "data[0].pid==pid", "==started",
+    "DriveType.Fixed", "Volume(pair.Key)==pair.Value", "AvailableFreeSpace>=1073741824L+3*bytes",
+    "ReparsePoint", "GetFinalPathNameByHandleW", "if(dispatch)CheckShards()", "\\.temp"])
+    assert.ok(source.includes(marker), marker);
+  assert.doesNotMatch(source, /RmShutdown|RmRestart|GetEnvironmentVariable|config\.json/);
+});
+
+test("owner provider grammar accepts only exact scalar results and pins both HTTPS destinations", async () => {
+  const source = await nativeSource("OperationalAccess"), member = wirePattern(source, "Member");
+  const amount = "0x" + "0".repeat(62) + "12";
+  for (const text of ['"jsonrpc": "2.0"', '"id":1', '"result":"0x1"', '"result":"' + amount + '"'])
+    assert.match(text, member);
+  for (const text of ['"id":"1"', '"jsonrpc":"2x0"', '"result":"0x01"', '"error":null', '"id":1,"id":1',
+    '"result":"' + amount + 'f"', '"result":null', '"result":"0x1" garbage'])
+    assert.doesNotMatch(text, member);
+  assert.deepEqual([...source.matchAll(/new Uri\("([^"]+)"\)/g)].map(m => m[1]),
+    ["https://ethereum-rpc.publicnode.com/", "https://eth.drpc.org/"]);
+  for (const guard of ["ProvidersQualified=false", "replies[0]!=replies[1]", "!seen.Add(", "fields.Length!=3",
+    "request.AllowAutoRedirect=false", "request.Proxy=null", "response.ResponseUri!=rpc", "cancel.Register(request.Abort)",
+    "ServicePointManager.CheckCertificateRevocationList=true", "ServicePointManager.ServerCertificateValidationCallback!=null"])
+    assert.ok(source.includes(guard), guard);
+  assert.doesNotMatch(source, /Setting\(|eth_send|eth_sign|personal_sign/);
+});
+
+test("first use requires absence across four trees, a fresh grant and matching sealed heads", async () => {
+  const store = await nativeSource("PrivateStorage"), setup = await nativeSource("Setup");
+  const blank = store.split("internal bool Blank()")[1].split("internal void Initialize()")[0];
+  assert.equal(blank.match(/Absent\(/g).length, 4);
+  assert.doesNotMatch(blank, /OpenFolders|Directory\.Create|Directory\.Exists/);
+  assert.ok(setup.indexOf("result=await Observe(check,false,null,true)") < setup.indexOf("if(history.Blank())"));
+  assert.ok(setup.includes("!ReferenceEquals(grant,ApprovedRead(result.OwnerStamp))"));
+  const init = store.split("internal void Initialize()")[1].split("internal void Restore")[0];
+  assert.match(init, /if\(!Blank\(\)\)throw[\s\S]*WriteProof\(Floor,head,false\)[\s\S]*WriteProof\(Anchor,head,false\)/);
+  assert.ok(store.includes('if(parts[0]=="v2")CheckFloor(head,false)'));
+  assert.ok(store.includes('Present(Floor+".pending")'));
+  assert.ok(store.indexOf("CheckFloor(head,true)") < store.indexOf('CheckStream("journal",journal,true)'));
+});
+
+test("stock Desktop approval retains socket checks and isolates protected accounting from worker saves", async () => {
+  const native = name => readFile(new URL("../native/" + name + ".cs", import.meta.url), "utf8");
+  const read = await native("ReadAccess"), setup = await native("Setup"), store = await native("PrivateStorage");
+  assert.match(setup, /prior\.Stock!=stock/);
+  assert.ok(setup.includes("ApproveEnrolledRead(check,stock?check.OwnerStamp:0)"));
+  assert.ok(read.includes('Stock?IntPtr.Zero:Marshal.SecureStringToGlobalAllocUnicode'));
+  assert.ok(read.includes('prefix.Length+(Stock?0:68)'));
+  const socketCheck = read.indexOf("!held.Matches(port)");
+  assert.ok(socketCheck >= 0 && socketCheck < read.indexOf("await stream.WriteAsync(request"));
+  const connection = await native("OperationalAccess");
+  assert.ok(connection.includes("if(!approved.Stock&&ContentQualified)"));
+  assert.ok(read.includes("BuildIdentity.Operational&&!HasScopedRead"));
+  assert.doesNotMatch(read + setup + connection, /config\/replace|config\/show|CredWriteW|CredDeleteW|\/shutdown/);
+  const site = await readFile(new URL("../website/site.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(site, /5001|Access-Control-Allow-Origin/);
+  assert.ok(site.includes("frame-ancestors 'none'"));
+  assert.ok(store.includes("if(value[0]!='{')throw") && store.includes("Envelope(a,value)"));
+  assert.ok(store.includes("a.Held+=a.Reserved") && store.includes("a.Revision!=revision"));
+  const broker = await native("OperationalHost");
+  const steps = ["held.Store.ReserveTransfer(", "held.Export(root,false", "held.Store.FinishTransfer("];
+  const offsets = steps.map(step => broker.indexOf(step));
+  assert.ok(offsets.every((n, i) => n >= 0 && (!i || offsets[i - 1] < n)));
+});
+
+test("signed preservation uses owner-held imports, digest-only dispatch and no retry after uncertain acknowledgment", async t => {
+  for (const scenario of ["personal", "voluntary", "lost", "corrupt", "refused", "revoked", "readback", "cancel",
+    "cache", "viewer", "bad-cache", "bad-viewer", "view-denied", "lost-voluntary", "publication", "damaged-publication"]) {
+    const publication = scenario.endsWith("publication");
+    const voluntary = scenario.endsWith("voluntary");
+    const f = await windowsFixture(publication);
+    const { state, windows, options, cid } = f;
+    windows.desktop = preservationDesktop;
+    if (voluntary || publication) windows.grants = "write local";
+    const stop = new AbortController();
+    const prior = windows.exchange;
+    let evidence = "", savedProof, dispatched = 0;
+    const decisions = [], modes = [];
+    const originalConsent = state.consent;
+    state.consent = p => {
+      decisions.push(p.operation);
+      if (scenario === "revoked" && p.requiresWrite) state.hostBalance = 0n;
+      return originalConsent(p) && scenario !== "view-denied" && !(scenario === "refused" && p.requiresWrite);
+    };
+    windows.exchange = (fields, send) => {
+      const [kind, id, action, op, target, hash] = fields;
+      const reply = b => {
+        send("reply " + id + " part " + Buffer.from(b).toString("base64"));
+        send("reply " + id + " done");
+      };
+      if (kind === "data") { evidence += action; return; }
+      if (kind !== "broker") return prior(fields, send);
+      if (action === "save") {
+        prior(["data", id, evidence], send);
+        evidence = "";
+      }
+      if (action === "challenge") return reply("2".repeat(64));
+      if (action === "evidence" || action === "publication") {
+        savedProof = Buffer.from(evidence, "base64").toString();
+        evidence = "";
+        return reply("bound");
+      }
+      if (action === "read") {
+        const value = op === "roots" || op === "direct" ?
+          { Keys: state.pinned && op === "roots" ? { [cid]: { Type: "recursive" } } : {} } :
+          { ID: options.source.identity().ID, Version: "0.43.1", RepoSize: 9000, StorageMax: 1000 };
+        const json = JSON.stringify(value);
+        return reply("240 " + (json.length + 120) + "\n" + json);
+      }
+      if (action === "export") {
+        assert.equal(target, cid);
+        modes.push(op);
+        if (publication) {
+          assert.equal(op, "cache");
+          assert.equal(Number(hash), f.car.length);
+          return reply(scenario === "publication" ? f.car : f.car.subarray(0, 90));
+        }
+        const damaged = scenario.startsWith("bad-") || scenario === "corrupt" || scenario === "readback" && state.pinned;
+        return reply(op === "retrieve" ? f.car : damaged ? state.cached.subarray(0, 154) : state.cached);
+      }
+      if (action === "import") {
+        assert.equal(fields.length, 6);
+        assert.equal(JSON.parse(windows.saved.journal).id, op);
+        assert.equal(JSON.parse(windows.saved.journal).carDigest, hash);
+        assert.equal(target, cid);
+        assert.equal(hash, createHash("sha256").update(state.cached).digest("hex"));
+        assert.equal(decisions.length, 2);
+        dispatched++;
+        state.pinned = true;
+        if (scenario === "cancel") return stop.abort();
+        if (scenario.startsWith("lost")) return send("reply " + id + " deny");
+        return reply("pinned");
+      }
+      return prior(fields, send);
+    };
+    const page = await linkedPage(t, f);
+    assert.deepEqual([...page.capabilities].sort(), voluntary || publication ? ["check-contribution", "contribute", "publication"] :
+      ["cache", "check-contribution", "contribute", "monitor", "personal", "publication", "traffic", "verify", "viewer"]);
+    if (publication) {
+      const text = new TextDecoder().decode(checkpointBytes);
+      const call = page.send({ action: "publication", text, cid, feedId: JSON.parse(text).feedId });
+      if (scenario === "publication") assert.equal((await call).status, "verified-publication");
+      else await assert.rejects(call);
+      assert.equal(savedProof, text);
+      assert.deepEqual(decisions, ["publication-readback"]);
+      assert.deepEqual(modes, ["cache"]);
+      assert.ok(!windows.calls.some(([name]) => ["save", "ethereum", "capacity"].includes(name)));
+      assert.equal(dispatched, 0);
+      continue;
+    }
+    if (scenario.includes("cache") || scenario.includes("view")) {
+      const local = scenario.endsWith("cache");
+      const request = page.personal({ action: local ? "cache" : "viewer", root: cid });
+      if (scenario.startsWith("bad-") || scenario === "view-denied") await assert.rejects(request);
+      else assert.equal((await request).cid, cid);
+      assert.deepEqual(decisions, [local ? "view-cache" : "view-retrieve"]);
+      assert.deepEqual(modes, scenario === "view-denied" ? [] : local ? ["cache"] : ["retrieve", "cache"]);
+      assert.equal(dispatched, 0);
+      assert.equal(windows.saved.journal, undefined);
+      assert.equal(JSON.parse(savedProof).message.nonce, "0x" + "2".repeat(64));
+      continue;
+    }
+    const submit = () => voluntary ?
+      page.send({ action: "contribute", root: cid, volunteerRequest: f.volunteerRequest }) :
+      page.personal({ action: "personal", root: cid }, stop.signal);
+    if (scenario === "cancel") {
+      await assert.rejects(submit());
+      assert.equal(dispatched, 1);
+      assert.equal(JSON.parse(windows.saved.journal).cid, cid);
+      continue;
+    }
+    if (["corrupt", "refused", "revoked"].includes(scenario)) {
+      await assert.rejects(submit());
+      assert.equal(decisions.length, scenario === "corrupt" ? 1 : 2);
+      assert.equal(dispatched, 0);
+      assert.equal(windows.saved.journal, undefined);
+      continue;
+    }
+    const result = await submit();
+    const uncertain = scenario.startsWith("lost") || scenario === "readback";
+    assert.equal(result.status, uncertain ? "unresolved" : "verified-recursive");
+    if (voluntary) {
+      assert.equal(savedProof, f.volunteerRequest);
+      assert.ok(!windows.calls.some(([name]) => name === "ethereum"));
+    } else assert.equal(JSON.parse(savedProof).message.nonce, "0x" + "2".repeat(64));
+    if (uncertain) assert.equal((await submit()).reconciliationRequired, true);
+    if (scenario.startsWith("lost")) {
+      const priorIntent = windows.saved.journal;
+      state.reconcile = true;
+      const verify = () => voluntary ?
+        page.send({ action: "check-contribution", root: cid, volunteerRequest: f.volunteerRequest }) :
+        page.personal({ action: "verify", root: cid });
+      const count = modes.length;
+      assert.equal((await verify()).status, "reconciled");
+      assert.deepEqual(modes.slice(count), ["cache", "cache"]);
+      assert.deepEqual(decisions.slice(-2), voluntary ? ["voluntary-check", "voluntary-reconcile"] :
+        ["verify-record", "personal-reconcile"]);
+      const final = windows.saved.journal;
+      assert.equal(JSON.parse(final.split("\n")[1]).head, createHash("sha256").update(priorIntent).digest("hex"));
+      assert.equal((await verify()).contributionCredit, false);
+      assert.equal(windows.saved.journal, final);
+      if (voluntary) assert.ok(!windows.calls.some(([name]) => name === "ethereum"));
+    }
+    assert.equal(dispatched, 1);
+  }
+});
+
+test("packaged monitoring consumes bounded owner responses without worker credentials", async t => {
+  const f = await windowsFixture();
+  f.windows.grants = "read chain";
+  delete f.windows.desktop;
+  const page = await linkedPage(t, f);
+  assert.deepEqual([...page.capabilities].sort(), ["monitor", "traffic"]);
+  await page.personal({ action: "monitor" });
+  await page.send({ action: "stop" });
+  assert.deepEqual(f.windows.calls.filter(([action]) => action === "read").map(([, op]) => op),
+    ["version", "identity", "traffic", "version", "identity"]);
+  assert.ok(!f.windows.calls.some(([action]) => action === "socket"));
+  assert.equal(JSON.parse(f.windows.saved.traffic).state.revision, 1);
+  f.state.revoked = "identity";
+  await assert.rejects(page.personal({ action: "monitor" }));
+  assert.equal(JSON.parse(f.windows.saved.traffic).state.revision, 1);
+});
+
+test("native reader refuses key frames, malformed accounting, duplicate JSON, cancellation and path injection", async () => {
+  const events = [];
+  const pipe = ownerPipe((...args) => events.push(args), new AbortController().signal);
+  const desktop = nativeDesktop(pipe.request, 123);
+  assert.throws(() => desktop.authorize());
+  assert.equal(desktop.authorizeCache, undefined);
+  await assert.rejects(desktop.makeReader().read("id?offline=false"));
+  assert.equal(events.length, 0);
+  for (const invalid of ["", "100 1\n{}", "0 40\n{}", "20 35000\n{}", '20 100\n{"a":1,"a":2}', "20 90\n[]"]) {
+    const client = desktop.makeReader();
+    const read = client.read("version");
+    const [, id] = events.at(-1);
+    assert.equal(pipe.accept("reply " + id + " key"), false);
+    if (invalid) pipe.accept("reply " + id + " part " + Buffer.from(invalid).toString("base64"));
+    pipe.accept("reply " + id + " done");
+    await assert.rejects(read);
+    await assert.rejects(client.read("identity"));
+  }
+  const cancel = new AbortController();
+  const lost = desktop.makeReader().read("identity", cancel.signal);
+  cancel.abort();
+  await assert.rejects(lost);
+  assert.equal(events.at(-1)[0], "abandon");
+});
 
 test("Windows owner pipe checks the pinned publication through cache-only Desktop readback", async t => {
   const f = await windowsFixture(true);
@@ -1038,6 +1639,10 @@ test("Windows owner pipe handles cancellation, late responses and rejects arbitr
   pipe.accept("reply " + sent[0][1] + " deny");
   pipe.accept("reply " + sent[2][1] + " done");
   assert.equal(await next, "");
+  const malformed = pipe.request("load", ["traffic"]);
+  pipe.accept("reply " + sent.at(-1)[1] + " part 77u/");
+  pipe.accept("reply " + sent.at(-1)[1] + " done");
+  await assert.rejects(malformed);
   let count = 0;
   const eth = nativeEthereum(() => count++);
   await assert.rejects(eth.fetcher(new URL(eth.endpoint), { method: "POST", redirect: "error",
@@ -1070,6 +1675,108 @@ test("Windows owner pipe drives viewer, balance loss, physical admission and ret
   assert.equal(JSON.parse(f.windows.saved.traffic).state.revision, 2);
   await reopened.send({ action: "stop" });
   assert.equal(f.state.writes, 0);
+});
+
+test("enrollment distinguishes denial on either probe from ambient success and identity change", async () => {
+  const ID = "QmZWmkZfpK4XGRwF6NsnMx8CCE1QEndheLK1Aps36d4Yaz";
+  const expected = createHash("sha256").update(ID).digest();
+  for (const denied of ["version", "identity", "ambient", "other"]) {
+    const calls = [];
+    const client = { stats: { calls: 2, sent: 0, received: 80, active: 1 }, async read(key) {
+      calls.push(key);
+      if (key === denied) throw Object.assign(Error(), { code: "KUBO_DENIED" });
+      return key === "version" ? { Version: "0.43.1" } : { ID: denied === "other" ? "changed" : ID };
+    } };
+    let result;
+    await identify(expected, (...values) => { result = values; }, client);
+    assert.deepEqual(calls, denied === "version" ? ["version"] : ["version", "identity"]);
+    assert.deepEqual(result.slice(0, 2), denied === "ambient" ? ["identity", "0.43.1"] :
+      ["error", denied === "other" ? "mismatch" : "access"]);
+  }
+});
+
+test("Windows request filters and receipt grammar match a complete offline operation", async t => {
+  const native = name => readFile(new URL("../native/" + name + ".cs", import.meta.url), "utf8");
+  const bundles = await native("Bundles");
+  const pattern = name => bundles.match(new RegExp('const string ' + name + ' = @"([^"]+)";'))[1];
+  const reads = pattern("Reads");
+  const content = String.raw`dag\/export\?arg=[a-zA-Z0-9]{32,160}(?:&offline=true)?&timeout=25s|pin\/add\?arg=[a-zA-Z0-9]{32,160}&recursive=true&progress=false&offline=true&fast-provide-root=false&fast-provide-dag=false&timeout=20s`;
+  const bootstrap = bundles.split("const string OperationalBootstrap =")[1].split("const string WebsiteBootstrap")[0];
+  assert.match(bootstrap, /Outbound disabled/);
+  assert.ok(bootstrap.includes("process.permission.drop('fs.read')"));
+  assert.doesNotMatch(bootstrap, /request:|SendRequest|\+Request/);
+  assert.ok(bundles.includes('Flags.Replace(" --allow-net "," ")'));
+  const broker = await native("OperationalHost");
+  assert.doesNotMatch(broker, /case "socket"|SocketProof|\.Release\(/);
+  assert.match(broker, /sampleOrder=\{"version","identity","traffic","version","identity"\}/);
+  assert.ok((await native("WebsiteConnection")).includes("!CanReviewPreservation(fields,write)"));
+  assert.match(await native("OperationalAccess"), /BuildIdentity\.Operational&&BuildIdentity\.OwnerImportQualified&&\s+BuildIdentity\.OwnerLocalExportQualified/);
+  assert.ok(broker.includes('await InspectCar("commit",stage,held,token,reserve)'));
+  assert.match(broker, /parts\[index\+\+\]=held\.Store\.Exchange\("journal",null,null\);/);
+  const credentials = await native("ReadAccess");
+  assert.ok(credentials.includes("dag/import?pin-roots=true&offline=true"));
+  assert.ok(!credentials.includes("pin/add"));
+  for (const [name, path] of Object.entries(observerPaths))
+    assert.ok(credentials.includes('case "' + name + '":return "' + path.slice(8) + '";'));
+  assert.match(credentials, /held\.Matches\(port\)/);
+  assert.doesNotMatch(credentials + await native("OperationalAccess"), /\.Release\(|StreamWriter/);
+  const allowed = new RegExp("^/api/v0/(?:" + reads + "|" + content + ")(?![\\s\\S])");
+  for (const path of Object.values(observerPaths)) assert.match(path, allowed);
+  const f = await windowsFixture();
+  const page = await linkedPage(t, f);
+  assert.equal((await page.personal({ action: "personal", root: f.cid })).status, "verified-recursive");
+  assert.equal(f.windows.paths.length, 4);
+  for (const path of f.windows.paths) {
+    assert.match(path, allowed);
+    assert.doesNotMatch(path + "&offline=false", allowed);
+    assert.doesNotMatch(path + "\n", allowed);
+    assert.doesNotMatch(path, new RegExp("^/api/v0/(?:" + reads + ")$"));
+  }
+  const pin = f.windows.paths.find(p => p.includes("pin/add"));
+  assert.doesNotMatch(pin.replace("offline=true", "offline=false"), allowed);
+  assert.doesNotMatch(pin.replace("fast-provide-root=false", "fast-provide-root=true"), allowed);
+  assert.doesNotMatch("/api/v0/config/show", allowed);
+  // Compare the literal native grammar with actual coordinator rows without
+  // executing native code. Windows parsing and persistence still need acceptance.
+  const storage = await native("PrivateStorage");
+  const grammar = name => {
+    const body = storage.split("Regex " + name + "=new Regex(")[1].split(");")[0];
+    const source = body.trim().slice(2, -1).replace(/" \+\s*@"/g, "").replaceAll('""', '"');
+    return new RegExp(source.replace("\\A", "^").replace("\\z", "$"));
+  };
+  const [intent, receipt] = f.windows.saved.journal.trim().split("\n");
+  assert.match(intent, grammar("Intent"));
+  assert.match(intent.replace(/"carDigest":"[0-9a-f]{64}",/, ""), grammar("Intent"));
+  assert.doesNotMatch(intent.replace(JSON.parse(intent).carDigest, "bad"), grammar("Intent"));
+  assert.match(receipt, grammar("Receipt"));
+  assert.doesNotMatch(intent.replace("pin-recursive", "pin"), grammar("Intent"));
+  assert.doesNotMatch(receipt.slice(0, -1), grammar("Receipt"));
+  const { verifiedAt, digest } = JSON.parse(receipt);
+  assert.equal(digest, createHash("sha256").update(intent + "\n" + verifiedAt).digest("hex"));
+  await page.personal({ action: "monitor" });
+  const profile = f.windows.saved.traffic;
+  assert.ok(profile.startsWith('{"version":1,"node":"' + f.state.lease.nodeHash + '","policy":{'));
+  assert.ok(profile.includes('},"state":{') && profile.endsWith("}}"));
+  await page.send({ action: "stop" });
+});
+
+test("uncertain journal replacement retains its lower bound through a dropped response", async t => {
+  const f = await windowsFixture();
+  const page = await linkedPage(t, f);
+  await page.personal({ action: "personal", root: f.cid });
+  const [line] = f.windows.saved.journal.split("\n");
+  let text = "", flushed;
+  const journal = protectedJournal(f.state.lease.nodeHash, {
+    load: () => text,
+    replace: async (_, value) => { flushed = value; throw Error("Lost save reply"); }
+  });
+  const persist = await journal.reserve(JSON.parse(line));
+  await assert.rejects(persist(() => {}), /Lost save reply/);
+  await assert.rejects(journal.scan());
+  await assert.rejects(journal.reserve(JSON.parse(line)));
+  text = flushed;
+  assert.equal((await journal.scan()).unresolved, true);
+  await assert.rejects(journal.reserve(JSON.parse(line)));
 });
 
 test("Windows owner pipe persists a single intent across restart and reconciles interrupted receipt", async t => {
@@ -1132,15 +1839,222 @@ test("Windows owner pipe omits missing grants and permits contributions without 
   }
 });
 
+test("uncertain pins require consent and a fresh complete CAR before closing without replay or credit", async t => {
+  for (const voluntary of [false, true]) {
+    const f = await windowsFixture();
+    const { state, windows, cid: root, volunteerRequest } = f;
+    if (voluntary) windows.grants = "write local";
+    let page = await linkedPage(t, f);
+    const write = () => voluntary ? page.send({ action: "contribute", root, volunteerRequest }) :
+      page.personal({ action: "personal", root });
+    const verify = () => voluntary ? page.send({ action: "check-contribution", root, volunteerRequest }) :
+      page.personal({ action: "verify", root });
+    state.lostAck = true;
+    assert.equal((await write()).status, "unresolved");
+    const pending = windows.saved.journal;
+    assert.equal(state.writes, 1);
+    await page.worker.dispatch("revoke");
+    page = await linkedPage(t, f);
+    if (voluntary) assert.equal((await verify()).status, "observed-only");
+    else await assert.rejects(verify);
+    state.reconcile = state.interrupt = true;
+    await assert.rejects(verify);
+    assert.equal(windows.saved.journal, pending);
+    state.interrupt = false;
+    // A refused or lost save has an uncertain outcome until a fresh binding
+    // independently loads the witnessed state.
+    await assert.rejects(verify);
+    await page.worker.dispatch("revoke");
+    page = await linkedPage(t, f);
+    const decide = state.consent;
+    if (!voluntary) {
+      state.consent = prompt => {
+        if (prompt.operation === "personal-reconcile") state.hostBalance = 0n;
+        return decide(prompt);
+      };
+      await assert.rejects(verify);
+      assert.equal(windows.saved.journal, pending);
+      state.hostBalance = undefined;
+    }
+    state.consent = prompt => {
+      if (prompt.operation.endsWith("-reconcile")) state.cacheBytes = archive(f.root, [f.root]);
+      return decide(prompt);
+    };
+    await assert.rejects(verify);
+    assert.equal(windows.saved.journal, pending);
+    state.consent = decide;
+    state.cacheBytes = undefined;
+    const result = await verify();
+    assert.equal(result.status, "reconciled");
+    assert.equal(result.contributionCredit, false);
+    const [reservation, observation] = windows.saved.journal.trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(observation, { observed: reservation.id, cid: root,
+      head: createHash("sha256").update(pending).digest("hex") });
+    const journal = protectedJournal(state.lease.nodeHash, { load: () => windows.saved.journal });
+    const { records } = await journal.scan();
+    const history = historicalContributions(records, f.options.source.identity().ID, state.now);
+    assert.equal(history.pending, 0);
+    assert.equal(history.encodedBytes, 0);
+    assert.deepEqual(history.historical, []);
+    assert.equal(reservationConflict(records, root), "previously-recorded");
+    assert.equal(reservationConflict(records, checkpointCid), null);
+    await assert.rejects(journal.reconcile(root, reservation.id, observation.head, () => assert.fail()));
+    await page.worker.dispatch("revoke");
+    page = await linkedPage(t, f);
+    assert.equal((await verify()).status, "verified-recursive");
+    assert.equal((await write()).status, "blocked");
+    assert.equal(state.writes, 1);
+    assert.equal(windows.paths.filter(path => !path.includes("offline=true")).length, 1);
+    if (voluntary) assert.ok(!windows.calls.some(([action]) => action === "ethereum"));
+    windows.saved.journal = windows.saved.journal.replace(observation.head, "0".repeat(64));
+    await assert.rejects(verify);
+    await assert.rejects(protectedJournal(state.lease.nodeHash, { load: () => windows.saved.journal }).scan());
+  }
+});
+
+test("packaged Desktop binding rejects content scopes even with valid owner framing and ready storage", async () => {
+  const owner = "owner " + "a".repeat(64) + " 1700000000 ";
+  for (const scope of ["cache", "retrieve", "write"]) {
+    for (const provider of ["chain", "local"]) {
+      const controller = windowsController({ integrated: true, send() { assert.fail("No broker request"); } });
+      await assert.rejects(controller.dispatch(owner + scope + " " + provider + " ready"), /Unqualified daemon capability/);
+      await controller.close();
+    }
+  }
+});
+
+test("packaged owner refuses activation text and mixed or malformed control frames before broker access", async () => {
+  const owner = "owner " + "a".repeat(64) + " 1700000000 ";
+  for (const fields of ["pinhive-connect:open", "read local ready extra", "read local ready\nwrite chain ready",
+    "write chain ready ", "read local ready\u0000", "read chain ready#open"]) {
+    const controller = windowsController({ integrated: true, send() { assert.fail("Unexpected broker request"); } });
+    await assert.rejects(controller.dispatch(owner + fields), /Incomplete owner binding/);
+    await controller.close();
+  }
+});
+
+test("status-only enrollment has no operation route and incomplete owner evidence cannot enable writes", async t => {
+  const f = await windowsFixture();
+  f.windows.grants = "read local";
+  f.windows.hold = true;
+  const page = await linkedPage(t, f);
+  assert.equal(page.capabilities, undefined);
+  await assert.rejects(page.send({ action: "contribute", root: f.cid, volunteerRequest: f.volunteerRequest }));
+  assert.deepEqual(f.windows.calls, []);
+  const control = windowsController({ integrated: true, send: () => assert.fail("unexpected host action") });
+  const owner = "owner " + f.state.lease.nodeHash + " 1700000000 ";
+  for (const fields of ["write local", "write local hold", "retrieve chain hold", "write chain unknown"])
+    await assert.rejects(control.dispatch(owner + fields));
+  await control.close();
+});
+
+test("full retained allowance refuses a different root before any retrieval or capacity request", async t => {
+  const f = await windowsFixture();
+  const { nodeHash } = f.state.lease;
+  const intent = reviewedIntent({ scope: "reviewed-car-v1", id: "a".repeat(64), cid: checkpointCid,
+    bytes: 1048576, blocks: 8, issued: f.state.now - 10000, fingerprint: null }, nodeHash, "0.43.1");
+  const line = JSON.stringify(intent) + "\n";
+  f.windows.saved.journal = line + JSON.stringify({ observed: intent.id, cid: intent.cid,
+    head: createHash("sha256").update(line).digest("hex") }) + "\n";
+  const page = await linkedPage(t, f);
+  const result = await page.send({ action: "contribute", root: f.cid, volunteerRequest: f.volunteerRequest });
+  assert.equal(result.status, "allowance-full");
+  assert.deepEqual(f.windows.calls, [["load", "journal"]]);
+  assert.equal(f.state.writes, 0);
+});
+
+test("held history removes writes and retained monitoring while independent reads remain available", async t => {
+  for (const grants of ["read chain", "cache chain"]) {
+    const f = await windowsFixture();
+    f.windows.grants = grants;
+    f.windows.hold = true;
+    const page = await linkedPage(t, f);
+    assert.deepEqual(page.capabilities, [...(grants.startsWith("read") ? [] : ["cache", "publication"]), "traffic"]);
+    await assert.rejects(page.send({ action: "contribute", root: f.cid, volunteerRequest: f.volunteerRequest }));
+    assert.equal(f.windows.calls.length, 0);
+    assert.equal((await page.personal({ action: "traffic" })).incoming, "123");
+    assert.deepEqual(f.windows.saved, {});
+  }
+});
+
+test("owner transport rejects crossed path grants, revoked authority and exhausted repository headroom", async t => {
+  for (const change of [{ crossed: { identity: "pin" } }, { crossed: { cache: "read" } },
+    { crossed: { retrieve: "pin" } }, { crossed: { pin: "cache" } },
+    { revoked: "retrieve" }, { revoked: "pin" }, { storageMax: 101 }]) {
+    const f = await windowsFixture();
+    Object.assign(f.state, change);
+    const page = await linkedPage(t, f);
+    const submit = () => page.send({ action: "contribute", root: f.cid, volunteerRequest: f.volunteerRequest });
+    if (change.crossed?.pin || change.revoked === "pin") {
+      assert.equal((await submit()).status, "unresolved");
+      assert.equal((await submit()).reconciliationRequired, true);
+    } else {
+      await assert.rejects(submit);
+      assert.equal(f.windows.saved.journal, undefined);
+    }
+    assert.equal(f.state.writes, 0);
+    if (change.storageMax || change.revoked === "retrieve") assert.equal(f.windows.paths.length, 0);
+  }
+});
+
+test("owner approval cannot release a bearer on a changed request or a cancelled socket", async t => {
+  for (const [scope, mutate] of [
+    ["identity", req => { req.method = "GET"; }],
+    ["identity", req => { req.path = "/api/v0/config/show"; }],
+    ["retrieve", req => { req.path += "&arg=extra"; }],
+    ["cache", req => { req.path = req.path.replace("&offline=true", ""); }],
+    ["cache", req => { req.socket.destroyed = true; }],
+    ["pin", req => { req.path = req.path.replace("recursive=true", "recursive=false"); }],
+    ["pin", req => {
+      const headers = req.getHeaders();
+      req.getHeaders = () => ({ ...headers, host: "other.invalid" });
+    }]
+  ]) {
+    const f = await windowsFixture();
+    let changed;
+    f.state.alter = (op, req) => {
+      if (op === scope) { changed = req; mutate(req); }
+    };
+    const page = await linkedPage(t, f);
+    const submit = () => page.send({ action: "contribute", root: f.cid, volunteerRequest: f.volunteerRequest });
+    if (scope === "pin") {
+      assert.equal((await submit()).status, "unresolved");
+      assert.equal((await submit()).reconciliationRequired, true);
+    } else await assert.rejects(submit);
+    assert.ok(changed);
+    assert.equal(changed.proof, undefined);
+    assert.equal(changed.headersSent, undefined);
+    assert.equal(f.state.writes, 0);
+  }
+});
+
+test("missing root and descendant CAR fixtures reject cache inspection and partial preservation readback", async t => {
+  for (const missing of ["root", "descendant"]) {
+    const f = await windowsFixture();
+    f.state.cacheBytes = archive(f.root, missing === "root" ? [] : [f.root]);
+    const page = await linkedPage(t, f);
+    await assert.rejects(page.personal({ action: "cache", root: f.cid }));
+    assert.deepEqual(f.windows.paths, ["/api/v0/dag/export?arg=" + f.cid + "&offline=true&timeout=25s"]);
+    await assert.rejects(page.personal({ action: "personal", root: f.cid }));
+    assert.equal(f.state.writes, 0);
+    assert.deepEqual(f.windows.saved, {});
+    f.state.cacheBytes = undefined;
+    assert.equal((await page.personal({ action: "viewer", root: f.cid })).cid, f.cid);
+  }
+});
+
 /* END: Integrated website and operation session */
 
 test("host review verifies one retained contribution without credit or silent retrieval", async () => {
-  for (const change of ["none", "pending", "bytes", "changed"]) {
+  for (const change of ["none", "pending", "other-pending", "bytes", "changed"]) {
     const { options, state, cid, root, host, prove } = await sessionFixture();
     const intent = { operation: "pin-recursive", id: "a".repeat(64), nodeHash: state.lease.nodeHash,
       cid, bytes: options.preferences.encodedBytes + Number(change === "bytes"),
       issued: state.now - 5000, expires: state.now + 25000 };
     state.records.set(cid, { intent, unresolved: change === "pending", verifiedAt: change === "pending" ? null : state.now });
+    if (change === "other-pending") state.records.set(checkpointCid, {
+      intent: { ...intent, id: "b".repeat(64), cid: checkpointCid }, unresolved: true, verifiedAt: null
+    });
     options.source.recursivePins = () => {
       if (change === "changed") intent.bytes++;
       return Buffer.from(JSON.stringify({ Keys: { [root.cid.toV0()]: { Type: "recursive" } } }));

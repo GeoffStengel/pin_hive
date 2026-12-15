@@ -1,4 +1,4 @@
-import {measure,identify,readDetails,reader} from "./read.mjs";
+import {measure,identify,readDetails,reader,ownerReader} from "./read.mjs";
 
 /* START: Private, one-shot inherited handles. EOF also cancels the interval. */
 if(process.stdin.isTTY||process.stdout.isTTY||process.argv.length!==2)process.exit(1);
@@ -7,7 +7,7 @@ const watchdog=setTimeout(stop,82000);
 process.stdin.once("end",stop);process.stdin.on("error",stop);process.stdout.on("error",stop);
 // One bounded private pipe frame at a time. The website worker has neither
 // this protocol nor access to these inherited handles.
-const input=Buffer.alloc(160);
+let input=Buffer.alloc(160);
 let used=0,started=false,pending;
 process.stdin.on("data",async chunk=>{
   if((started&&!pending)||chunk.length+used>input.length||chunk.some(n=>n>127))return stop();
@@ -17,13 +17,21 @@ process.stdin.on("data",async chunk=>{
     const proof=pending;
     pending=null;
     const offset=proof.prefix.length;
-    if(used!==offset+(proof.scoped?64:0)+2||input[used-2]!==13||input[used-1]!==10||
+    if(used<offset+2||input[used-2]!==13||input[used-1]!==10||
       input.toString("ascii",0,offset)!==proof.prefix||proof.signal.aborted)return stop();
-    const secret=input.subarray(offset,used-2);
-    if(secret.some(n=>!(n>=48&&n<=57||n>=97&&n<=102)))return stop();
-    const value=proof.scoped?Buffer.from(secret):null;
-    input.fill(0);used=0;
-    proof.resolve(value);
+    const data=input.toString("ascii",offset,used-2);
+    let value=null;
+    if(proof.scoped){
+      if(data==="denied")proof.reject(Object.assign(Error("Denied"),{code:"KUBO_DENIED"}));
+      else{
+        const bytes=Buffer.from(data,"base64");
+        if(!bytes.length||bytes.length>262160||bytes.toString("base64")!==data)return stop();
+        try{value=new TextDecoder("utf8",{fatal:true,ignoreBOM:true}).decode(bytes);}
+        catch{return stop();}
+      }
+    }else if(data)return stop();
+    input.fill(0,0,used);used=0;
+    if(data!=="denied")proof.resolve(value);
     return;
   }
   const control=input.toString("ascii",0,used);
@@ -32,12 +40,15 @@ process.stdin.on("data",async chunk=>{
   started=true;input.fill(0);used=0;
   const emit=(...fields)=>process.stdout.write([frame[1],...fields].join("|")+"\n");
   const expected=Buffer.from(frame[2],"hex");
-  const client=reader((key,sequence,port,signal)=>new Promise(resolve=>{
+  if(frame[4])input=Buffer.alloc(349700);
+  const exchange=(key,sequence,port,signal)=>new Promise((resolve,reject)=>{
     if(pending||signal.aborted)return stop();
     const scoped=Boolean(frame[4]);
-    pending={prefix:[frame[1],"verified",sequence,port].join("|")+(scoped?"|":""),scoped,signal,resolve};
+    pending={prefix:[frame[1],"verified",sequence,port].join("|")+(scoped?"|":""),scoped,signal,resolve,reject};
+    signal.addEventListener("abort",()=>{if(pending?.signal===signal)stop();},{once:true});
     emit("socket",sequence,port,key);
-  }));
+  });
+  const client=frame[4]?ownerReader((key,seq,signal)=>exchange(key,seq,"owner",signal)):reader(exchange);
   if(frame[3]==="I")await identify(expected,emit,client);
   else if(frame[3]==="S"||frame[3]==="D")await readDetails(expected,frame[3]==="D",emit,client);
   else await measure(expected,frame[3]==="1",emit,client);

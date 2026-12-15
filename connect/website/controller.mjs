@@ -105,10 +105,7 @@ export function runWebsiteWorker({ version, openSite, createController = website
       }
       const length = input[used - 1] === 13 ? used - 1 : used;
       const frame = input.subarray(0, length);
-      const last = frame.lastIndexOf(124);
-      const hasSecret = last > 4 && frame.toString("ascii", last - 4, last) === " key";
-      const line = frame.toString("ascii", 0, hasSecret ? last : length);
-      const secret = hasSecret ? Buffer.from(frame.subarray(last + 1)) : undefined;
+      const line = frame.toString("ascii");
       input.fill(0, 0, used);
       used = 0;
       if (line.includes("\r")) return stop(2);
@@ -124,12 +121,7 @@ export function runWebsiteWorker({ version, openSite, createController = website
       const [nonce, sequence, command, ...extra] = line.split("|");
       if (nonce !== channel || sequence !== String(++received) || extra.length ||
           !command || command.length > (integrated ? 11500 : 256)) return stop(2);
-      if (secret && (!/^reply [a-f0-9]{32} key$/.test(command) || secret.length !== 64)) {
-        secret.fill(0);
-        return stop(2);
-      }
-      queue = queue.then(() => !closing && controller.dispatch(command, secret))
-        .finally(() => secret?.fill(0)).catch(() => stop(2));
+      queue = queue.then(() => !closing && controller.dispatch(command)).catch(() => stop(2));
     }
   });
   stdin.once("end", () => stop());

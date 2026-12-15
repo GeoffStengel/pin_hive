@@ -103,7 +103,7 @@ for (const enabled of [false, true]) test("public guest navigation and community
     };
   });
   assert.deepEqual(artwork, { paths: 13, references: 0, plots: ["node-history-plot", "accounting-plot"], hive: "0 0 216 108" });
-  assert.equal(await el("pin-entry-intro").textContent(), "Check an IPFS address, learn how to pin it on your device, or prepare a preservation request.");
+  assert.equal(await el("pin-entry-intro").textContent(), "Keep files available by pinning a copy. Check an IPFS address below or browse community requests as a guest.");
   assert.equal(await page.evaluate(() => typeof window.ethereum), "undefined");
   const browse = el("pin-entry-intro").getByRole("link", { name: /browse community requests without a wallet/i });
   assert.equal(await browse.getAttribute("href"), "#explore");
@@ -165,7 +165,7 @@ for (const enabled of [false, true]) test("public guest navigation and community
   await el("storage-tab").click();
   await el("storage-personal-tab").click();
   assert.equal(await el("setup-title").innerText(), "Connect my node");
-  assert.match(await el("setup-explain").innerText(), /coming soon/);
+  assert.match(await el("setup-explain").innerText(), /in development/);
   await el("storage-preview").click();
   await el("storage-amount").selectOption("custom");
   await el("custom-storage-amount").fill("0");
@@ -235,6 +235,7 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
   await availability.locator("summary").press("Enter");
   assert.match(await availability.innerText(), /No public installer yet/);
   assert.match(await availability.innerText(), /Windows 11 x64/);
+  assert.match(await availability.innerText(), /Windows Start[\s\S]+Compare the new tab’s address and code[\s\S]+already have an approved tab/);
   assert.match(await availability.innerText(), /SHA-256/);
   assert.equal(await availability.locator("a,button,input").count(), 0);
   await availability.locator("summary").press("Enter");
@@ -247,7 +248,7 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
     await page.setViewportSize({ width, height: 880 });
     for (const [index, title] of titles.entries()) {
       assert.equal(await el("setup-title").innerText(), title);
-      assert.equal(await el("setup-state").innerText(), "Guest mode");
+      assert.equal(await el("setup-state").innerText(), "No node access");
       assert.equal(await guide.locator(".setup-progress span").count(), 5);
       assert.equal(await guide.locator(".done").count(), index);
       assert.equal(await guide.locator(".current").count(), index < 5 ? 1 : 0);
@@ -263,7 +264,7 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
       assert.equal(await el("personal-access").getByRole("button", { name: "Connect Wallet" }).count(), Number(enabled));
       if (index) assert.equal(await page.evaluate(() => document.activeElement.id), "setup-title");
       if (index === 0) {
-        assert.match(await el("setup-explain").innerText(), /coming soon/);
+        assert.match(await el("setup-explain").innerText(), /in development/);
         assert.ok(await guide.evaluate(node => {
           const actions = node.querySelector(".setup-actions").getBoundingClientRect();
           const items = node.querySelector("#setup-instructions").getBoundingClientRect();

@@ -9,10 +9,50 @@ import { integratedOrigin, pageKey } from "../website/bridge.mjs";
 import { requestOperation } from "../website/connect-actions.js";
 import { createWalletSession } from "../../js/wallet.js";
 import { APP_VERSION } from "../../js/config.js";
+import { reviewedIntent, reservationConflict } from "../pinning/journal.mjs";
 
 const hash = value => createHash("sha256").update(value).digest("hex");
 const host = "127.0.0.1:49768";
 const encoding = { dsaEncoding: "ieee-p1363" };
+
+// Shared synthetic journal and writer, used only by the controlled tests.
+export function retainedHost(f) {
+  const { options, state, cid } = f;
+  state.writes = 0;
+  options.source.recursivePins = () => Buffer.from(JSON.stringify({ Keys: state.pinned ?
+    { [cid]: { Type: "recursive" } } : {} }));
+  options.journal.reserve = async intent => {
+    assert.deepEqual(reviewedIntent(JSON.parse(JSON.stringify(intent)), state.lease.nodeHash, "0.43.1"), intent);
+    return async guard => {
+      guard();
+      assert.equal(reservationConflict(state.records, cid), null);
+      const entry = { intent, unresolved: true, verifiedAt: null };
+      state.records.set(cid, entry);
+      return async at => {
+        guard();
+        if (state.lostReceipt) throw Error("Interrupted");
+        entry.unresolved = false;
+        entry.verifiedAt = at;
+      };
+    };
+  };
+  options.writer = {
+    checkCapacity: () => !state.full,
+    async commit(intent, signal, guard, staged) {
+      signal.throwIfAborted();
+      guard();
+      assert.equal(state.records.get(cid).unresolved, true);
+      assert.ok(Buffer.isBuffer(staged));
+      assert.notEqual(staged, state.cached);
+      assert.deepEqual(staged, state.expectedStaging ?? state.cached);
+      state.staging = staged;
+      state.writes++;
+      state.pinned = true;
+      if (state.lostAck) throw Error("Lost acknowledgment");
+    },
+    async drained() { state.drained = true; }
+  };
+}
 
 // Exercise actual controller commands and signed HTTP bodies in memory.
 // Stub only OS I/O, the wallet extension, host capabilities and the clock.
@@ -35,6 +75,10 @@ export async function linkedPage(t, fixture, restricted = false) {
     assert.equal(nonce, channel);
     assert.equal(serial, String(++received));
     frame = message;
+    if (message[0] === "read-request" && fixture.refresh) {
+      const details = fixture.refresh();
+      void dispatch(details ? "reading " + message[1] + " " + details : "skip " + message[1]);
+    }
     if (fixture.windows && ["broker", "data", "release", "abandon"].includes(message[0]))
       return fixture.windows.exchange(message, dispatch);
     if (message[0] === "operation-review") {
@@ -68,9 +112,9 @@ export async function linkedPage(t, fixture, restricted = false) {
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(frame, ["site"]);
   if (fixture.windows) await dispatch("owner " + state.lease.nodeHash + " 1700000000 " +
-    (fixture.windows.grants ?? "write chain"));
+    (fixture.windows.grants ?? "write chain") + (fixture.windows.hold ? " hold" : " ready"));
   await worker.dispatch("launch " + state.now + " 90000 0.43.1");
-  const [ready, point, launch] = frame;
+  let [ready, point, launch] = frame;
   assert.equal(ready, "ready");
   const instance = hash(point);
   const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -79,7 +123,8 @@ export async function linkedPage(t, fixture, restricted = false) {
   const proof = (action, n, nonce) => sign("sha256", Buffer.from(JSON.stringify([...prefix, action, page, id, n, nonce])),
     { key: keys.privateKey, ...encoding }).toString("hex");
 
-  async function post(path, body, override = {}, signal) {
+  async function post(path, body, override = {}, signal, onEnd) {
+    const responseKey = point, responsePrefix = [...prefix];
     const serialized = JSON.stringify(body);
     const headers = { host, origin: integratedOrigin, "content-type": "application/json",
       "content-length": String(Buffer.byteLength(serialized)), ...override };
@@ -91,7 +136,12 @@ export async function linkedPage(t, fixture, restricted = false) {
       setHeader(k, v) { if (k === "X-PinHive-Proof") signature = v; },
       setTimeout() {}, writeHead(status) { code = status; return this; },
       write(payload) { value ??= payload; },
-      end(payload) { this.write(payload); this.writableEnded = true; }
+      end(payload) {
+        signal?.removeEventListener("abort", cancel);
+        if (path === "/review" && value !== undefined) onEnd?.(payload);
+        this.write(payload);
+        this.writableEnded = true;
+      }
     });
     const cancel = () => res.emit("close");
     signal?.addEventListener("abort", cancel, { once: true });
@@ -99,17 +149,33 @@ export async function linkedPage(t, fixture, restricted = false) {
       await route(req, res);
       if (path === "/review" && !code) {
         assert.equal(frame[0], "approval");
+        const [, decision, comparison] = frame;
+        const answer = fixture.review ? await fixture.review(comparison) : "allow";
+        assert.ok(["allow", "reject"].includes(answer));
         state.tick += 1000;
-        await worker.dispatch("allow " + frame[1]);
+        await worker.dispatch(answer === "reject" ? "reject " + decision :
+          "allow " + decision + (fixture.readings ? " " + fixture.readings : ""));
       }
       if (code === 200 || signature) {
-        const signed = JSON.stringify([...prefix, path, serialized, code, value]);
-        assert.ok(verify("sha256", Buffer.from(signed), { key: pageKey(point), ...encoding }, Buffer.from(signature, "hex")));
+        const signed = JSON.stringify([...responsePrefix, path, serialized, code, value]);
+        assert.ok(verify("sha256", Buffer.from(signed), { key: pageKey(responseKey), ...encoding }, Buffer.from(signature, "hex")));
       }
-    return { code, result: value && JSON.parse(value), signature, value };
-    } finally { signal?.removeEventListener("abort", cancel); }
+      return { code, result: value && JSON.parse(value), signature, value };
+    } finally {
+      // An approved review response stays open for the lifetime of the page.
+      if (path !== "/review" || code !== 200 || res.writableEnded) signal?.removeEventListener("abort", cancel);
+    }
   }
-  if (fixture.browser) return { fragment: "#connect=" + point + "." + launch, post };
+  if (fixture.browser) return {
+    get fragment() { return "#connect=" + point + "." + launch; },
+    post, worker,
+    async relaunch() {
+      await worker.dispatch("launch " + options.now() + " 90000 0.43.1");
+      [ready, point, launch] = frame;
+      assert.equal(ready, "ready");
+      prefix[3] = hash(point);
+    }
+  };
   const nonce = "e".repeat(64);
   assert.equal((await post("/discover", { launch, nonce })).result.nonce, nonce);
   const challenge = (await post("/challenge", { launch, instance, page })).result;

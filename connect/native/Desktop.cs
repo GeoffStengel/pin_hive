@@ -79,6 +79,7 @@ sealed class Unavailable:Exception {public Unavailable(string reason):base(reaso
 
 /* START: One child with pinned inputs and private, inherited pipes */
 sealed class Observation:IDisposable {
+  readonly System.Threading.CancellationTokenSource lifetime=new System.Threading.CancellationTokenSource();
   Process child;
   bool stopped;
   public int WorkerId {get;private set;}
@@ -128,7 +129,7 @@ sealed class Observation:IDisposable {
     using(var held=await Task.Run(()=>HoldDesktop(pid))){
     if(stopped)throw new OperationCanceledException();
     if(Desktop.Owner()!=owner)throw new Unavailable("changed");
-    using(var files=new Bundles()){
+    using(var files=new Bundles(false,access!=null)){
       using(var worker=new Process{StartInfo=files.Info}){
         worker.Start();child=worker;
         try{
@@ -155,12 +156,20 @@ sealed class Observation:IDisposable {
             var fields=line.Split('|');
             if(fields.Length!=5||fields[2]!=(proofs+1).ToString(CultureInfo.InvariantCulture)||
                 fields[4]!=routes[proofs])throw new InvalidDataException();
-            int port=(int)Reading.Number(fields[3],65535);
-            if(fields[3]!=port.ToString(CultureInfo.InvariantCulture)||!held.Matches(port))
-              throw new Unavailable("changed");
             var proof=channel+"|verified|"+fields[2]+"|"+fields[3];
-            if(access==null)worker.StandardInput.WriteLine(proof);
-            else access.Release(worker.StandardInput,proof,expected,owner);
+            if(access==null){
+              int port=(int)Reading.Number(fields[3],65535);
+              if(fields[3]!=port.ToString(CultureInfo.InvariantCulture)||!held.Matches(port))
+                throw new Unavailable("changed");
+              worker.StandardInput.WriteLine(proof);
+            }else{
+              if(fields[3]!="owner")throw new InvalidDataException();
+              string result;
+              try{result=Convert.ToBase64String(await access.Read(fields[4],expected,owner,held,lifetime.Token));}
+              catch(Unavailable error) when(error.Message=="access"){result="denied";}
+              lifetime.Token.ThrowIfCancellationRequested();
+              await worker.StandardInput.WriteLineAsync(proof+"|"+result);
+            }
             proofs++;
           }
           if(stopped)throw new OperationCanceledException();
@@ -200,6 +209,6 @@ sealed class Observation:IDisposable {
       }
     }catch(InvalidOperationException){}
   }
-  public void Dispose(){stopped=true;Stop();}
+  public void Dispose(){if(!stopped){stopped=true;lifetime.Cancel();Stop();lifetime.Dispose();}}
 }
 /* END: One child */

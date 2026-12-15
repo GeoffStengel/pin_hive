@@ -108,7 +108,10 @@ test("the hosted page removes launch material and stays inert outside its exact 
     script.runInNewContext({
       location, top: identity, self: identity, TextEncoder,
       history: { replaceState: (_, __, path) => { replaced = path; location.search = location.hash = ""; } },
-      document: { querySelectorAll: () => [], getElementById: id => {
+      document: { querySelectorAll: () => [], addEventListener(type, callback) {
+        assert.equal(typeof callback, "function");
+        handlers.push(["document", type, callback.name]);
+      }, getElementById: id => {
         if (id === "connect-trial-icons") return null;
         if (!elements.has(id)) elements.set(id, { addEventListener: type => handlers.push([id, type]) });
         return elements.get(id);
@@ -118,6 +121,8 @@ test("the hosted page removes launch material and stays inert outside its exact 
     });
     assert.equal(replaced, pathname);
     assert.equal(location.hash, "");
+    assert.deepEqual(handlers.filter(([id]) => id === "document"),
+      active ? [["document", "pinhive:access-change", "paintReadings"]] : []);
     assert.equal(handlers.some(([id, type]) => id === "connect-trial-connect" && type === "click"), active);
   }
 });

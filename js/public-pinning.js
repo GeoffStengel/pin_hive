@@ -12,7 +12,7 @@ function initializeGuestGuide(dashboard) {
   const steps = [
     {
       label: "Get started", title: "Connect my node",
-      explain: "IPFS Desktop runs your node. PinHive Connect is coming soon.",
+      explain: "IPFS Desktop runs your node. PinHive Connect is in development. You can follow this guide without either app.",
       items: ["Today · Plan a contribution here or pin manually in IPFS Desktop.",
         "In this guide · Learn to verify your node and choose what to share."],
       next: "Start walkthrough"
@@ -26,20 +26,20 @@ function initializeGuestGuide(dashboard) {
     {
       label: "Connect", title: "Open PinHive Connect",
       explain: "PinHive Connect is in development. There’s no public installer yet.",
-      items: ["Once available, open the app on the same computer as IPFS Desktop.",
+      items: ["Once available, open Connect on the computer running IPFS Desktop.",
         "Choose Set up my node in Connect."],
       help: "See PinHive Connect for Windows below for requirements and release status. This guide cannot install or start the app."
     },
     {
       label: "Verify node", title: "Verify your node",
       explain: "In Connect, you’ll compare your node with the public Peer ID in IPFS Desktop.",
-      items: ["Enter the public Peer ID in Connect and select Verify my node.",
+      items: ["Paste the public Peer ID into Connect. Check it against IPFS Desktop before confirming and choosing Verify my node.",
         "If the IDs differ, stop. Never enter a private key or recovery phrase."]
     },
     {
       label: "Codes", title: "Compare the codes",
-      explain: "Connect will open a separate local tab. Compare its address and code with the ones in Connect.",
-      items: ["Reject any unexpected request or mismatch.", "Choose what to share in Connect. This public tab stays in guest mode."],
+      explain: "Choose Connect to PinHive in the app. Compare the address and code in the new local tab with those in Connect.",
+      items: ["Reject any unexpected request or mismatch.", "Choose what to share and approve in Connect. This public tab has no node access."],
       next: "View summary"
     }
   ];
@@ -53,7 +53,7 @@ function initializeGuestGuide(dashboard) {
     return node;
   }
   const kicker = element("div", null, "setup-kicker");
-  kicker.append(element("span", "MY NODE"), field("span", "state", "Guest mode"));
+  kicker.append(element("span", "MY NODE"), field("span", "state", "No node access"));
   const progress = element("div", null, "setup-progress");
   progress.setAttribute("aria-hidden", "true");
   const bars = steps.map(step => {
@@ -73,7 +73,7 @@ function initializeGuestGuide(dashboard) {
   const help = field("p", "install-help");
   install.append(toggle, help);
   const summary = field("dl", "summary");
-  setRequestMetadata(summary, [["Node identity", "Unconfirmed"], ["Website access", "Not granted"],
+  setRequestMetadata(summary, [["Node identity", "Unconfirmed"], ["Node access", "Not granted"],
     ["Storage plan", "This browser only"]]);
   const actions = element("div", null, "setup-actions");
   const back = field("button", "back", "Back", "button button-outline");
@@ -95,7 +95,7 @@ function initializeGuestGuide(dashboard) {
     bars.forEach((bar, i) => { bar.className = i < index ? "done" : i === index ? "current" : ""; });
     position.textContent = step ? `Step ${index + 1} of ${steps.length} · ${step.label}` : "Walkthrough complete · 5 of 5";
     title.textContent = step?.title ?? "Setup summary";
-    explain.textContent = step?.explain ?? "You’re still browsing as a guest. You can make a storage plan without connecting a node.";
+    explain.textContent = step?.explain ?? "This tab has no access to your IPFS node, even with MOOP Verified. Anyone can make a storage plan here.";
     list.hidden = !step;
     list.replaceChildren(...(step?.items ?? []).map(text => element("li", text)));
     install.open = false;
@@ -132,9 +132,11 @@ export function initializeLocalPinning({ openManual }) {
   const get = id => document.getElementById(id);
   document.documentElement.dataset.localPinInterface = "guest";
   document.documentElement.dataset.publicSite = "true";
-  get("local-companion-summary").textContent = "Guest mode";
+  get("local-companion-summary").textContent = "No node access";
   get("local-companion-connection").textContent =
-    "PinHive Connect is in development. No public installer is available. This site cannot access your IPFS node.";
+    "PinHive Connect is in development. No public installer is available. This site cannot access your IPFS node. " +
+    "If you have an approved build, start IPFS Desktop, then choose Connect to PinHive in the app. " +
+    "Use the new local tab. Approve in Connect only if the address and code match. See Storage → Personal for setup.";
   get("companion-connection").querySelector(".peer-details").hidden = true;
   get("kubo-storage").hidden = true;
   get("share-community-feed").textContent = "Prepare publication";
