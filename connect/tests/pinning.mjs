@@ -339,7 +339,7 @@ test("coordinator excludes a second session and reconciliation during dispatch",
   };
   const writing = run();
   await started.promise;
-  assert.throws(() => second.challenge(cid, data.length));
+  assert.throws(() => second.challenge(cid, data.length), /Unsupported pin request/);
   await assert.rejects(second.reconcile(cid), /unavailable/);
   cancel.abort();
   assert.equal(await writing, "unresolved");
@@ -939,6 +939,7 @@ test("observation and dispatch leases exclude each other until settlement", asyn
   const hold = Promise.withResolvers();
   const read = () => coordinateObservation(() => true, () => hold.promise);
   const active = read();
+  assert.throws(() => pilot.challenge(cid, data.length), /Unsupported pin request/);
   await assert.rejects(run(pilot, body), /Unauthorized/);
   assert.deepEqual(events, []);
   hold.resolve("read");

@@ -49,8 +49,6 @@ if (releaseBytes > 0n) {
 /* START: Shared CID and Pin operations */
 const cidInput = document.querySelector("#cid-input");
 const pinEntry = document.querySelector("#pin-cid-form");
-const pinEntryHeading = document.querySelector("#pin-entry-heading");
-const pinEntryIntro = document.querySelector("#pin-entry-intro");
 const pinEntryActions = document.querySelector("#pin-entry-actions");
 const previewSection = document.getElementById("pin-viewer-section");
 const previewDisclosure = document.getElementById("pin-viewer-disclosure");
@@ -86,8 +84,6 @@ function showPinMode(mode) {
   helpPanel.hidden = contextual;
   localPanel.hidden = mode !== "local";
   pinEntry.hidden = false;
-  pinEntryHeading.hidden = contextual;
-  pinEntryIntro.hidden = contextual;
   pinEntryActions.hidden = contextual;
   previewSection.hidden = contextual;
   previewControls.hidden = contextual;
@@ -557,6 +553,7 @@ const localPinning = initializeLocalPinning({
 });
 const pinLibrary = initializePinLibrary(localPinning, inspectHealth);
 const inspectOnly = document.documentElement.dataset.localPinInterface !== "terminal";
+let guideInspection;
 // Only the paired terminal companion can supply rolling samples and accounting.
 const terminalDashboard = document.documentElement.dataset.localPinInterface === "terminal";
 const nodeActivity = terminalDashboard ? initializeNodeActivity(localPinning) : null;
@@ -702,6 +699,16 @@ pinEntry.addEventListener("submit", (event) => {
     focusRequestStep();
     return;
   }
+  if (inspectOnly && event.submitter === previewButton) {
+    // The viewer can resolve a path. Never replace it with a broader pin target.
+    const target = updateCidActions();
+    if (!target) return;
+    previewDisclosure.open = true;
+    const next = guideInspection?.() ?? "Use IPFS Desktop to view the content.";
+    showMessage(pinMessage, "Valid " + (target.cid.startsWith("Qm") ? "CIDv0" : "CIDv1") +
+      " address. No content was fetched. " + next);
+    return;
+  }
   const target = resolveCidInput();
   if (!target) return;
   if (inspectOnly || !event.submitter) {
@@ -720,7 +727,7 @@ requestOperation.addEventListener("click", () => {
   focusRequestStep();
 });
 healthOperation.addEventListener("click", () => inspectHealth(cidInput.value));
-// The packaged app submits the address to the local parser only, including on Enter.
+// Enter checks the address. A deliberate click also guides the next local step.
 if (inspectOnly) previewButton.type = "submit";
 else previewButton.addEventListener("click", () => {
   const target = resolveCidInput();
@@ -1096,6 +1103,7 @@ function updateWalletDisplay({ status, connection, address, ens, balance, networ
   requestWalletStatus.dataset.eligible = String(status === "eligible");
   updateAccess(status, connection, chooseWallet, refreshing);
   const connected = connection === "connected";
+  if (connected) dismissNotification("wallet-disconnected");
   const connecting = connection === "connecting";
   walletConnectionStatus.textContent = chooseWallet ? "Choose a wallet" : walletConnectionLabels[connection];
   walletConnectionStatus.dataset.tone = connected ? "success" :
@@ -1135,7 +1143,15 @@ access.recheck = async (ticket, requester) => {
   await wallet.checkForSigning(wallet.snapshot());
   access.assert(ticket);
 };
-initializeViewer({ access, input: cidInput, mount: previewMount, disclosure: previewDisclosure, legacy: previewButton });
+guideInspection = initializeViewer({ access, input: cidInput, mount: previewMount, disclosure: previewDisclosure, legacy: previewButton,
+  preparePreservation(cid) {
+    // Explicit selection only. The user must still choose and approve an operation.
+    selectSharedCid(cid);
+    const personal = document.querySelector('[data-connect-action="personal"]:not([hidden]):enabled');
+    showMessage(pinMessage, "Selected this CID for review. No pin or request has been made.");
+    (personal ?? document.getElementById("pin-to-device")).focus();
+  }
+});
 
 let verifyingAccess = false;
 function updateAccess(status, connection, chooseWallet, refreshing) {
@@ -1148,7 +1164,8 @@ function updateAccess(status, connection, chooseWallet, refreshing) {
     text.dataset.eligible = String(verified);
   }
   for (const button of document.querySelectorAll("[data-verify-access]")) {
-    button.hidden = verified || (button.id === "verify-access" && !connected);
+    // In the wallet, the dedicated balance action already handles this state.
+    button.hidden = verified || (button.id === "verify-access" && (!connected || status === "ineligible"));
     button.disabled = verifyingAccess || refreshing || connection === "connecting" || status === "wrongNetwork";
     button.textContent = verifyingAccess ? "Verifying…" : !connected ? "Connect Wallet" :
       status === "ineligible" ? "Check balance" : "Verify ownership";

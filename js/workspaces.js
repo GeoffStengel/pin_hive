@@ -305,6 +305,10 @@ export function initializeSettings({ openPreferences }) {
     if ((section === "advanced" && advanced.contains(tool)) || (section === "help" && guides.contains(tool))) {
       tool.open = true;
       tool.querySelector("summary").focus();
+    } else if (section === "downloads") {
+      const heading = get("settings-downloads").querySelector("summary");
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "nearest" });
     } else if (alreadyOpen) {
       sections.find((details) => details.open)?.querySelector("summary").focus();
     }
@@ -331,9 +335,20 @@ export function initializeSettings({ openPreferences }) {
   copyJson.addEventListener("click", () => exportCurrent(({ text, clipboardLabel }) => void copyText(text, clipboardLabel, copyJson)));
   download.addEventListener("click", () => exportCurrent(({ text, filename }) => downloadJson(text, filename)));
 
+  // Both the public and embedded guides create their installation steps before Settings.
+  const installHelp = get("setup-install");
+  if (installHelp && get("setup-connect-download")) {
+    const downloads = get("setup-connect-download").cloneNode(false);
+    downloads.id = "setup-install-downloads";
+    downloads.textContent = "PinHive Connect downloads in Settings";
+    installHelp.append(downloads);
+  }
   for (const button of document.querySelectorAll("[data-open-settings]")) {
-    button.addEventListener("click", () => open(button.dataset.openSettings,
-      get(button.dataset.advancedSection ?? button.dataset.helpSection)));
+    button.addEventListener("click", event => {
+      // Keep the walkthrough route when the Downloads link opens the modal.
+      if (button.matches('a[href="#settings-downloads"]')) event.preventDefault();
+      open(button.dataset.openSettings, get(button.dataset.advancedSection ?? button.dataset.helpSection));
+    });
   }
   dialog.addEventListener("close", () => {
     if (dialog.open) return;

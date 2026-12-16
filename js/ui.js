@@ -85,15 +85,29 @@ export async function copyText(value, label, anchor = document.activeElement) {
   }
 }
 
-export function downloadJson(text, filename) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+function downloadBlob(blob, filename) {
   const link = element("a");
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const url = URL.createObjectURL(blob);
+  try {
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+export function downloadJson(text, filename) {
+  downloadBlob(new Blob([text], { type: "application/json" }), filename);
+}
+
+// Never let archive names or MIME hints select a local handler or a path.
+export function saveViewerBytes(bytes, cid) {
+  if (!(bytes instanceof Uint8Array) || bytes.length > 2 * 1024 * 1024 ||
+      !/^[a-zA-Z0-9]{32,160}$/.test(cid)) throw Error("Unsupported file");
+  downloadBlob(new Blob([bytes], { type: "application/octet-stream" }), "pinhive-" + cid + ".bin");
 }
 export function action(label, handler) {
   const button = element("button", label, "button button-outline button-small");

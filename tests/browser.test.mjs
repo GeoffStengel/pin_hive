@@ -9,7 +9,7 @@ import { Interface, TypedDataEncoder, Wallet, ZeroAddress } from "ethers";
 import { chromium } from "playwright-core";
 import { CID, digest } from "multiformats/basics";
 import { installThemePreview, modelOpening, openPreview, themedStyles } from "../tools/preview-access.mjs";
-import { block, website } from "./viewer-fixture.mjs";
+import { archive as viewerArchive, block, parent as viewerParent, website } from "./viewer-fixture.mjs";
 import { APP_CONFIG, APP_VERSION, FOUNDING_PUBLICATION_SOURCE, MOOP_CONFIG } from "../js/config.js";
 import { cidIdentity } from "../js/cid.js";
 import { COMPANION_API_VERSION, COMPANION_HOST, COMPANION_PORT, COMPANION_SERVICE } from "../js/companion-config.js";
@@ -791,7 +791,7 @@ test("reports a disabled Founding Hive separately from failures and retains prio
 });
 
 test("Settings Diagnostics reports service transitions, retains sanitized failures, and supports copying and clearing", { timeout: 30_000 }, async (testContext) => {
-  const canary = "C:/private/file?password=test-secret";
+  const canary = "C:/private/file?" + new URLSearchParams([["password", crypto.randomUUID()]]);
   let unavailable = false;
   let recovered = false;
   const { page } = await fixture(testContext, { wallet: false, hive: (route) => recovered ?
@@ -1113,7 +1113,7 @@ test("wallet dropdown supports keyboard, clipboard and mobile dismissal independ
   await trigger.press("Enter");
   await wallet.waitFor();
   await wallet.getByText("Ethereum mainnet", { exact: true }).last().waitFor();
-  await wallet.getByRole("button", { name: "Copy wallet address" }).click();
+  await wallet.getByRole("button", { name: "Copy address" }).click();
   await waitForCopyConfirmation(page, "Wallet address copied");
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), firstAccount.address);
   assert.equal(await wallet.getByRole("link", { name: "View wallet on Etherscan" }).getAttribute("href"), `https://etherscan.io/address/${firstAccount.address}`);
@@ -1853,7 +1853,9 @@ test("Community Storage is the wallet-free default and Personal works while disc
   await page.reload();
   assert.equal(await personal.getAttribute("aria-selected"), "true");
   await waitForText(page, "#setup-state", "No node access");
-  assert.equal(await page.locator("#node-walkthrough a, #setup-connect-download").count(), 0);
+  assert.equal(await page.locator("#node-walkthrough a:not(#setup-intro a,#setup-install-downloads), #setup-access").count(), 0);
+  assert.equal(await page.locator("#setup-install-downloads").getAttribute("href"), "#settings-downloads");
+  assert.equal(await page.locator("#setup-intro a:visible").count(), 2);
   assert.equal(discoveryCalls, 0);
 });
 
@@ -2521,7 +2523,8 @@ test("Help guides are wallet-free and contextual topics restore keyboard focus",
   const pause = guides.locator("#guide-pause > summary");
   assert.equal(await pause.evaluate((element) => element === document.activeElement), true);
   assert.equal(await guides.locator("#guide-metered").getAttribute("open"), null);
-  await waitForText(page, "#guide-pause", "http://127.0.0.1:5001/api/v0/version");
+  await waitForText(page, "#guide-pause", "Let ongoing writes finish first.");
+  assert.doesNotMatch(await guides.locator("#guide-pause").innerText(), /curl\.exe|127\.0\.0\.1/);
   await verifyWorkspaceWidths(page);
   const originalViewport = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 670 });
@@ -3118,7 +3121,7 @@ test("all four workspaces start directly below navigation without an idle notifi
       const dimensions = await page.evaluate(() => {
         const tabs = document.querySelector("[aria-label='Main navigation']").getBoundingClientRect();
         const main = document.getElementById("main-content");
-        const firstRow = main.querySelector(".workspace:not([hidden]) :is(.storage-tabs, h1)").getBoundingClientRect();
+        const firstRow = main.querySelector(".workspace:not([hidden]) :is(.storage-tabs, h1:not(.sr-only), #pin-cid-form)").getBoundingClientRect();
         return { rowGap: main.getBoundingClientRect().top - tabs.bottom, initialGap: firstRow.top - tabs.bottom,
           overflow: main.scrollWidth - main.clientWidth, toast: document.getElementById("toast-stack").clientHeight };
       });
@@ -5480,8 +5483,20 @@ test("signed website access clears readings after stream loss, node change and r
 /* END: Signed website access in offline Edge */
 
 /* START: Isolated theme and mobile review */
+test("theme preview follows the operator window and keeps the tagline on every palette", async t => {
+  const page = await openPreview(browser, "verified", "viewer", true, { interactive: true });
+  t.after(() => page.context().close());
+  assert.equal(page.viewportSize(), null);
+  for (const name of themeNames) {
+    await page.getByRole("radio", { name }).click();
+    assert.equal(await page.locator(".brand-tagline").textContent(), "Explore & preserve IPFS content");
+  }
+  await page.locator("#explore-tab").click();
+  await page.locator("#community-feeds").waitFor();
+});
+
 const themeWidths = [320, 360, 375, 390, 414, 430, 768, 1024, 1280, 1440, 1920];
-const themeNames = ["Quantum Hive", "Cyber Forest", "Digital Network"];
+const themeNames = ["Quantum Hive", "Cyber Forest", "Digital Network", "Bloom Hive"];
 const swatch = (page, index) => page.getByRole("radio", { name: themeNames[index], exact: true });
 const themeSize = width => ({ width, height: width < 620 ? 844 : 980 });
 
@@ -5495,9 +5510,14 @@ async function minimumThemeContrast(page) {
         .map(n => n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4);
       return .2126*r + .7152*g + .0722*b;
     };
-    const contrast = (bright,dark) => (light(bright)+.05)/(light(dark)+.05);
-    return Math.min(...["text","muted","info","accent","danger","traffic-out"].map(k=>contrast(k,"surface-raised")),
-      contrast("accent","accent-text"),contrast("shine","accent-text"));
+    const contrast = (left,right) => {
+      const a = light(left), b = light(right);
+      return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    };
+    const selected = style.getPropertyValue("--lemon") ? [contrast("lemon","text")] : [];
+    return Math.min(...selected, ...["surface","surface-raised","background"].flatMap(bg =>
+      ["text","muted","info","accent","danger","traffic-out","warning"].map(k=>contrast(k,bg))),
+      contrast(style.getPropertyValue("--action") ? "action" : "accent","accent-text"),contrast("shine","accent-text"));
   });
 }
 
@@ -5506,6 +5526,14 @@ async function measureTheme(page, label, findings) {
     const issues = [];
     const frame = document.querySelector(".app-frame").getBoundingClientRect();
     if (Math.abs(frame.left + frame.right - document.documentElement.clientWidth) > 2) issues.push("centering");
+    const controls = [...document.querySelectorAll(".brand,.connect-icons,.preview-palettes,.app-header-actions")]
+      .map(el => el.getBoundingClientRect()).filter(box => box.width && box.height);
+    for (const [index, box] of controls.entries()) {
+      for (const other of controls.slice(index+1)) {
+        if (box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom)
+          issues.push("header controls overlap");
+      }
+    }
     for (const el of document.querySelectorAll("html,body,.app-frame,.site-scroll-area,.workspace,.app-header,.app-tabs,.preview-palettes,.preview-palettes button,dialog[open],.setup-card,.node-activity,.static-viewer")) {
       if (el.clientWidth && el.scrollWidth > el.clientWidth + 1)
         issues.push((el.id || el.className || el.tagName) + " overflow " + (el.scrollWidth - el.clientWidth));
@@ -5523,9 +5551,138 @@ async function measureTheme(page, label, findings) {
   for (const issue of issues) findings.add(label + " " + issue);
 }
 
+test("theme preview leads with the CID field and keeps offline limits beside connection status", {timeout:60000}, async t => {
+  const page = await openPreview(browser, "verified", "viewer", true);
+  t.after(() => page.context().close());
+  assert.equal(await page.getByRole("heading", {level:1, name:"Explore & preserve IPFS content"}).count(), 1);
+  assert.equal(await page.locator("#pin-entry-intro, .preview-lattice").count(), 0);
+  assert.match(await page.locator(".app-status #preview-source").textContent(), /No live retrieval or personal file access/);
+  const findings = new Set();
+  for (const size of [...themeWidths.map(themeSize), {width:320,height:568}, {width:844,height:390}, {width:1366,height:768}]) {
+    await page.setViewportSize(size);
+    for (const [i, name] of themeNames.entries()) {
+      await swatch(page,i).click();
+      const result = await page.evaluate(() => {
+        const main = document.querySelector("main");
+        window.scrollTo(0,0);
+        main.scrollTop = 0;
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        const notice = box("#preview-source"), field = box("#cid-input"), status = box(".app-status");
+        const brand = box(".brand-name"), tagline = box(".brand-tagline");
+        const nav = box(".app-tabs"), area = box("main");
+        const visibleEnd = Math.min(innerHeight, area.bottom, nav.top > area.top ? nav.top : Infinity);
+        return {
+          tagline:tagline.top >= brand.bottom && tagline.height >= 10 && tagline.bottom <= status.top &&
+            Math.abs(brand.left - tagline.left) < 1,
+          notice:notice.height > 0 && notice.top >= status.top && notice.bottom <= status.bottom &&
+            notice.bottom <= field.top && [box(".connection-indicator"),box(".storage-indicator")].every(
+              control => control.bottom <= notice.top || control.right <= notice.left || control.left >= notice.right),
+          compact:field.top >= area.top && field.top - area.top < 40,
+          viewer:box("#pin-viewer-heading").bottom <= visibleEnd + 1
+        };
+      });
+      assert.deepEqual(result, {tagline:true,notice:true,compact:true,viewer:true},
+        name + " " + size.width + "x" + size.height + " " + JSON.stringify(result));
+      await measureTheme(page,name + " " + size.width,findings);
+    }
+  }
+  assert.deepEqual([...findings], []);
+});
+
+test("embedded Pin header keeps the tagline clear of Connect controls without preview styling", async t => {
+  const { tab } = await signedBrowser(t);
+  const { page, visit, paths, errors } = await tab();
+  await visit("#pin");
+  assert.equal(await page.locator("#preview-source,.preview-palettes").count(), 0);
+  for (const width of [...themeWidths, 619, 620]) {
+    await page.setViewportSize(themeSize(width));
+    const fits = await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const title = box(".brand-name"), tagline = box(".brand-tagline");
+      const icons = box(".connect-icons"), actions = box(".app-header-actions");
+      return title.bottom <= tagline.top && tagline.bottom <= box(".app-status").top &&
+        Math.max(title.right, tagline.right) <= icons.left && icons.right <= actions.left &&
+        actions.right <= innerWidth && box("#cid-input").top - box("main").top < 40;
+    });
+    assert.ok(fits, "Embedded interface at " + width);
+  }
+  assert.deepEqual([paths,errors],[[],[]]);
+});
+
+test("theme preview checks wallet geometry and Downloads from the unpaired Connect tab", {timeout:90000}, async t => {
+  const { tab } = await signedBrowser(t, { themes: true });
+  const { page, visit, paths, errors } = await tab();
+  await visit("#storage/personal");
+  const at = id => page.locator("#" + id);
+  const origin = page.url();
+  const issues = new Set();
+  const official = "https://docs.ipfs.tech/install/ipfs-desktop/";
+  const links = page.locator("#setup-intro a[target], #app-settings .desktop-install");
+  assert.equal(await links.count(), 3);
+  for (const link of await links.all()) {
+    assert.equal(await link.getAttribute("href"), official);
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+    assert.match(await link.getAttribute("aria-label"), /new tab/);
+    assert.equal(await link.locator("svg[aria-hidden=true]").count(), 1);
+  }
+  assert.equal(await at("setup-intro").textContent(),
+    "IPFS Desktop runs your node. PinHive Connect securely connects it to PinHive. You can follow this guide without either app.");
+  for (const width of [320, 390, 768, 1366]) {
+    await page.setViewportSize(themeSize(width));
+    for (let i=0; i<themeNames.length; i++) {
+      await swatch(page,i).click();
+      await at("setup-connect-download").press("Enter");
+      const heading = page.locator("#settings-downloads[open] > summary");
+      assert.ok(await heading.evaluate(el => el === document.activeElement && el.matches(":focus-visible") &&
+        getComputedStyle(el).outlineStyle !== "none" && el.getBoundingClientRect().top >= 0));
+      assert.equal(page.url(), origin);
+      assert.ok(await at("download-connect").isDisabled());
+      assert.equal(await at("settings-downloads").locator("a:not(.desktop-install),input,form").count(),0);
+      await page.keyboard.press("Tab");
+      assert.ok(await page.locator("#settings-downloads .desktop-install").evaluate(el => el === document.activeElement));
+      await page.locator("#settings-downloads .help-topic summary").press("Enter");
+      await measureTheme(page, "download details", issues);
+      await page.keyboard.press("Escape");
+      assert.ok(await at("setup-connect-download").evaluate(el=>el===document.activeElement));
+      await at("connect-wallet-button").click();
+      await at("verify-access").waitFor();
+      const layout = await at("wallet-dropdown").evaluate(el => {
+        const buttons = [...el.querySelectorAll(".wallet-verification-actions .button, #settings-wallet-button")];
+        const boxes = buttons.map(b=>b.getBoundingClientRect());
+        const [verify,balance,copy,token,wallet,disconnect] = boxes;
+        return {
+          within: el.scrollWidth <= el.clientWidth + 1 && boxes.every(b => b.height >= 44 && b.width >= 44),
+          aligned: Math.abs(balance.width-copy.width)<1 && balance.x===token.x && copy.x===wallet.x &&
+            boxes.every(b=>Math.abs(b.height-verify.height)<1) && disconnect.top>wallet.bottom,
+          columns: balance.y === copy.y ? 2 : 1,
+          typography: new Set(buttons.map(b=>getComputedStyle(b).fontSize)).size
+        };
+      });
+      assert.deepEqual(layout, {within:true, aligned:true, columns:width<360?1:2, typography:1}, width+" "+themeNames[i]);
+      await page.keyboard.press("Tab");
+      assert.ok(await at("verify-access").evaluate(b=>b.matches(":focus-visible.button-primary")));
+      await page.keyboard.press("Escape");
+    }
+  }
+  await at("connect-wallet-button").click();
+  await at("verify-access").click();
+  await waitForText(page, "#moop-status-badge", "MOOP Verified");
+  await at("settings-wallet-button").click();
+  assert.ok(await at("verify-access").isHidden());
+  const notice = page.locator("#toast-stack .toast").filter({ hasText: "Wallet disconnected in this tab" });
+  assert.ok(await notice.isVisible());
+  await at("settings-wallet-button").click();
+  await at("verify-access").waitFor();
+  assert.ok(await notice.isHidden());
+  await checkDisconnected(page);
+  assert.deepEqual([paths,errors,[...issues]],[[],[],[]]);
+});
+
 test("theme preview preserves the active route, draft and scroll with keyboard and reload", async t => {
   const page = await openPreview(browser, "verified", "viewer", true);
   t.after(() => page.context().close());
+  assert.deepEqual(page.viewportSize(), {width: 1280, height: 720});
   await page.setViewportSize({ width: 375, height: 745 });
   const field = page.locator("#cid-input");
   const long = "ipfs://" + cid + "/" + "file".repeat(170);
@@ -5541,10 +5698,11 @@ test("theme preview preserves the active route, draft and scroll with keyboard a
   assert.equal(await page.locator("main").evaluate(el => el.scrollTop), offset);
   assert.equal(page.url(), route);
   assert.equal(await page.locator("#moop-status-badge").textContent(), "MOOP Verified");
-  assert.equal(await page.evaluate(() => localStorage.getItem("pinhive.preview.palette")), "Digital Network");
+  assert.equal(await page.evaluate(() => localStorage.getItem("pinhive.preview.palette")), "Bloom Hive");
   await page.locator("#explore-tab").click();
   await page.reload();
-  assert.equal(await swatch(page, 2).getAttribute("aria-checked"), "true");
+  assert.equal(await swatch(page, 3).getAttribute("aria-checked"), "true");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "light");
   assert.match(await page.locator("#preview-source").textContent(), /Offline preview/);
   await page.evaluate(() => localStorage.setItem("pinhive.preview.palette", "unknown"));
   await page.reload();
@@ -5557,7 +5715,29 @@ test("theme preview preserves the active route, draft and scroll with keyboard a
     el.getBoundingClientRect().bottom <= document.querySelector(".app-tabs").getBoundingClientRect().top));
 });
 
-test("theme preview measures public workspaces, opening, settings, help and installation", { timeout: 150000 }, async t => {
+test("theme preview shows named swatches on hover and distinguishes selection from keyboard focus", async t => {
+  const page = await openPreview(browser, "guest", undefined, true);
+  t.after(() => page.context().close());
+  for (const [i, name] of themeNames.entries()) {
+    const button = swatch(page, i);
+    const label = button.locator("span");
+    await button.hover();
+    assert.equal(await label.innerText(), name);
+    assert.ok(await label.isVisible());
+    assert.equal(await label.evaluate(el => getComputedStyle(el).pointerEvents), "none");
+    await button.click();
+    assert.equal(await page.locator('.preview-palettes [aria-checked="true"]').count(), 1);
+    assert.ok(await button.evaluate(el => {
+      const chip = getComputedStyle(el, "::before");
+      return chip.borderRadius === "50%" && chip.outlineStyle === "solid" &&
+        el.clientWidth >= 44 && el.clientHeight >= 44 && parseFloat(chip.width) < el.clientWidth;
+    }));
+    await button.press("Escape");
+    assert.ok(await label.isHidden());
+  }
+});
+
+test("theme preview measures public workspaces, opening, settings, help and installation", { timeout: 180000 }, async t => {
   const page = await openPreview(browser, "guest", "opening", true);
   t.after(() => page.context().close());
   await page.reload();
@@ -5585,20 +5765,43 @@ test("theme preview measures public workspaces, opening, settings, help and inst
       assert.ok(ratio >= 4.5);
       if (width === themeWidths[0]) contrast.push(ratio.toFixed(2));
       await swatch(page,i).press("ArrowRight");
-      await swatch(page,(i+1)%3).press("ArrowLeft");
+      await swatch(page,(i+1)%themeNames.length).press("ArrowLeft");
       assert.ok(await swatch(page,i).evaluate(el=>el.matches(":focus-visible") && el.getAttribute("aria-checked")==="true"));
       for (const tab of ["pin","explore","my-hive","my-requests","my-publications","my-pins","storage","storage-community","storage-personal"]) {
         await page.locator("#" + tab + "-tab").click();
         assert.equal(await page.locator("#" + tab + "-tab").getAttribute("aria-selected"),"true");
         await measureTheme(page, tab, errors);
       }
-      await page.locator("#connect-availability summary").click();
+      const route = page.url();
+      await page.locator("#setup-intro a[target]").click();
+      assert.equal(page.url(), route);
+      await page.locator("#setup-connect-download").click();
+      assert.equal(page.url(), route);
+      assert.ok(await page.locator("#settings-downloads[open] #download-connect").isDisabled());
       await measureTheme(page, "installation", errors);
+      await page.locator("#settings-downloads .desktop-install").click();
+      assert.equal(page.url(), route);
+      await page.locator('[data-settings-section="connection"] > summary').press("Enter");
+      assert.ok(await page.locator("#settings-downloads").evaluate(el => !el.open));
+      await measureTheme(page, "IPFS settings", errors);
+      await page.locator('[data-settings-section="connection"] .desktop-install').click();
+      await page.locator('[data-settings-section="connection"] [data-open-settings="downloads"]').press("Enter");
+      assert.ok(await page.locator("#settings-downloads[open] > summary").evaluate(el => el === document.activeElement));
+      assert.equal(page.url(), route);
+      await page.locator('[data-settings-section="connection"] > summary').press("Enter");
+      await page.getByRole("button", {name:"Connection troubleshooting"}).press("Enter");
+      assert.ok(await page.locator("#guide-troubleshoot").evaluate(el=>el.open && el.contains(document.activeElement)));
+      await page.keyboard.press("Escape");
       await page.locator("#settings-button").click();
       await page.locator("#app-settings").waitFor();
       await measureTheme(page, "settings", errors);
       await page.locator("#help-guides summary").first().click();
+      await page.locator("#guide-start > summary").click();
       await measureTheme(page, "help", errors);
+      await page.locator('#guide-start [data-open-settings="downloads"]').press("Enter");
+      assert.ok(await page.locator("#settings-downloads[open] > summary").evaluate(el => el === document.activeElement));
+      assert.ok(await page.locator("#download-connect").isDisabled());
+      assert.equal(page.url(), route);
       await page.keyboard.press("Escape");
       assert.equal(await page.locator("#app-settings").isVisible(), false);
     }
@@ -5620,7 +5823,7 @@ test("theme preview signed dashboard and preservation feedback remain separate f
   const issues = new Set();
   for (const width of themeWidths) {
     await page.setViewportSize(themeSize(width));
-    for (let i=0; i<3; i++) {
+    for (let i=0; i<themeNames.length; i++) {
       await swatch(page,i).click();
       await measureTheme(page,"dashboard",issues);
     }
@@ -5635,7 +5838,7 @@ test("theme preview signed dashboard and preservation feedback remain separate f
   const inspect = async label => {
     for (const width of themeWidths) {
       await page.setViewportSize(themeSize(width));
-      for (let i=0;i<3;i++) {
+      for (let i=0;i<themeNames.length;i++) {
         await swatch(page,i).click();
         await measureTheme(page,label,issues);
       }
@@ -5653,6 +5856,48 @@ test("theme preview signed dashboard and preservation feedback remain separate f
   assert.deepEqual([...issues],[]);
 });
 
+test("theme preview unifies folder, file and website controls across portrait and landscape", {timeout:120000}, async t => {
+  const page = await openPreview(browser,"verified","directory",true);
+  t.after(() => page.context().close());
+  await page.emulateMedia({ reducedMotion:"reduce" });
+  const viewer = page.locator(".static-viewer");
+  const press = name => viewer.getByRole("button", {name,exact:true}).click();
+  const findings = new Set();
+  const sizes = [...themeWidths.map(themeSize), {width:568,height:320}, {width:844,height:390}];
+  const check = async state => {
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      for (const [i,theme] of themeNames.entries()) {
+        await swatch(page,i).click();
+        const label = [state,theme,size.width].join(" ");
+        await measureTheme(page,label,findings);
+        const geometry = await viewer.evaluate(panel => {
+          const rect = selector => panel.querySelector(selector).getBoundingClientRect();
+          const area = rect(".viewer-content"), details = rect(".viewer-details");
+          const below = details.top >= area.bottom && Math.abs(details.width-area.width)<1;
+          const side = details.left >= area.right;
+          return (panel.clientWidth < 608 ? below : side) &&
+            [...panel.querySelectorAll(".viewer-content,.viewer-toolbar,.viewer-nav,.viewer-details,.viewer-facts,.viewer-name")]
+              .every(el => el.scrollWidth <= el.clientWidth + 1);
+        });
+        if (!geometry) findings.add(label + " viewer geometry");
+      }
+    }
+  };
+  await press("Info");
+  await viewer.locator("details[open]").waitFor();
+  await press("Grid");
+  await check("folder");
+  await press("File · README.txt");
+  await viewer.locator("pre").waitFor();
+  await check("file");
+  await press("Back");
+  await press("Preview index.html");
+  await viewer.locator("iframe").waitFor();
+  await check("site");
+  assert.deepEqual([...findings],[]);
+});
+
 test("theme preview never enters a rendered site or changes a wallet decision", async t => {
   const limited = await openPreview(browser, "insufficient", undefined, true);
   t.after(() => limited.context().close());
@@ -5666,9 +5911,10 @@ test("theme preview never enters a rendered site or changes a wallet decision", 
     assert.equal(await limited.locator("#moop-status-badge").textContent(), "Insufficient balance");
     assert.ok(await limited.locator("#storage-dashboard").isHidden());
     await measureTheme(limited, "insufficient", issues);
-    await page.setViewportSize(themeSize([320, 390, 768][i]));
+    await page.setViewportSize(themeSize([320, 390, 768, 375][i]));
     await swatch(page, i).click();
     await measureTheme(page, "static site", issues);
+    assert.ok(await frame.evaluate(el => el.getBoundingClientRect().height >= innerHeight * .55));
     await page.locator(".static-viewer").evaluate(el => el.scrollIntoView({block: "start"}));
     assert.ok(await page.evaluate(() => {
       const nav = document.querySelector(".app-tabs").getBoundingClientRect();
@@ -5689,7 +5935,7 @@ test("theme preview keeps short screens, focus and the MOOP permission dialog us
   const issues = new Set();
   for (const [width,height] of [[320,568],[390,340],[740,360],[844,390],[1024,768]]) {
     await page.setViewportSize({width,height});
-    for (let i=0;i<3;i++) {
+    for (let i=0;i<themeNames.length;i++) {
       await swatch(page,i).click();
       await page.locator("#pin-tab").click();
       const input = page.locator("#cid-input");
@@ -5829,7 +6075,12 @@ test("integrated dashboard carries approved retrieval through preservation, dupl
   const button = action => page.locator("[data-connect-action=" + action + "]");
   await button("cache").click();
   await waitForText(page, ".static-viewer", "Read from the node cache");
-  await page.getByText("Close viewer", { exact: true }).click();
+  await page.locator(".static-viewer").getByRole("button", {name:"Preserve", exact:true}).click();
+  await waitForText(page, "#pin-cid-message", "No pin or request");
+  assert.deepEqual(state.decisions, ["view-cache"]);
+  assert.equal(state.writes, 0);
+  assert.equal(await field.inputValue(), root.cid.toString());
+  assert.ok(await button("personal").evaluate(el => el === document.activeElement));
   await button("personal").click();
   await page.waitForFunction(() => !document.querySelector("[data-connect-action=personal]").disabled);
   assert.deepEqual(state.decisions, ["view-cache", "personal-review", "personal-recursive"]);
@@ -5920,6 +6171,12 @@ test("embedded operations use browser signatures and independent CAR checks thro
     await page.getByRole("button", { name: "Retrieve and view" }).click();
     await waitForText(page, "#offline-cid-status", "Check the CID and file path");
     assert.deepEqual(state.calls, []);
+    const nested = "ipfs://" + root.cid + "/guide/index.html";
+    await page.locator("#cid-input").fill(nested);
+    await page.locator("#preview-entered-cid").click();
+    assert.equal(await page.locator("#cid-input").inputValue(), nested);
+    assert.ok(await page.locator('[data-connect-action="cache"]').evaluate(el => el === document.activeElement));
+    assert.deepEqual(state.calls, []);
     await page.locator("#cid-input").fill(root.cid.toString());
     await page.getByRole("button", { name: "Inspect cached content" }).click();
     await waitForText(page, ".static-viewer", "Read from the node cache. Pin status unverified.");
@@ -5950,6 +6207,95 @@ test("embedded operations use browser signatures and independent CAR checks thro
 });
 
 /* START: Synthetic offline static viewer */
+test("static viewer saves exact multipart bytes and selects only the inspected child for review", async t => {
+  const { page, mock } = await fixture(t, { verified:true });
+  const part = await block("This is plain text.\r\n");
+  const file = await viewerParent([["",part],["",part]], false);
+  const root = await viewerParent([["invoice.html",file]]);
+  const field = page.locator("#cid-input");
+  await field.fill(root.cid.toString());
+  await page.locator("#inspect-offline-cid").click();
+  await page.locator(".viewer-import input").setInputFiles({
+    name:"example.car", mimeType:"application/octet-stream", buffer:viewerArchive(root,file,part)
+  });
+  const viewer = page.locator(".static-viewer");
+  const click = name => viewer.getByRole("button",{name,exact:true}).click();
+  await viewer.locator(".static-directory").waitFor();
+  assert.equal(await viewer.locator("#viewer-save").count(),0);
+  await click("File · invoice.html");
+  await viewer.locator("pre").waitFor();
+  assert.equal(await viewer.locator("iframe").count(),0);
+  await click("Info");
+  await click("Copy CID");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), file.cid.toString());
+  assert.equal(await viewer.locator(".viewer-identity").textContent().then(s => s.includes(file.cid.toString())),false);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new DOMException("Denied", "NotAllowedError"); };
+  });
+  await click("Copy CID");
+  await waitForText(page, ".viewer-identity code", file.cid.toString());
+  const [download] = await Promise.all([page.waitForEvent("download"), click("Save file")]);
+  assert.equal(download.suggestedFilename(),"pinhive-" + file.cid + ".bin");
+  assert.deepEqual(await readFile(await download.path()), Buffer.concat([part.bytes,part.bytes]));
+  await download.delete();
+  await click("Preserve");
+  await viewer.waitFor({state:"detached"});
+  assert.equal(await field.inputValue(),file.cid.toString());
+  assert.match(await page.locator("#pin-cid-message").textContent(), /No pin or request/);
+  assert.equal(mock.signatures,0);
+});
+
+test("static viewer saves inert unsupported data only after fresh eligibility and an explicit gesture", async t => {
+  const { page, mock } = await fixture(t, { verified:true });
+  const item = await block([0,255,3,4]);
+  await page.locator("#cid-input").fill(item.cid.toString());
+  await page.locator("#inspect-offline-cid").click();
+  await page.locator(".viewer-import select").selectOption("block");
+  await page.locator(".viewer-import input").setInputFiles({
+    name:"misleading.png",mimeType:"image/png",buffer:item.bytes
+  });
+  await waitForText(page,".static-viewer","Preview unavailable");
+  const save = page.locator("#viewer-save");
+  const downloads = [];
+  page.on("download", event => downloads.push(event.suggestedFilename()));
+  await save.evaluate(b => b.click());
+  const [download] = await Promise.all([page.waitForEvent("download"), save.click()]);
+  assert.deepEqual(await readFile(await download.path()),item.bytes);
+  await download.delete();
+  mock.balance = unit - 1n;
+  await save.click();
+  await page.locator(".static-viewer").waitFor({state:"detached"});
+  assert.deepEqual(downloads,["pinhive-" + item.cid + ".bin"]);
+});
+
+test("static viewer bounds history to the open archive and renders thumbnails only on demand", async t => {
+  const page = await openPreview(browser,"verified","directory",true);
+  t.after(() => page.context().close());
+  const viewer = page.locator(".static-viewer");
+  const control = name => viewer.getByRole("button",{name,exact:true});
+  const traffic = [];
+  page.on("request", req => traffic.push(req.resourceType()));
+  await control("Grid").click();
+  await control("Folder · assets").click();
+  await viewer.locator(".viewer-grid").waitFor();
+  assert.equal(await viewer.locator("canvas").count(),0);
+  await control("Thumbnails").click();
+  await viewer.locator(".static-directory canvas").waitFor();
+  assert.equal(await viewer.locator("canvas").count(),1);
+  await control("Back").click();
+  await control("Folder · guide").waitFor();
+  await control("Forward").click();
+  await control("File · icon.png").waitFor();
+  assert.equal(await viewer.locator("canvas").count(),0);
+  await control("Root folder").click();
+  await control("File · README.txt").click();
+  await viewer.locator("pre").waitFor();
+  assert.ok(await control("Forward").isDisabled());
+  await control("Save file").click();
+  await waitForText(page,".viewer-message","Saving files is disabled");
+  assert.deepEqual(traffic,[]);
+});
+
 test("static viewer supports keyboard navigation and narrow layouts through nested previews", async t => {
   const page = await openPreview(browser, "verified", "directory");
   t.after(() => page.context().close());
@@ -5969,7 +6315,9 @@ test("static viewer supports keyboard navigation and narrow layouts through nest
   await waitForText(page, ".static-viewer h4", "/guide");
   assert.equal(await viewer.locator("h4").evaluate(el => el === document.activeElement), true);
   await page.keyboard.press("Tab");
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Up one level");
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Back");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Up one level");
   await press("Preview index.html");
   await viewer.locator("iframe").waitFor();
   await fits();
@@ -5983,6 +6331,7 @@ test("static viewer supports keyboard navigation and narrow layouts through nest
   await press("Up one level");
   await press("File · README.txt");
   await waitForText(page, ".static-viewer pre", "Synthetic site for PinHive");
+  assert.equal(await page.locator(".static-viewer pre").evaluate(el => getComputedStyle(el).maxHeight), "none");
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.activeElement.id), "inspect-offline-cid");
   await waitForText(page, "#preview-source", "Only the address");
@@ -6061,7 +6410,7 @@ test("offline operator preview opens the verified CID directory before rendering
   assert.equal(await page.evaluate(() => navigator.onLine), false);
   assert.equal(await page.locator(".static-viewer iframe").count(), 0);
   await page.getByText("Folder · guide").click();
-  await page.getByText("Up one level").click();
+  await page.getByRole("button", { name: "Up one level" }).click();
   await page.getByText("Folder · guide").waitFor();
   await page.getByRole("button", { name: "Preview index.html" }).waitFor();
   await waitForText(page, "#preview-source", "Synthetic PinHive");
@@ -6131,9 +6480,9 @@ for (const example of ["MOOP", "PinHive"]) {
       await waitForText(page, ".static-viewer", "may require JavaScript");
       await inner.getByText("This example needs JavaScript.").waitFor();
     }
-    await page.getByText("View source", { exact: true }).click();
+    await page.getByRole("button", { name: "View source", exact: true }).click();
     await waitForText(page, ".static-viewer pre", "script.invalid");
-    await page.getByText("Up one level").click();
+    await page.getByRole("button", { name: "Up one level" }).click();
     await page.getByText("Folder · guide").click();
     await page.getByText("Preview index.html").click();
     await inner.getByText("Getting started").waitFor();
@@ -6171,12 +6520,74 @@ async function selectArchive(page) {
   await page.getByRole("button", { name: "Folder · site" }).click();
 }
 
+test("Inspect CID keeps personal files disabled and focus usable in the offline preview", { timeout: 60000 }, async t => {
+  const page = await openPreview(browser, "verified", undefined, true);
+  t.after(() => page.context().close());
+  await openWorkspace(page, "Pin");
+  await page.evaluate(() => Promise.all([...document.images].map(image => image.decode())));
+  const requests = [];
+  page.on("request", r => requests.push(r.resourceType()));
+  const input = page.locator("#cid-input");
+  await input.fill(cid);
+  await input.press("Enter");
+  assert.equal(await page.locator(".viewer-import").count(), 0);
+  await page.locator("#pin-viewer-heading").click();
+  await page.locator("#preview-entered-cid").click();
+  await waitForText(page, "#pin-cid-message", "Personal file selection is disabled.");
+  assert.doesNotMatch(await page.locator("#pin-cid-message").textContent(), /Choose a local archive/);
+  assert.ok(await page.getByRole("button", { name: "Close viewer" }).evaluate(el => el === document.activeElement));
+  assert.ok(await page.locator(".viewer-import select").isDisabled());
+  assert.ok(await page.locator(".viewer-import input").isDisabled());
+  const findings = new Set();
+  for (const size of [...themeWidths.map(themeSize), { width: 568, height: 320 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(size);
+    for (const [i, name] of themeNames.entries()) {
+      await swatch(page, i).click();
+      await measureTheme(page, name + " " + size.width, findings);
+      assert.ok(await page.locator(".viewer-import").isVisible());
+      assert.equal(await input.inputValue(), cid);
+    }
+  }
+  assert.deepEqual([...findings], []);
+  assert.deepEqual(requests, []);
+});
+
+test("Inspect CID opens local selection for a verified visitor without fetching or broadening scope", async t => {
+  const { tab, state } = await signedBrowser(t);
+  const { page, visit, paths, errors } = await tab();
+  await visit("#pin");
+  await page.locator("#connect-wallet-button").click();
+  await page.locator("#verify-access").click();
+  await waitForText(page, "#moop-status-badge", "MOOP Verified");
+  await page.keyboard.press("Escape");
+  const { root, car } = await website();
+  const target = "ipfs://" + root.cid + "/site/picture.png";
+  const input = page.locator("#cid-input");
+  await input.fill(target);
+  await page.locator("#preview-entered-cid").press("Enter");
+  await waitForText(page, "#pin-cid-message", "Choose a local archive");
+  assert.ok(await page.locator(".viewer-import select").evaluate(el => el === document.activeElement));
+  const file = page.locator(".viewer-import input");
+  assert.ok(await file.isEnabled());
+  await file.setInputFiles({ name: "generated.car", mimeType: "application/octet-stream", buffer: car });
+  await page.getByRole("img", { name: "picture.png" }).waitFor();
+  await waitForText(page, ".static-viewer h4", "/site/picture.png");
+  await waitForText(page, ".static-viewer", "Pin status unverified.");
+  assert.equal(await input.inputValue(), target);
+  assert.deepEqual(paths, []);
+  assert.deepEqual(state.calls, []);
+  assert.deepEqual(errors, []);
+});
+
 test("static viewer respects guest, insufficient and wallet-free boundaries", async t => {
   for (const mode of ["guest", "insufficient"]) {
     const page = await openPreview(browser, mode);
     t.after(() => page.context().close());
     await openWorkspace(page, "Pin");
     await page.locator("#cid-input").fill(cid);
+    await page.locator("#preview-entered-cid").click();
+    await waitForText(page, "#pin-cid-message", "Choose a viewing option");
+    assert.equal(await page.locator(".static-viewer, #moop-dialog[open]").count(), 0);
     await page.locator("#inspect-offline-cid").click();
     await page.locator("#moop-dialog").waitFor();
     assert.equal(await page.locator(".static-viewer").count(), 0);
@@ -6218,12 +6629,12 @@ test("static viewer isolates HTML, source and image previews under restrictive h
     document.querySelector("main").scrollWidth <= 321));
   await page.getByRole("button", { name: "View source", exact: true }).click();
   await waitForText(page, ".static-viewer pre", "<script>");
-  await page.getByText("Up one level").click();
+  await page.getByRole("button", { name: "Up one level" }).click();
   await page.getByText("File · picture.png").click();
   await page.locator(".static-viewer canvas").waitFor();
-  await page.getByText("Up one level").click();
+  await page.getByRole("button", { name: "Up one level" }).click();
   await page.getByText("File · index.html").waitFor();
-  await page.getByText("Up one level").click();
+  await page.getByRole("button", { name: "Up one level" }).click();
   await page.getByText("Folder · site").waitFor();
   await page.keyboard.press("Escape");
   await page.locator("#inspect-offline-cid").waitFor();

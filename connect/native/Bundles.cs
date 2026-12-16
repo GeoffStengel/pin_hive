@@ -13,12 +13,19 @@ sealed class Bundles : IDisposable {
     "o.maxHeaderSize!==8192||Object.keys(o).sort().join()!=='agent,family,headers,host,maxHeaderSize,method,path,port,signal'||" +
     @"typeof o.path!=='string'||!/^\/api\/v0\/(?:";
   const string SendRequest = @")(?![\s\S])/.test(o.path))throw Error('Scope');return h.request(o,f)}";
+  // After reading the locked bundle there is no remaining filesystem work.
+  // Refuse any launch that retained file, subprocess or worker capabilities.
+  const string SealWorker =
+    "process.permission.drop('fs.read');" +
+    "if(['fs.read','fs.write','child','worker'].some(p=>process.permission.has(p))||" +
+    "process.permission.has('fs.read',process.argv[1]))process.exit(73);";
   // Hash the same bounded buffer that is compiled. The worker can import only the observer's built-ins.
   const string Bootstrap =
     "const fs=require('node:fs'),file=process.argv.pop(),fd=fs.openSync('observer.cjs','r'),size=fs.fstatSync(fd).size;" +
     "if(size<1||size>1048576)process.exit(71);const data=Buffer.alloc(size);" +
     "if(fs.readSync(fd,data)!==size)process.exit(71);fs.closeSync(fd);" +
     "if(require('node:crypto').createHash('sha256').update(data).digest('hex').toUpperCase()!==file)process.exit(72);" +
+    SealWorker +
     "globalThis.fetch=globalThis.WebSocket=undefined;" +
     "require('node:vm').compileFunction(data.toString('utf8'),['require'],{filename:'observer.cjs'})(name=>{" +
       "if(name==='node:http'){const h=require(name);return {"+Request+Reads+SendRequest+"}}" +
@@ -31,7 +38,7 @@ sealed class Bundles : IDisposable {
     "if(size<1||size>2097152)process.exit(71);const data=Buffer.alloc(size);" +
     "if(fs.readSync(fd,data)!==size)process.exit(71);fs.closeSync(fd);" +
     "if(require('node:crypto').createHash('sha256').update(data).digest('hex').toUpperCase()!==expected)process.exit(72);" +
-    "process.permission.drop('fs.read');if(process.permission.has('fs.read','operations.cjs'))process.exit(73);" +
+    SealWorker +
     "Object.defineProperty(require('node:net').Socket.prototype,'connect',{value:()=>{throw Error('Outbound disabled')},configurable:false,writable:false});" +
     "globalThis.fetch=globalThis.WebSocket=undefined;" +
     "require('node:vm').compileFunction(data.toString('utf8'),['require'],{filename:'operations.cjs'})(name=>{" +
@@ -42,6 +49,7 @@ sealed class Bundles : IDisposable {
     "if(size<1||size>1048576)process.exit(71);const data=Buffer.alloc(size);" +
     "if(fs.readSync(fd,data)!==size)process.exit(71);fs.closeSync(fd);" +
     "if(require('node:crypto').createHash('sha256').update(data).digest('hex').toUpperCase()!==expected)process.exit(72);" +
+    SealWorker +
     "Object.defineProperty(require('node:net').Socket.prototype,'connect',{value:()=>{throw Error('Outbound disabled')},configurable:false,writable:false});" +
     "globalThis.fetch=globalThis.WebSocket=undefined;" +
     "require('node:vm').compileFunction(data.toString('utf8'),['require'],{filename:'website.cjs'})(name=>{" +
@@ -58,6 +66,7 @@ sealed class Bundles : IDisposable {
     if(ownerReads){
       if(website)throw new InvalidDataException();
       flags=Flags.Replace(" --allow-net "," ");
+      bootstrap="if(process.permission.has('net'))process.exit(73);"+bootstrap;
     }
 #if WEBSITE_TRIAL
     if(website){

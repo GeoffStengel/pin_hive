@@ -125,7 +125,7 @@ export async function installThemePreview(page, origin) {
   assert.ok(origin === site || origin === "http://127.0.0.1:49770");
   await page.addInitScript(expected => {
     if (top !== window || location.origin !== expected) return;
-    const palettes = ["Quantum Hive", "Cyber Forest", "Digital Network"];
+    const palettes = ["Quantum Hive", "Cyber Forest", "Digital Network", "Bloom Hive"];
     const key = "pinhive.preview.palette";
     let choice = 0;
     try { choice = Math.max(0, palettes.indexOf(localStorage.getItem(key))); } catch { /* Private browsing. */ }
@@ -150,11 +150,16 @@ export async function installThemePreview(page, origin) {
         const button = document.createElement("button");
         button.type = "button";
         button.setAttribute("role", "radio");
+        button.setAttribute("aria-label", name);
         const label = document.createElement("span");
+        label.setAttribute("aria-hidden", "true");
         label.textContent = name;
         button.append(label);
+        button.addEventListener("pointerenter", () => label.hidden = false);
+        button.addEventListener("focus", () => label.hidden = false);
         button.addEventListener("click", () => apply(i));
         button.addEventListener("keydown", event => {
+          if (event.key === "Escape") label.hidden = true;
           const index = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 1, ArrowUp: i - 1,
             Home: 0, End: palettes.length - 1 }[event.key];
           if (!Number.isInteger(index)) return;
@@ -168,29 +173,11 @@ export async function installThemePreview(page, origin) {
       header.querySelector(".app-header-actions").before(bar);
       apply(choice, false);
 
-      const intro = document.getElementById("pin-entry-intro");
-      const explore = intro.querySelector("a");
-      explore.textContent = "Browse requests without a wallet";
-      intro.replaceChildren("Keep files available by pinning a copy. Start with an IPFS address.", explore);
       const guestLink = document.querySelector("#my-pins-guest a");
       if (guestLink?.nextSibling?.textContent.trim() === "without a wallet.") {
         guestLink.textContent = "Browse public requests without a wallet";
         guestLink.nextSibling.remove();
       }
-      // Decorative geometry lives outside the viewer and cannot intercept input.
-      const lattice = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      lattice.setAttribute("viewBox", "0 0 198 96");
-      lattice.setAttribute("aria-hidden", "true");
-      lattice.classList.add("preview-lattice");
-      for (let col = 0; col < 6; col++) {
-        for (let row = 0; row < 3; row++) {
-          const hex = document.createElementNS(lattice.namespaceURI, "path");
-          hex.setAttribute("d", "M" + (19 + col * 31) + " " + (row * 36 + (col % 2 ? 0 : 18)) +
-            "m-18 0 9-16h18l9 16-9 16h-18Z");
-          lattice.append(hex);
-        }
-      }
-      intro.append(lattice);
 
       // Consistent line icons without external resources or new action handlers.
       const icons = [
@@ -257,6 +244,22 @@ export function themedStyles(original) {
   accent-color:var(--accent);
   scrollbar-color:var(--edge) var(--surface);
 }
+:root[data-palette="3"] {
+  color-scheme:light;
+  --lemon:#f9f871; --aqua:#c0fdfb; --flamingo:#ff6f91;
+  --background:#86dce7; --surface:#a7edf2; --surface-raised:#c0fdfb;
+  --text:#242334; --muted:#35455a; --accent:#732148; --info:#153d67;
+  --signal:#42557b; --action:#ff6f91; --shine:#ff94a2; --mesh:28deg;
+  --border:#76a9b6; --edge:#436579; --accent-text:#211d2e; --accent-hover:#601436;
+  --traffic-out:#5a2c76; --danger:#801634; --warning:#65341b;
+  --wash:#3055ac0c; --glint:#36376f22;
+  --surface-hover:#98dfea; --section-expanded:#b2f5f6;
+  --card:linear-gradient(120deg,var(--aqua),var(--surface));
+}
+:root[data-palette="3"] :is(.brand,.download-entry h3) img {background:var(--text);border-radius:8px;padding:2px}
+:root[data-palette="3"] .stat-tile-unknown .stat-icon {color:var(--muted)}
+:root[data-palette="3"] #hive-storage-meter,
+:root[data-palette="3"] #hive-storage-meter::-webkit-progress-bar {background:var(--border)}
 :root[data-palette] body {
   background:
     radial-gradient(ellipse at 18% 4%,var(--glint),transparent 49%),
@@ -274,6 +277,7 @@ export function themedStyles(original) {
 @media (min-width:760px) and (min-height:541px) {
   :root[data-palette] .app-frame {
     width:min(calc(100% - 38px),900px); height:min(calc(100dvh - 40px),900px);
+    --viewer-frame-limit:900px;
     border-radius:22px;
   }
 }
@@ -294,27 +298,39 @@ export function themedStyles(original) {
 :root[data-palette] .connection-indicator {gap:9px}
 :root[data-palette] .connect-icon {width:44px}
 .preview-palettes {
-  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:min(100%,463px);
-  padding:3px; gap:2px; border:1px solid var(--border); border-radius:15px;
-  background:var(--background); justify-self:center;
+  display:flex; position:relative; justify-self:center; width:max-content;
+  background:var(--wash); border-radius:24px;
 }
 .preview-palettes button {
-  display:flex; gap:6px; justify-content:center; align-items:center; min-width:0;
-  background:none; border:1px solid transparent; border-radius:11px;
-  color:var(--muted); line-height:1.18; font-size:.8rem; font-weight:600;
-  padding:4px; text-wrap:balance;
+  display:grid; place-items:center; width:44px; height:44px;
+  background:none; border:0; border-radius:50%; padding:0;
 }
 .preview-palettes button::before {
-  content:""; width:13px; height:15px; flex:none; background:linear-gradient(145deg,#64d9a6 48%,#b5fa73 49%);
-  clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+  content:""; width:21px; height:21px; border-radius:50%; grid-area:1/1;
+  background:linear-gradient(135deg,#44cd9c 42%,#b5fa73 92%);
+  box-shadow:inset 0 0 0 1px #204a4238,0 1px 3px #06161124;
 }
-.preview-palettes button:nth-child(2)::before {background:linear-gradient(145deg,#438e57 48%,#a6ff46 49%)}
-.preview-palettes button:nth-child(3)::before {background:linear-gradient(145deg,#9983ed 48%,#7edeea 49%)}
-.preview-palettes button[aria-checked=true] {
-  color:var(--text); border-color:var(--info); background:linear-gradient(130deg,var(--glint),transparent),var(--surface-raised);
-  box-shadow:0 1px 6px #0003; font-weight:750;
+.preview-palettes button:nth-child(2)::before {background:linear-gradient(135deg,#226439 42%,#a6ff46 75%)}
+.preview-palettes button:nth-child(3)::before {background:linear-gradient(135deg,#9177df 35%,#7edeea 60%,#bcf77c 95%)}
+.preview-palettes button:nth-child(4)::before {background:linear-gradient(135deg,#f9f871 29%,#c0fdfb 48%,#ff6f91 74%)}
+.preview-palettes button[aria-checked=true]::before {outline:2px solid var(--text);outline-offset:3px}
+.preview-palettes button span {
+  position:absolute; z-index:9; top:100%; inset-inline:0; margin:auto; pointer-events:none;
+  width:max-content; max-width:100%; padding:5px 11px; border-radius:9px;
+  color:var(--text); background:var(--surface-raised); border:1px solid var(--edge);
+  font-size:.82rem; line-height:1.3; font-weight:650; box-shadow:0 4px 10px #0002;
+  display:none;
 }
-.preview-palettes button span {min-inline-size:0}
+.preview-palettes button:focus-visible span {display:block}
+@media (hover:hover) {
+  .preview-palettes button:hover {background:var(--glint)}
+  .preview-palettes button:hover span {display:block}
+  .preview-palettes:has(button:hover) button:not(:hover) span {display:none}
+}
+@media (forced-colors:active) {
+  .preview-palettes button::before {forced-color-adjust:none}
+  .preview-palettes button[aria-checked=true]::before {outline-color:Highlight}
+}
 :root[data-palette] .app-tabs {gap:5px; padding:10px var(--gutter) 9px}
 :root[data-palette] .app-tabs button {gap:8px; border-radius:11px; font-size:.9rem; border:1px solid transparent}
 :root[data-palette] .app-tabs button[aria-selected=true] {
@@ -326,27 +342,11 @@ export function themedStyles(original) {
 :root[data-palette] .workspace {padding:18px var(--gutter); line-height:1.5}
 :root[data-palette] .workspace > h1 {font-size:clamp(1.38rem,3.2vw,1.8rem); letter-spacing:-.035em}
 :root[data-palette] .workspace > .muted-note {font-size:.925rem; color:var(--muted)}
-:root[data-palette] #pin-entry-intro {max-width:none;position:relative;margin-bottom:2px}
-:root[data-palette] :is(#pin-entry-intro,#my-pins-guest) a {
+:root[data-palette] #my-pins-guest a {
   display:flex;align-items:center;gap:7px;width:fit-content;max-width:100%;min-height:44px;
   font-weight:650;color:var(--accent);text-decoration:none;
 }
-:root[data-palette] :is(#pin-entry-intro,#my-pins-guest) a::after {content:"→" / "";font-size:1.05rem}
-:root[data-palette] #preview-source {
-  color:var(--info);background:var(--wash);border-inline-start:3px solid var(--signal);
-  font-size:.8rem;line-height:1.4;padding:7px 10px;border-radius:3px 9px 9px 3px;
-}
-.preview-lattice {
-  display:none;position:absolute;right:0;top:-36px;width:190px;height:94px;
-  pointer-events:none;fill:none;stroke:var(--signal);stroke-width:1.3;
-  mask-image:linear-gradient(90deg,transparent,#0009);
-}
-.preview-lattice path:nth-child(5n) {fill:var(--wash)}
-.preview-lattice path:nth-child(13) {fill:var(--glint);stroke:var(--accent)}
-@media (min-width:760px) {
-  .preview-lattice {display:block}
-  :root[data-palette] #pin-entry-intro {padding-inline-end:196px}
-}
+:root[data-palette] #my-pins-guest a::after {content:"→" / "";font-size:1.05rem}
 :root[data-palette] .stat-tile-highlight {background:var(--surface-hover)}
 :root[data-palette] .stat-tile-unknown {background:var(--surface-raised)}
 :root[data-palette] #pin-preview-empty {margin-top:8px}
@@ -373,7 +373,7 @@ export function themedStyles(original) {
 :root[data-palette] summary {align-content:center}
 :root[data-palette] .button-outline {background-color:var(--surface-raised); border-color:var(--border)}
 :root[data-palette] .button-primary:not([data-pin-feedback]) {
-  color:var(--accent-text); background:linear-gradient(117deg,var(--accent) 14%,var(--shine)); border-color:transparent;
+  color:var(--accent-text); background:linear-gradient(117deg,var(--action,var(--accent)) 14%,var(--shine)); border-color:transparent;
 }
 :root[data-palette] :is(input,select,textarea) {border-color:var(--edge); caret-color:var(--accent)}
 :root[data-palette] input::placeholder {color:var(--muted)}
@@ -415,7 +415,7 @@ export function themedStyles(original) {
   }
   :root[data-palette] .app-header-actions {grid-column:3;grid-row:1}
   :root[data-palette] .connect-icons {grid-column:2;grid-row:1;padding:0}
-  :root[data-palette] .preview-palettes {grid-column:1/-1;grid-row:2;width:min(100%,520px)}
+  :root[data-palette] .preview-palettes {grid-column:1/-1;grid-row:2}
   :root[data-palette] .app-header .wallet-button {width:auto;max-width:36vw}
   :root[data-palette] .app-header:has(.connect-icons) .wallet-button {width:44px}
   :root[data-palette] .app-header:has(.connect-icons) #wallet-button-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -435,15 +435,28 @@ export function themedStyles(original) {
   :root[data-palette] .workspace > h1 {text-wrap:balance}
   :root[data-palette] .app-header:not(:has(.connect-icons)) .app-status {grid-template-columns:minmax(0,.65fr) minmax(0,1fr)}
   :root[data-palette] .app-status .storage-indicator {font-size:.73rem}
-  :root[data-palette] .static-directory {max-height:none;overflow:visible}
   :root[data-palette] :is(input,textarea,select) {font-size:max(1rem,16px)}
   :root[data-palette] .app-footer button {padding-inline:7px}
 }
+@media (min-width:390px) and (max-width:759px) {
+  :root[data-palette] .app-header:not(:has(.connect-icons)) {grid-template-columns:minmax(0,auto) minmax(176px,1fr) auto;column-gap:4px}
+  :root[data-palette] .app-header:not(:has(.connect-icons)) .preview-palettes {grid-column:2;grid-row:1}
+}
+@media (max-width:504px) {
+  :root[data-palette] .app-header .wallet-button {width:44px}
+  :root[data-palette] #wallet-button-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  :root[data-palette] .brand {font-size:1rem}
+  :root[data-palette] .brand-name {gap:3px}
+}
+@media (min-width:390px) and (max-width:414px) {
+  :root[data-palette] .brand img {width:25px;height:25px}
+}
 @media (max-width:429px) {
-  .preview-palettes button {gap:4px;font-size:.76rem}
-  .preview-palettes button span {max-inline-size:8ch}
-  :root[data-palette] .app-header:has(.connect-icons) .brand span {display:none}
-  :root[data-palette] .app-header:has(.connect-icons) .brand {width:44px;justify-content:center}
+  :root[data-palette] .app-header:has(.connect-icons) {grid-template-columns:minmax(0,1fr) auto}
+  :root[data-palette] .app-header:has(.connect-icons) .preview-palettes {grid-column:2;grid-row:1}
+  :root[data-palette] .app-header:has(.connect-icons) .preview-palettes button span {top:calc(100% + 50px)}
+  :root[data-palette] .app-header:has(.connect-icons) .connect-icons {grid-column:1/-1;grid-row:2;justify-self:start}
+  :root[data-palette] .app-header:has(.connect-icons) .app-header-actions {grid-column:2;grid-row:2}
 }
 @media (max-height:540px) {
   :root[data-palette] .app-header {padding-top:max(5px,env(safe-area-inset-top));row-gap:4px}
@@ -457,9 +470,29 @@ export function themedStyles(original) {
   :root[data-palette] :is(input,textarea,select) {scroll-margin-block:14px 80px}
 }
 @media (min-width:760px) and (max-width:960px) {
-  :root[data-palette] .app-header:has(.connect-icons) .preview-palettes button::before {display:none}
   :root[data-palette] .app-header:has(.connect-icons) .wallet-button {width:96px}
 }
+/* Bloom uses aqua for the workspace, lemon for selection and pink for actions. */
+:root[data-palette="3"] body {
+  background:
+    radial-gradient(circle,#24345520 1px,transparent 1.4px) 0 0 / 24px 24px,
+    radial-gradient(ellipse at 6% 4%,#f9f871b8,transparent 46%),
+    radial-gradient(ellipse at 96% 96%,#ff6f91b0,transparent 43%),var(--background);
+}
+:root[data-palette="3"] .app-frame {box-shadow:0 18px 64px #22213b36;border-color:var(--edge)}
+:root[data-palette="3"] .app-header {background:linear-gradient(108deg,var(--aqua),var(--surface))}
+:root[data-palette="3"] :is(.app-tabs button,[role=tab])[aria-selected=true] {
+  background:var(--lemon); color:var(--text); border-color:var(--edge);
+}
+:root[data-palette="3"] :is(input,textarea,select,pre) {background-color:var(--aqua)}
+:root[data-palette="3"] .button-outline {border-color:var(--edge)}
+:root[data-palette="3"] .button-primary:not([data-pin-feedback]) {border-color:var(--text)}
+:root[data-palette="3"] .button-primary:enabled:hover {filter:none;box-shadow:inset 0 0 0 1px var(--text)}
+:root[data-palette="3"] .button-primary:focus-visible {outline-color:var(--text)}
+:root[data-palette="3"] .button:disabled {opacity:1;background:var(--surface-hover);color:var(--muted);border-style:dashed}
+:root[data-palette="3"] .moop-status-badge.ineligible {border-color:var(--danger)}
+:root[data-palette="3"] :is(.wallet-connection [data-tone=success],.moop-status-badge.eligible) {color:#13456a}
+:root[data-palette="3"] .moop-status-badge.eligible {background:var(--lemon);border-color:var(--edge)}
 `)]);
 }
 /* END: Theme comparison */
@@ -469,18 +502,33 @@ function allowedExample(mode, example) {
     (mode === "verified" && ["viewer", "directory", "PinHive", "MOOP"].includes(example));
 }
 
-export async function openPreview(browser, mode, example, themes = false) {
+export async function openPreview(browser, mode, example, themes = false, { interactive = false } = {}) {
   assert.ok(modes.includes(mode));
   assert.ok(allowedExample(mode, example));
   const files = await releaseContents(root, APP_VERSION, primary);
   assert.ok(files.get("js/wallet.js").includes("createWalletSession"));
-  const context = await browser.newContext({ offline: true, serviceWorkers: "block", acceptDownloads: false });
+  // Only the operator window follows native resizing. Tests use repeatable CSS dimensions.
+  const context = await browser.newContext({ offline: true, serviceWorkers: "block", acceptDownloads: false,
+    viewport: interactive ? null : { width: 1280, height: 720 } });
   const page = await context.newPage();
   try {
     if (themes) {
       files.set("css/style.css", themedStyles(files.get("css/style.css")));
       await installThemePreview(page, site);
     }
+    // The notice and its styling exist only in the intercepted operator preview.
+    files.set("css/style.css", Buffer.concat([files.get("css/style.css"), Buffer.from(`
+#preview-source {
+  grid-column:1/-1; margin:0; padding:4px 0 5px;
+  border-top:1px solid var(--border); color:var(--info,var(--text));
+  font-size:.75rem; line-height:1.3; text-align:center; text-wrap:balance;
+}
+.app-status:has(#preview-source) {row-gap:0}
+@media (min-width:760px) {
+  .app-status:has(#preview-source) {grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1.35fr)}
+  #preview-source {grid-area:1/2; border-top:0; padding:3px 6px}
+}
+`)]));
     page.setDefaultTimeout(10000);
     const headers = { ...productionHeaders, "Content-Security-Policy":
       productionHeaders["Content-Security-Policy"].replace(/connect-src [^;]+/, "connect-src 'none'") };
@@ -500,6 +548,12 @@ export async function openPreview(browser, mode, example, themes = false) {
         writeText: async value => { text = String(value); }, readText: async () => text
       } });
       const block = event => {
+        if (event.target.closest?.("#viewer-save")) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          document.querySelector(".viewer-message").textContent = "Offline preview · Saving files is disabled here.";
+          return;
+        }
         const link = event.target.closest?.("a");
         if (link && (link.hasAttribute("download") || link.origin !== location.origin) ||
             event.target.closest?.('input[type="file"]')) event.preventDefault();
@@ -519,7 +573,7 @@ export async function openPreview(browser, mode, example, themes = false) {
       }, true);
     });
     if (mode !== "guest") await provideFixture(page, mode);
-    await page.addInitScript(({ mode, themes, origin }) => {
+    await page.addInitScript(({ mode, origin }) => {
       if (window !== window.top || location.origin !== origin) return;
       addEventListener("DOMContentLoaded", () => {
         const notice = document.createElement("p");
@@ -527,11 +581,10 @@ export async function openPreview(browser, mode, example, themes = false) {
         notice.className = "muted-note";
         notice.setAttribute("role", "status");
         const field = document.getElementById("cid-input");
-        field.closest("form").before(notice);
+        document.querySelector(".app-status").append(notice);
         const manual = () => {
           document.title = "PinHive offline preview · " + mode;
-          notice.textContent = themes ? "Offline preview · Address checks only. No live retrieval or personal files." :
-            "Offline preview · Type or paste a public CID or IPFS link. Only the address is checked. Live retrieval and personal file selection are disabled.";
+          notice.textContent = "Offline preview · Only the address is checked. No live retrieval or personal file access.";
         };
         const mount = document.getElementById("pin-preview-mount");
         new MutationObserver(() => {
@@ -539,15 +592,18 @@ export async function openPreview(browser, mode, example, themes = false) {
           if (!viewer) return manual();
           const controls = viewer.querySelector(".viewer-import");
           if (!controls) return;
-          controls.previousElementSibling.textContent =
-            "This offline preview uses generated examples only. Personal file selection is disabled.";
+          const limit = "This offline preview uses generated examples only. Personal file selection is disabled.";
+          controls.previousElementSibling.textContent = limit;
+          const status = document.getElementById("pin-cid-message");
+          const instruction = status.textContent.indexOf("Choose a local archive or block below.");
+          if (instruction !== -1) status.textContent = status.textContent.slice(0, instruction) + limit;
           if (controls.contains(document.activeElement)) viewer.querySelector("button").focus();
           for (const field of controls.querySelectorAll("select, input")) field.disabled = true;
         }).observe(mount, { childList: true });
         field.addEventListener("input", manual);
         manual();
       }, { once: true });
-    }, { mode, themes, origin: site });
+    }, { mode, origin: site });
     if (example === "opening") await openingPreview(page);
     await page.goto(site + "/#storage/personal");
     const badge = page.locator("#moop-status-badge");
@@ -584,7 +640,7 @@ export async function openPreview(browser, mode, example, themes = false) {
         const title = "Synthetic " + name + " example";
         document.title = "PinHive · " + title;
         document.querySelector(".static-viewer h3").textContent = title;
-        notice.textContent = title + " · Generated offline. Replace the CID to leave this example. No live retrieval.";
+        notice.textContent = title + " · Offline. No live retrieval or personal file access. Replace the CID to leave this example.";
       }, name);
       if (example === "directory") return page;
       await index.click();
@@ -608,7 +664,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     "--disable-extensions", "--host-resolver-rules=MAP * ~NOTFOUND"
   ] });
   try {
-    const page = await openPreview(browser, mode, example, themes);
+    const page = await openPreview(browser, mode, example, themes, { interactive: true });
     console.log("Offline synthetic preview. Close the preview tab to finish.");
     if (!page.isClosed()) await page.waitForEvent("close", { timeout: 0 });
   } finally { await browser.close(); }

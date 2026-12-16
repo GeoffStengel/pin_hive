@@ -12,7 +12,7 @@ import { authenticatedBinding, bridgePort, integratedOrigin, pageKey, proofMatch
 const scope = "pinhive-pin-recursive-fixture-v1";
 const maxBytes = 262144;
 const testHost = "127.0.0.1:" + bridgePort;
-import { lifetime, coordinate, operationWindow, dispatchReserved, bounded } from "./coordinator.mjs";
+import { lifetime, coordinate, operationActive, operationWindow, dispatchReserved, bounded } from "./coordinator.mjs";
 export { operationWindow, coordinateObservation, preserveReviewed } from "./coordinator.mjs";
 function requireState(condition, message) { if (!condition) throw Error(message); }
 
@@ -93,7 +93,7 @@ export async function pinQualification({ simulation = false, directory, nodeHash
     signal.throwIfAborted();
   }
   function challenge(cid, bytes) {
-    requireState(!active && current() === true && canonical(cid) && Number.isSafeInteger(bytes) &&
+    requireState(!operationActive() && current() === true && canonical(cid) && Number.isSafeInteger(bytes) &&
       bytes > 0 && (bytes <= maxBytes || (disposable &&
         bytes === (cid === importCid ? importProfile : tierFor(cid))?.encodedBytes)), "Unsupported pin request");
     if (disposable) requireState(cid === fixture.cid && bytes === fixture.bytes, "Wrong disposable block");
@@ -106,7 +106,7 @@ export async function pinQualification({ simulation = false, directory, nodeHash
     return message(intent);
   }
   async function execute(request, cancellation) {
-    requireState(!active && pending && request.origin === integratedOrigin && request.host === host &&
+    requireState(!operationActive() && pending && request.origin === integratedOrigin && request.host === host &&
       request.remoteAddress === "127.0.0.1" && proofMatches(key, message(pending.intent), request.proof),
     "Unauthorized pin request");
     const { intent, start, deadline } = pending;

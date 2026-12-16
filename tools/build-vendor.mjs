@@ -43,4 +43,5 @@ if (!credits[0].includes("base-x contributors") || !credits[1].includes("Bitcoin
 const permission = (await readFile("LICENSE", "utf8")).replaceAll("\r\n", "\n").split("\n").slice(4).join("\n");
 if (!permission.startsWith("Permission is hereby granted")) throw Error("Missing MIT terms");
 notices.push(["base-x (vendored in multiformats)", "", ...credits, "", permission].join("\n"));
-await writeFile(`${outputDirectory}/LICENSES.txt`, notices.join("\n\n---\n\n"));
+// Git source trees store the reviewed notices with LF, even when an installed license uses CRLF.
+await writeFile(`${outputDirectory}/LICENSES.txt`, notices.join("\n\n---\n\n").replaceAll("\r\n", "\n"));

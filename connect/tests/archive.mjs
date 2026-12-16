@@ -1407,6 +1407,57 @@ test("first use requires absence across four trees, a fresh grant and matching s
   assert.ok(store.indexOf("CheckFloor(head,true)") < store.indexOf('CheckStream("journal",journal,true)'));
 });
 
+// Keep these checks runnable while the separate full source commitment is pending.
+test("private Windows content gates bind Desktop policy to both native CAR entry points", async () => {
+  const source = path => readFile(new URL("../" + path, import.meta.url), "utf8");
+  const matrix = await source("kubo-compatibility.json");
+  const { windowsX64, versions } = JSON.parse(matrix);
+  const build = await source("build.ps1");
+  const read = await source("native/ReadAccess.cs");
+  assert.ok(build.includes(createHash("sha256").update(matrix).digest("hex").toUpperCase()));
+  assert.equal(windowsX64.operationalQualified, false);
+  assert.equal(versions[windowsX64.kubo].qualification, "read-only-pilot");
+  assert.equal(JSON.parse(await source("packaging/operational.json")).production, false);
+  assert.ok(build.includes("ProductionApproved = $false"));
+  for (const flag of ["cacheGrantEnforcesOffline", "recursivePinRespectsOffline", "ownerImportQualified", "ownerLocalExportQualified"]) {
+    assert.equal(windowsX64[flag], false, flag);
+    assert.ok(build.includes("'" + flag + "'"), flag);
+  }
+  assert.ok(build.includes("if ($desktop.$restriction -isnot [bool] -or $desktop.$restriction) { throw"));
+  for (const field of ["OwnerLocalExportQualified", "OwnerImportQualified"]) {
+    const key = field[0].toLowerCase() + field.slice(1);
+    assert.ok(build.includes(field + " = $($desktop." + key + ".ToString().ToLowerInvariant())"));
+  }
+  const exporting = read.slice(read.indexOf("Task<byte[]> Export("), read.indexOf("Task Import("));
+  const importing = read.slice(read.indexOf("Task Import("));
+  assert.match(exporting, /if\(!BuildIdentity\.Operational\|\|!BuildIdentity\.OwnerLocalExportQualified\|\|[^;]*throw new InvalidDataException\(\);\s+return Exchange\("dag\/export/);
+  assert.match(importing, /if\(!BuildIdentity\.Operational\|\|!BuildIdentity\.OwnerLocalExportQualified\|\|!BuildIdentity\.OwnerImportQualified\|\|[^;]*PrivateStorage\.Digest\(car\)!=digest\)throw new InvalidDataException\(\);/);
+  assert.ok(importing.includes('Exchange("dag/import?pin-roots=true&offline=true'));
+  assert.doesNotMatch(read, /pin\/add/);
+});
+
+test("native source bounds stock consent and checks the multipart bytes and socket again before upload", async () => {
+  const native = name => readFile(new URL("../native/" + name + ".cs", import.meta.url), "utf8");
+  const read = await native("ReadAccess"), setup = await native("Setup"), window = await native("LocalWindow");
+  const ordered = steps => {
+    let at = -1;
+    for (const step of steps) {
+      at = read.indexOf(step, at + 1);
+      assert.ok(at >= 0, step);
+    }
+  };
+  ordered(["var promptAge=Stopwatch.StartNew()", "MessageBox.Show(this,question", "Desktop.Owner()!=stamp",
+    "current!=null&&Failure!=null", "elapsed<TimeSpan.Zero", "elapsed.TotalSeconds>=90",
+    "promptAge.ElapsedMilliseconds>=90000", "readAccess=stock?new ReadAccess(node,stamp)"]);
+  assert.ok(setup.includes('stock?"read-declined":"access"'));
+  assert.ok(window.includes('reason=="read-declined")RevokeWebsite()'));
+  ordered(["car.CopyTo(body,first.Length)", "sha.ComputeHash(body,first.Length,car.Length)",
+    "if(copied!=digest)throw", 'Exchange("dag/import?pin-roots=true&offline=true']);
+  ordered(["!held.Matches(port)", "await stream.WriteAsync(request", "if(body!=null)", "guard();",
+    "Require(fingerprint,stamp)", "Desktop.Owner()!=stamp||!held.Matches(port)||tcp.Available!=0",
+    "deadline.Token.ThrowIfCancellationRequested()", "await stream.WriteAsync(body"]);
+});
+
 test("stock Desktop approval retains socket checks and isolates protected accounting from worker saves", async () => {
   const native = name => readFile(new URL("../native/" + name + ".cs", import.meta.url), "utf8");
   const read = await native("ReadAccess"), setup = await native("Setup"), store = await native("PrivateStorage");
@@ -1703,7 +1754,15 @@ test("Windows request filters and receipt grammar match a complete offline opera
   const content = String.raw`dag\/export\?arg=[a-zA-Z0-9]{32,160}(?:&offline=true)?&timeout=25s|pin\/add\?arg=[a-zA-Z0-9]{32,160}&recursive=true&progress=false&offline=true&fast-provide-root=false&fast-provide-dag=false&timeout=20s`;
   const bootstrap = bundles.split("const string OperationalBootstrap =")[1].split("const string WebsiteBootstrap")[0];
   assert.match(bootstrap, /Outbound disabled/);
-  assert.ok(bootstrap.includes("process.permission.drop('fs.read')"));
+  assert.ok(bootstrap.includes("SealWorker +"));
+  assert.match(bundles, /process\.permission\.drop\('fs.read'\)/);
+  assert.ok(bundles.includes("['fs.read','fs.write','child','worker']"));
+  assert.ok(bundles.includes("process.permission.has('fs.read',process.argv[1])"));
+  for (const name of ["Bootstrap", "WebsiteBootstrap", "OperationalBootstrap"]) {
+    const body = bundles.split("const string " + name + " =")[1].split("compileFunction")[0];
+    assert.ok(body.indexOf("process.exit(72)") > 0 && body.indexOf("SealWorker +") > body.indexOf("process.exit(72)"));
+  }
+  assert.ok(bundles.includes("if(process.permission.has('net'))process.exit(73)"));
   assert.doesNotMatch(bootstrap, /request:|SendRequest|\+Request/);
   assert.ok(bundles.includes('Flags.Replace(" --allow-net "," ")'));
   const broker = await native("OperationalHost");

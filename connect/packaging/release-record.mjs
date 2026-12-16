@@ -56,6 +56,11 @@ const requiredInputs = Object.freeze({
   "notices/Vendor-LICENSES.txt": "6d24eeb4feec1d676bc65bb8ec1acb7368ee5b8dd9db516f592b36df90b72a1d",
   "notices/ATTRIBUTION.txt": "546a8726c4d254a62367ed806de76a3152082642c6b44da5fcf7282a547e841a"
 });
+// Keep unsigned .49 review independent of historical and signed staging.
+// A future notice decision applies only to this profile. Never accept either digest interchangeably.
+const private49Inputs = Object.freeze({ ...requiredInputs,
+  "notices/Vendor-LICENSES.txt": "6d24eeb4feec1d676bc65bb8ec1acb7368ee5b8dd9db516f592b36df90b72a1d"
+});
 const legacyPayload = [...Object.keys(requiredInputs), "AppxManifest.xml", "PinHiveConnect.exe",
   "observer.cjs", "website.cjs", "Assets/StoreLogo.png", "Assets/Square44x44Logo.png",
   "Assets/Square150x150Logo.png"].sort();
@@ -63,8 +68,9 @@ const legacyPayload = [...Object.keys(requiredInputs), "AppxManifest.xml", "PinH
 // The caller must authenticate the exact v26.15.0 checksum file independently
 // before supplying its digest. Never obtain staging hashes from the MSIX.
 export function reviewPayloadInputs(rows, sums, reviewedSumsSha256, layout = "legacy") {
-  requireValid(layout === "legacy" || layout === "connect41");
-  const payloadNames = layout === "connect41" ? [...legacyPayload, "operations.cjs"].sort() : legacyPayload;
+  requireValid(layout === "legacy" || layout === "connect41" || layout === "private49");
+  const pins = layout === "private49" ? private49Inputs : requiredInputs;
+  const payloadNames = layout === "legacy" ? legacyPayload : [...legacyPayload, "operations.cjs"].sort();
   requireValid(Buffer.isBuffer(sums) && sums.length > 0 && sums.length <= 65536 &&
     createHash("sha256").update(sums).digest("hex") === reviewedSumsSha256);
   const lines = sums.toString("latin1").split("\n");
@@ -93,7 +99,7 @@ export function reviewPayloadInputs(rows, sums, reviewedSumsSha256, layout = "le
     const [path, hash] = row;
     requireValid(payloadNames.includes(path) && !inputs.has(path) &&
       typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) &&
-      (!Object.hasOwn(requiredInputs, path) || requiredInputs[path] === hash));
+      (!Object.hasOwn(pins, path) || pins[path] === hash));
     inputs.set(path, hash);
   }
   const payload = createHash("sha256");
@@ -109,7 +115,8 @@ export function reviewPayloadInputs(rows, sums, reviewedSumsSha256, layout = "le
 // outputs. The host must establish build independence and inspect each MSIX.
 export function compareUnsignedBuilds(first, second) {
   requireValid(first.staging !== second.staging && stagingReports.has(first.staging) &&
-    stagingReports.has(second.staging) && first.staging.payloadSha256 === second.staging.payloadSha256 &&
+    stagingReports.has(second.staging) && first.staging.layout === second.staging.layout &&
+    first.staging.payloadSha256 === second.staging.payloadSha256 &&
     first.staging.reviewedSumsSha256 === second.staging.reviewedSumsSha256);
   const left = first.bytes, right = second.bytes;
   requireValid(Buffer.isBuffer(left) && Buffer.isBuffer(right) && left.length > 0 &&
@@ -268,7 +275,11 @@ export function compareDownloadChannels(review, copies, policy, floor, now) {
     ranges.push(bytes);
   }
   matchInspection(record, captured, policy, floor, now, staging);
+  // Preserve the latest observed time across repeat channel and installation checks.
+  before.now = now;
   return Object.freeze({ ...channels, version: record.version, sha256: record.sha256, bytes: record.bytes,
+    architecture: record.architecture, publisher: record.publisher, identity: record.identity,
+    expires: record.expires, sequence: record.sequence,
     state: "channel-bytes-only", installAuthorized: false, distributionAuthorized: false });
 }
 /* END: Offline distribution channel reconciliation */

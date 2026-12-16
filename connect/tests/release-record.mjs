@@ -26,6 +26,19 @@ test("release input pins agree on the retained runtime and original project lice
   assert.ok(inspector.includes("$licensePin = '" + pin + "'"));
 });
 
+test("private installer rehearsal pins its restricted description and locks unsigned reinspection", async () => {
+  const source = await readFile(new URL("../packaging/private-msix.ps1", import.meta.url), "utf8");
+  assert.match(source, /Private node checks only\. Content operations disabled\./);
+  assert.doesNotMatch(source, /Private retrieval and pin acceptance/);
+  const check = source.split("if ($VerifyOnly) {")[1].split("if ($InspectSigned) {")[0];
+  const lock = check.indexOf("[IO.File]::OpenRead($VerifyOnly)");
+  const probe = check.indexOf("Test-LabArchive $VerifyOnly -TamperProbe");
+  const hash = "Assert-Hash $VerifyOnly $containerHash";
+  assert.ok(lock > 0 && lock < check.indexOf(hash) && check.indexOf(hash) < probe);
+  assert.ok(probe < check.lastIndexOf(hash) && check.lastIndexOf(hash) < check.indexOf("$locked.Dispose()"));
+  assert.match(source, /\$receipt\['installAuthorized'\] = \$false/);
+});
+
 test("distribution attribution covers every locked production package and exact installed license", async () => {
   const read = path => readFile(new URL("../../" + path, import.meta.url), "utf8");
   const { packages } = JSON.parse(await read("package-lock.json"));
@@ -54,7 +67,8 @@ test("distribution attribution covers every locked production package and exact 
     "Copyright (c) 2014-2018 The Bitcoin Core developers (base58.cpp)"]);
   const permission = (await read("LICENSE")).replaceAll("\r\n", "\n").split("\n").slice(4).join("\n");
   notices.push(["base-x (vendored in multiformats)", "", ...nested, "", permission].join("\n"));
-  assert.equal(vendor, notices.join("\n\n---\n\n"));
+  // Compare the full legal text, then independently enforce the exact raw packaging pins below.
+  assert.equal(vendor.replaceAll("\r\n", "\n"), notices.join("\n\n---\n\n").replaceAll("\r\n", "\n"));
   const builder = await read("connect/build.ps1");
   assert.ok(builder.includes(sha(vendor).toUpperCase()));
   for (const content of [vendor, attribution]) assert.ok(inspector.includes(sha(content).toUpperCase()));
@@ -194,7 +208,7 @@ async function stagingFixture() {
     ["notices/Node-LICENSE.txt", "cbc91dba25c546898544155e1c0fce897f00e3f1df0afc795b8da891d38f92d9"],
     ["notices/PinHive-LICENSE.txt", sha(await read("LICENSE"))],
     ["notices/ATTRIBUTION.txt", sha(await read("connect/packaging/ATTRIBUTION.txt"))],
-    ["notices/Vendor-LICENSES.txt", sha(await read("js/vendor/LICENSES.txt"))]];
+    ["notices/Vendor-LICENSES.txt", "6d24eeb4feec1d676bc65bb8ec1acb7368ee5b8dd9db516f592b36df90b72a1d"]];
   for (const name of ["AppxManifest.xml", "PinHiveConnect.exe", "observer.cjs", "website.cjs",
     "Assets/Square44x44Logo.png", "Assets/StoreLogo.png", "Assets/Square150x150Logo.png"]) {
     rows.push([name, sha("synthetic-" + name)]);
@@ -236,6 +250,23 @@ test("staging inventory requires all four notices and distinct signed ZIP and st
     assert.throws(() => review(rows, list), /Untrusted/);
   }
   assert.throws(() => review(rows, text, sha("other")), /Untrusted/);
+});
+
+test("private .49 inventory requires its own exact notice and never mixes staging profiles", async () => {
+  const { rows, text } = await stagingFixture();
+  rows.push(["operations.cjs", sha("synthetic operations")]);
+  const stage = (entries, layout = "private49") => reviewPayloadInputs(entries, Buffer.from(text), sha(text), layout);
+  const historical = stage(rows, "connect41");
+  const notice = sha(await readFile(new URL("../../js/vendor/LICENSES.txt", import.meta.url)));
+  const inputs = rows.map(([name, hash]) => [name, name === "notices/Vendor-LICENSES.txt" ? notice : hash]);
+  const privateReview = stage(inputs);
+  assert.equal(privateReview.files, 13);
+  assert.equal(privateReview.installAuthorized, false);
+  assert.throws(() => stage(inputs.slice(0, -1)));
+  assert.throws(() => stage(inputs.map(([name, hash]) => [name, name === "notices/Vendor-LICENSES.txt" ? sha("wrong") : hash])));
+  const unsigned = staging => ({ staging, bytes: Buffer.from(source) });
+  assert.throws(() => compareUnsignedBuilds(unsigned(historical), unsigned(privateReview)));
+  assert.equal(compareUnsignedBuilds(unsigned(privateReview), unsigned(stage(inputs))).signingAuthorized, false);
 });
 
 test("unsigned comparison needs distinct inputs, equal staging and independent byte ranges", async () => {
@@ -281,6 +312,11 @@ test("manual update rehearsal binds both reports and rechecks rollback and withd
   const channels = (copies, evidence = compare({}), timestamp = now, pins = policy) =>
     compareDownloadChannels(evidence, copies, pins, floor, timestamp);
   const listing = channels([direct, github]);
+  for (const field of ["architecture", "publisher", "identity", "version", "bytes", "sha256", "expires", "sequence"])
+    assert.equal(listing[field], record[field]);
+  const visited = compare({});
+  channels([direct, github], visited, now + 15);
+  assert.throws(() => channels([direct, github], visited, now + 14));
   assert.equal(listing.github, github.location);
   assert.equal(listing.distributionAuthorized, false);
   assert.equal(listing.installAuthorized, false);

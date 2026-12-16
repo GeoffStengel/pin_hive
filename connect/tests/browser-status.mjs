@@ -387,7 +387,7 @@ test("guest pages, keyboard access and mobile indicators use the actual packaged
   await desktop.locator("#cid-input").fill("bafkreidycgro5yeylomleqkt3b7ybsnoyfbrncw443i3s2f3muodcay4mq");
   await desktop.locator("#cid-input").press("Enter");
   assert.match(await desktop.locator("#pin-cid-message").textContent(), /Valid CIDv1 address. No content was fetched/);
-  const guestViews = [["#pin-tab", "#pin-entry-intro"], ["#explore-tab", "#hive-overview"],
+  const guestViews = [["#pin-tab", "#cid-input"], ["#explore-tab", "#hive-overview"],
     ["#my-hive-tab", "#connect-trial-inventory-summary"], ["#storage-tab", "#community-storage"],
     ["#storage-personal-tab", "#node-walkthrough"]];
   for (const [tab, guide] of guestViews) {
@@ -403,21 +403,23 @@ test("guest pages, keyboard access and mobile indicators use the actual packaged
     }
   }
   const advance = desktop.locator("#setup-next");
-  const download = desktop.locator("#setup-intro a");
-  assert.equal(await download.getAttribute("href"), "https://github.com/ipfs/ipfs-desktop/releases/latest");
+  const download = desktop.locator("#setup-intro a[target]");
+  assert.equal(await download.getAttribute("href"), "https://docs.ipfs.tech/install/ipfs-desktop/");
   assert.equal(await download.getAttribute("target"), "_blank");
   assert.equal(await download.getAttribute("rel"), "noopener noreferrer");
   const availability = desktop.locator("#setup-connect-download");
   for (const control of [download, availability]) {
     assert.ok(await control.getAttribute("title"));
     assert.match(await control.getAttribute("aria-label"), /download/i);
-    assert.equal(await control.locator("svg[aria-hidden=true]").count(), 1);
   }
-  assert.equal(await availability.getAttribute("href"), null);
+  assert.equal(await download.locator("svg[aria-hidden=true]").count(), 1);
+  assert.equal(await availability.getAttribute("href"), "#settings-downloads");
+  const current = desktop.url();
   await availability.press("Enter");
-  assert.match(await desktop.locator("#setup-download-note").innerText(), /isn’t available for public download yet/);
-  await availability.press("Space");
-  assert.equal(await availability.getAttribute("aria-expanded"), "false");
+  assert.ok(await desktop.locator("#settings-downloads[open] #download-connect").isDisabled());
+  assert.equal(desktop.url(), current);
+  await desktop.keyboard.press("Escape");
+  assert.ok(await availability.evaluate(el => el === document.activeElement));
   await advance.click();
   await advance.click();
   const back = desktop.locator("#setup-back");

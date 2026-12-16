@@ -18,8 +18,11 @@
     <!-- START: Persistent application frame -->
     <header class="app-header">
       <a class="brand" href="#pin" aria-label="PinHive home">
-        <img src="images/pin_hive_logo_128.png" alt="" width="30" height="30">
-        <span>Pin<span class="brand-accent">Hive</span></span>
+        <span class="brand-name">
+          <img src="images/pin_hive_logo_128.png" alt="" width="30" height="30">
+          <span>Pin<span class="brand-accent">Hive</span></span>
+        </span>
+        <small class="brand-tagline">Explore &amp; preserve IPFS content</small>
       </a>
       <div class="app-header-actions">
         <!-- WALLET ONLY -->
@@ -73,8 +76,7 @@
     <main id="main-content" class="site-scroll-area" tabindex="-1">
       <!-- START: Pin workspace -->
       <section id="pin-workspace" class="workspace" role="tabpanel" aria-labelledby="pin-tab">
-        <h1 id="pin-entry-heading">Explore &amp; preserve IPFS content</h1>
-        <p id="pin-entry-intro" class="muted-note">Keep files available by pinning a copy. Check an IPFS address below or <a href="#explore" aria-label="Browse community requests without a wallet">browse community requests</a> as a guest.</p>
+        <h1 class="sr-only">Explore &amp; preserve IPFS content</h1>
         <form id="pin-cid-form">
           <button id="back-to-pin" class="button button-outline button-small" type="button" hidden>Back to Pin</button>
           <div class="form-field">
@@ -136,7 +138,7 @@
             </div>
             <div id="inline-connection-mount" data-pin-screen="connection" hidden>
               <div id="companion-connection">
-                <h3 id="local-pin-heading" tabindex="-1">IPFS Desktop connection</h3>
+                <h3 id="local-pin-heading" tabindex="-1">Connection status</h3>
                 <p id="local-companion-connection" class="form-message" role="status"></p>
                 <!-- LOCAL ONLY -->
                 <details id="local-companion-startup" class="request-import companion-startup" hidden>
@@ -781,15 +783,12 @@
             <div class="setup-progress" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
             <p id="setup-position"></p>
             <h1 id="setup-title" tabindex="-1" aria-describedby="setup-position"></h1>
-            <p id="setup-intro">
-              <a class="guide-link" href="https://github.com/ipfs/ipfs-desktop/releases/latest" target="_blank" rel="noopener noreferrer"
-                 title="Download IPFS Desktop from the official GitHub releases page (opens in a new tab)"
-                 aria-label="Download IPFS Desktop from the official GitHub releases page (opens in a new tab)">IPFS Desktop<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 1.5V9.5 M4.75 6.5L8 9.75L11.25 6.5 M2 10.75V14H14V10.75"/></svg></a> runs your node.
-              <button class="guide-link" type="button" id="setup-connect-download" aria-controls="setup-download-note" aria-expanded="false"
-                      title="PinHive Connect isn’t available for public download yet"
-                      aria-label="PinHive Connect download information, public download not yet available">PinHive Connect<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 1.5V9.5 M4.75 6.5L8 9.75L11.25 6.5 M2 10.75V14H14V10.75"/></svg></button> lets you review local access.
-            </p>
-            <p id="setup-download-note" hidden>PinHive Connect isn’t available for public download yet. If you already have a local build, open it manually.</p>
+            <!-- END LOCAL ONLY -->
+            <p id="setup-intro" hidden><a class="guide-link" href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer"
+              title="Download IPFS Desktop (opens in a new tab)" aria-label="IPFS Desktop download (opens in a new tab)">IPFS Desktop<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2h5v5M14 2 7 9M7 3H2v11h11V9"/></svg></a> runs your node. <a class="guide-link" id="setup-connect-download" href="#settings-downloads"
+              data-open-settings="downloads" aria-haspopup="dialog" title="Open Downloads in Settings"
+              aria-label="PinHive Connect downloads in Settings">PinHive Connect</a> securely connects it to PinHive. You can follow this guide without either app.</p>
+            <!-- LOCAL ONLY -->
             <p id="setup-explain" hidden></p>
             <ul id="setup-instructions"></ul>
             <details id="setup-install" hidden>
@@ -816,26 +815,6 @@
           <p class="setup-foot">Volunteer storage and manage safety limits without a wallet. Node access always needs separate approval.</p>
         </section>
         <!-- END LOCAL ONLY -->
-        <!-- START: Connect release information -->
-        <details id="connect-availability" class="request-import">
-          <summary>PinHive Connect for Windows <span>In development</span></summary>
-          <p><strong>No public installer yet.</strong> IPFS Desktop stores files on your computer. Connect lets you approve what PinHive can see or do. You can plan a contribution without installing either app.</p>
-          <dl class="request-metadata">
-            <div><dt>Release version</dt><dd>Pending qualification</dd></div>
-            <div><dt>Planned platform</dt><dd>Windows 11 x64</dd></div>
-            <div><dt>Required separately</dt><dd>IPFS Desktop</dd></div>
-            <div><dt>Installer SHA-256</dt><dd>Pending signed package</dd></div>
-          </dl>
-          <h3>When a signed release is available</h3>
-          <ol>
-            <li>Get the same signed MSIX from this site or the official GitHub release. Verify its publisher, version and SHA-256 against the release record.</li>
-            <li>Install the verified package. Start IPFS Desktop, then open Connect from Windows Start. No separate runtime is needed.</li>
-            <li>Choose Connect to PinHive in the app. Compare the new tab’s address and code with Connect before approving. If you already have an approved tab, return to it.</li>
-            <li>For a manual update, exit Connect and verify the newer package before opening it. Your storage limits and access decisions are separate.</li>
-          </ol>
-          <p>If Windows cannot verify the publisher, the checksum differs or the codes do not match, stop. Keep antivirus enabled. Do not reset your IPFS repository or share a recovery phrase.</p>
-        </details>
-        <!-- END: Connect release information -->
         <details id="contributor-tools">
         <summary id="storage-preview">Contribution plan and safety controls</summary>
         <h1 id="storage-plan-heading" tabindex="-1">Storage planning</h1>
@@ -1137,20 +1116,18 @@
           Connect an Ethereum wallet to check your MOOP balance.
         </p>
 
-        <div class="request-actions wallet-verification-actions">
-          <button id="check-moop-balance" class="button button-outline button-small" type="button" disabled>Check MOOP balance</button>
-          <a class="moop-contract-link"
-             href="https://etherscan.io/token/0x75965be2a4c8ba0e9003a512c1914b71e4101ef0"
-             target="_blank"
-             rel="noopener noreferrer">View MOOP on Etherscan</a>
+        <div class="wallet-verification-actions">
+          <button class="button button-primary" type="button" data-verify-access id="verify-access" hidden>Verify ownership</button>
+          <button id="check-moop-balance" class="button button-outline" type="button" disabled>Check MOOP balance</button>
+          <button id="copy-wallet-address" class="button button-outline" type="button" hidden>Copy address</button>
+          <a class="button button-outline" href="https://etherscan.io/token/0x75965be2a4c8ba0e9003a512c1914b71e4101ef0"
+             target="_blank" rel="noopener noreferrer">View MOOP on Etherscan</a>
+          <a id="wallet-etherscan" class="button button-outline" target="_blank" rel="noopener noreferrer" hidden>View wallet on Etherscan</a>
         </div>
       </div>
       <!-- END: MOOP wallet eligibility -->
-      <div class="request-actions wallet-verification-actions">
-        <button id="settings-wallet-button" class="button button-outline button-small" type="button">Connect Wallet</button>
-        <button class="button button-outline" type="button" data-verify-access id="verify-access" hidden>Verify ownership</button>
-        <button id="copy-wallet-address" class="button button-outline button-small" type="button" hidden>Copy wallet address</button>
-        <a id="wallet-etherscan" class="moop-contract-link" target="_blank" rel="noopener noreferrer" hidden>View wallet on Etherscan</a>
+      <div class="wallet-session-action">
+        <button id="settings-wallet-button" class="button button-outline" type="button">Connect Wallet</button>
       </div>
       <p id="wallet-action-message" class="form-message" role="status"></p>
     </div>
@@ -1163,8 +1140,36 @@
     </div>
     <details class="request-import" name="settings-tools" data-settings-section="connection">
       <summary>IPFS Desktop</summary>
+      <a class="guide-link desktop-install" href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer"
+         aria-label="IPFS Desktop installation guide (opens in a new tab)">IPFS Desktop<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2h5v5M14 2 7 9M7 3H2v11h11V9"/></svg></a>
       <div id="settings-connection-mount"></div>
+      <button type="button" class="guide-link" data-open-settings="downloads">PinHive Connect downloads</button>
       <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-troubleshoot">Connection troubleshooting</button>
+    </details>
+    <details id="settings-downloads" class="request-import" name="settings-tools" data-settings-section="downloads">
+      <summary>Downloads</summary>
+      <section class="download-entry" aria-labelledby="desktop-download-name">
+        <h3 id="desktop-download-name"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 14h18m-13 3h.01m4-.01h.01"/></svg>IPFS Desktop</h3>
+        <p>Install IPFS Desktop separately to run your node and manage your files.</p>
+        <a class="guide-link desktop-install" href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer"
+           aria-label="Download IPFS Desktop (opens in a new tab)">Download IPFS Desktop<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2h5v5M14 2 7 9M7 3H2v11h11V9"/></svg></a>
+      </section>
+      <section class="download-entry" aria-labelledby="connect-download-name">
+        <h3 id="connect-download-name"><img src="images/pin_hive_logo_128.png" alt="" width="24" height="24">PinHive Connect</h3>
+        <p>Windows 11 x64 · Development version 0.9.37.49 · Installer size pending verification.</p>
+        <p id="connect-availability"><strong>No public installer yet.</strong> IPFS Desktop releases are available independently. No version is approved for public use with Connect yet.</p>
+        <button type="button" class="button button-outline" id="download-connect" aria-describedby="connect-availability" disabled>Download for Windows · Unavailable</button>
+        <details class="help-topic">
+          <summary>Installation and verification</summary>
+          <ol>
+            <li>When Connect is available, check the supported IPFS Desktop version here before installing.</li>
+            <li>Compare the installer’s publisher, version and SHA-256 checksum with the signed release details. Stop if anything differs or Windows cannot verify the publisher.</li>
+            <li>Start IPFS Desktop. Install Connect and open it from Windows Start. Connect includes its runtime.</li>
+            <li>Choose Set up my node. Copy your public Peer ID from IPFS Desktop → Status. Confirm the match in Connect and choose Verify my node. Never share a key or recovery phrase.</li>
+            <li>Review local read access. Choose Connect to PinHive. Compare the new tab’s address and code with Connect before approving. Reject unexpected requests.</li>
+          </ol>
+        </details>
+      </section>
     </details>
     <details class="request-import" name="settings-tools" data-settings-section="preferences">
       <summary>Preferences</summary>
@@ -1354,10 +1359,9 @@
         <!-- END WALLET ONLY -->
         <ol>
           <li><a href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer">Download and install IPFS Desktop</a>, then open it.</li>
+          <li>Check <button class="guide-link" type="button" data-open-settings="downloads">PinHive Connect availability</button> before setting up node access.</li>
           <!-- LOCAL ONLY -->
-          <li>Open a terminal in your local PinHive checkout. See the <a href="https://github.com/GeoffStengel/pin_hive/blob/master/docs/LOCAL_COMPANION.md#startup-and-pairing" target="_blank" rel="noopener noreferrer">local setup guide</a> for prerequisites. In Windows Git Bash, run <code>winpty node.exe companion/start.mjs --dev</code>.</li>
-          <li>The launcher starts the local website on port <strong>8000</strong> by default. Stop any separate development server on that port first. Open the exact address printed in the terminal.</li>
-          <li>On that local site, choose <strong>Connect IPFS Desktop</strong> and enter your private connection phrase. Volunteering and safety controls work without a wallet.</li>
+          <li>For a local session, follow the connection instructions in <strong>Settings → IPFS Desktop</strong>. Only enter a connection phrase on the local site you started yourself.</li>
           <!-- END LOCAL ONLY -->
         </ol>
       </details>
@@ -1382,8 +1386,7 @@
         <summary>Configuring IPFS Desktop</summary>
         <p>Connected peers are currently connected IPFS nodes. Kubo's connection manager thresholds guide when it trims connections. Peer counts can exceed those thresholds. Routing and provider settings can affect discovery and availability. PinHive offers read-only measurements and advisory alerts, with no network throttle.</p>
         <!-- LOCAL ONLY -->
-        <p>Confirm your node version in <strong>Settings → IPFS Desktop → Technical details</strong>. For a future tuning trial, use a disposable repository first, keep a private backup of the configuration, change one setting and restart. Compare traffic and test retrieval from another node. Restore the backup and restart if results worsen.</p>
-        <p><a href="https://github.com/ipfs/kubo/blob/v0.36.0/docs/config.md" target="_blank" rel="noopener noreferrer">Official Kubo 0.36.0 settings</a></p>
+        <p>Check your node version under <strong>Settings → IPFS Desktop → Technical details</strong>. You don’t need to edit your node settings to use PinHive.</p>
         <!-- END LOCAL ONLY -->
       </details>
       <details id="guide-pause" class="request-import help-topic" name="help-topics">
@@ -1391,9 +1394,7 @@
         <p>Closing this tab stops its live readings. The local connection service can keep accounting if you enabled it. Stopping that service pauses accounting. IPFS Desktop can still run and use data in both cases.</p>
         <p>Closing the IPFS Desktop window can leave it running. On Windows, open the IPFS icon in the system tray, including hidden icons, and use <strong>Quit</strong>. On macOS use the menu bar, and on Linux check the tray or application menu for your desktop environment. Let ongoing writes finish first. Fully quitting the daemon or shutting down the computer takes your node offline. Pins normally stay on disk.</p>
         <!-- LOCAL ONLY -->
-        <p>This read-only terminal check asks for the running daemon’s version on the default address. On macOS or Linux use <code>curl</code> in place of <code>curl.exe</code>.</p>
-        <p><code>curl.exe --noproxy "*" --fail --max-time 3 -X POST http://127.0.0.1:5001/api/v0/version</code></p>
-        <p>A response confirms the endpoint is reachable. A failure can also mean a custom port or local authentication. To resume, open IPFS Desktop, start PinHive’s connection service if needed, and choose <strong>Connect IPFS Desktop</strong>. Pair again if prompted.</p>
+        <p>To resume, open IPFS Desktop and reconnect. Wait for two new readings before checking transfer rates.</p>
         <!-- END LOCAL ONLY -->
         <p><a href="https://docs.ipfs.tech/how-to/desktop-app/" target="_blank" rel="noopener noreferrer">Official IPFS Desktop guide</a></p>
       </details>
@@ -1405,6 +1406,7 @@
       </details>
       <details id="guide-troubleshoot" class="request-import help-topic" name="help-topics">
         <summary>Troubleshooting</summary>
+        <p>Check that IPFS Desktop is running. For Connect, use the tab opened by the app and approve only when the address and code match. If they differ, reject the request and start again from Connect.</p>
         <!-- LOCAL ONLY -->
         <p>If disconnected or pairing has expired, reconnect and enter the pairing phrase if asked. If the local connection service is unavailable, start it and check the local address. For stale or missing measurements, check IPFS Desktop and allow a fresh baseline and another sample. Gaps remain visible.</p>
         <!-- END LOCAL ONLY -->

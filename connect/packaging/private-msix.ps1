@@ -109,7 +109,7 @@ $manifest = @"
 if ($OperationalCandidate) {
   $manifest = $manifest.Replace('PinHive.Connect.Stage40.Lab','PinHive.Connect.Operations.Lab').
     Replace('(Private Lab)','(Private Operations)').
-    Replace('Read-only local node status.', 'Private retrieval and pin acceptance.')
+    Replace('Read-only local node status.', 'Private node checks only. Content operations disabled.')
 }
 $manifestBytes = [Text.Encoding]::UTF8.GetBytes($manifest.Replace("`r`n","`n"))
 $expected['AppxManifest.xml'] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($manifestBytes))
@@ -198,11 +198,16 @@ if ($LicensedCandidate) { $containerHash = 'DE948D23D2A8B50A730F58DDF30C493C73EC
 if ($OperationalCandidate -and $VerifyOnly) { $containerHash = $CandidateContainerSha256.ToUpperInvariant() }
 if ($VerifyOnly) {
   $VerifyOnly = (Resolve-Path -LiteralPath $VerifyOnly).Path
-  Assert-Hash $VerifyOnly $containerHash
-  $result = Test-LabArchive $VerifyOnly
-  try { Test-LabArchive $VerifyOnly -TamperProbe; throw 'Tamper probe accepted' }
-  catch { if ($_.Exception.Message -ne 'Block mismatch') { throw } }
-  $result
+  Assert-PlainPath $VerifyOnly
+  $locked = [IO.File]::OpenRead($VerifyOnly)
+  try {
+    Assert-Hash $VerifyOnly $containerHash
+    $result = Test-LabArchive $VerifyOnly
+    try { Test-LabArchive $VerifyOnly -TamperProbe; throw 'Tamper probe accepted' }
+    catch { if ($_.Exception.Message -ne 'Block mismatch') { throw } }
+    Assert-Hash $VerifyOnly $containerHash
+    $result
+  } finally { $locked.Dispose() }
   return
 }
 

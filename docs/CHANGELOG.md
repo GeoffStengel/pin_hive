@@ -3,7 +3,48 @@
 
 All notable project changes are documented here.
 
+## Unreleased · 2026-12-15 · Windows candidate preparation
+
+- Connected Inspect CID to the appropriate authorized viewer choices. Added installer availability links to setup and help. Kept the installer disabled and clarified the separate public Peer ID and website approval steps.
+- Restored the shared operation lock in the disposable preservation driver. Tightened worker permission checks and unsigned package reinspection. Separated private .49 staging from signed release evidence and rejected backward time changes between successful channel checks.
+- Corrected offline Inspect CID guidance and the IPFS Desktop touch target in Getting started. All 67 selected offline Edge cases passed after retest, including all four preview themes.
+- Reproduced the revised Windows commitments. Awaiting owner checkpoint and pin review. No new Windows package or live pin.
+
+## Unreleased · 2026-12-15 · Unified Content Viewer
+
+- Browse a verified directory with breadcrumbs, Back, Forward, Up, List or Grid. Request bounded image thumbnails on demand. Switch between isolated static HTML and inert source. Open Info for the CID, size, integrity and preservation state.
+- Save original verified file bytes up to 2 MiB with a CID-derived .bin name. Treat downloaded content as untrusted. The interactive synthetic preview continues to block downloads. Preserve selects the displayed CID for separate review without submitting a request.
+- Checked desktop and phone layouts in all four preview palettes. Reproduced the revised [Windows proposal](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal) twice. Existing build approvals, production gates and retained candidates remain unchanged.
+
+## Unreleased · 2026-12-15 · Content Viewer layout
+
+- Moved the tagline under the brand, kept an accessible Pin heading and removed the separate introduction and decorative lattice. Placed offline restrictions in the preview status area.
+- Enlarged the isolated static website viewport. Pin text and folder listings scroll with the workspace. Kept verification, consent and viewer sandbox rules unchanged.
+- Fixed narrow Connect preview tooltips intercepting wallet clicks. Tested the unthemed embedded header separately. Updated the proposed Windows input checksums without changing approval records.
+
+## Unreleased · 2026-12-15 · Compact Pin introduction and offline Windows checks
+
+- Brought CID entry and the Content Viewer closer to navigation, keeping the approved copy, offline notice and authorization guidance. Reduced decorative geometry and hid it on narrow and short screens.
+- Replaced Daylight with Bloom Hive in the fourth preview slot. Preserved the other three palettes. Checked theme exclusion from both public profiles.
+- Added separate offline coverage for Windows CAR activation restrictions. Reconciled the compact revision with the historical inputs and recorded proposed checksums for owner review. No Windows approvals, distribution or capability flags changed.
+
+## Unreleased · 2026-12-15 · Wallet and installation guidance
+
+- Made Verify ownership the primary wallet action, aligned secondary controls, separated Disconnect and cleared the stale disconnect notice on reconnection. The balance requirement, signatures and local consent rules are unchanged.
+- Linked the shared Connect my node introduction to the official IPFS Desktop guide and Settings → Downloads. Added installation and verification guidance, with no Connect installer link. Preserved Connection troubleshooting.
+- Updated only the approved public guest adapter commitment and matching shared Git hook copies. Recomputed the proposed Windows and website values from two clean source reconstructions. The Windows commitments and activation rules remain unchanged.
+
+## Unreleased · 2026-12-15 · Local safeguards and palette comparison
+
+- Activated the reviewed local commit and push guards for this machine's shared master and Pages working trees. Other clones require their own setup. Production remains blocked.
+- Added Daylight Hive to the offline preview. Four named circles support keyboard selection, hover, focus, a visible selection ring and 44 px minimum targets. The active page, draft and session survive changes. Distribution profiles stay unchanged.
+- Confirmed the proposed clean Windows inputs twice. Identified a separate raw vendor notice approval for the folder and a later installer normalizer mismatch. Kept all historical commitments, builds and activation gates intact.
+
 ## Unreleased · 2026-12-15 · Offline onboarding and qualification
+
+- Added [owner-controlled publication hooks](RELEASE.md#local-publication-guards) for staged and outgoing objects, linked worktrees and independent production approval. Activation is pending.
+- Corrected Edge window sizing for interactive previews and used the same Pin introduction in all themes. Explore still opens the community feed.
+- Bounded the native read approval decision, distinguished a denied stock request from a change of access and rechecked multipart bytes and socket continuity before CAR delivery. Source checks only. See the [clean input comparison](CONNECT_OPENING_REVIEW.md#current-input-reconciliation) before proposing a private build.
 
 - Added a [preview-only mobile theme comparison](RELEASE.md#synthetic-moop-preview) with bottom navigation, wider touch targets, short-screen scrolling and keyboard selection. Restored the offline notice and optional opening example on reload. Neither distributed profile includes the experiment.
 

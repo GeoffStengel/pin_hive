@@ -103,11 +103,10 @@ for (const enabled of [false, true]) test("public guest navigation and community
     };
   });
   assert.deepEqual(artwork, { paths: 13, references: 0, plots: ["node-history-plot", "accounting-plot"], hive: "0 0 216 108" });
-  assert.equal(await el("pin-entry-intro").textContent(), "Keep files available by pinning a copy. Check an IPFS address below or browse community requests as a guest.");
+  assert.equal(await page.locator(".app-header .brand-tagline").innerText(), "Explore & preserve IPFS content");
+  assert.equal(await page.locator("#preview-source, #pin-entry-intro").count(), 0);
   assert.equal(await page.evaluate(() => typeof window.ethereum), "undefined");
-  const browse = el("pin-entry-intro").getByRole("link", { name: /browse community requests without a wallet/i });
-  assert.equal(await browse.getAttribute("href"), "#explore");
-  await browse.click();
+  await el("explore-tab").click();
   await el("community-feeds").waitFor();
   assert.equal(await el("explore-tab").getAttribute("aria-selected"), "true");
   await el("pin-tab").click();
@@ -129,7 +128,7 @@ for (const enabled of [false, true]) test("public guest navigation and community
   assert.equal(await el("publication-step-progress").getAttribute("max"), "3");
   await el("my-requests-tab").click();
   await el("settings-button").click();
-  assert.match(await el("local-companion-connection").innerText(), /No public installer/);
+  assert.match(await el("local-companion-connection").innerText(), /cannot access your IPFS node.*Settings → Downloads/);
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.activeElement.id), "settings-button");
   await el("pin-tab").click();
@@ -165,7 +164,8 @@ for (const enabled of [false, true]) test("public guest navigation and community
   await el("storage-tab").click();
   await el("storage-personal-tab").click();
   assert.equal(await el("setup-title").innerText(), "Connect my node");
-  assert.match(await el("setup-explain").innerText(), /in development/);
+  assert.match(await el("setup-intro").innerText(), /You can follow this guide without either app/);
+  assert.ok(await el("download-connect").isDisabled());
   await el("storage-preview").click();
   await el("storage-amount").selectOption("custom");
   await el("custom-storage-amount").fill("0");
@@ -231,14 +231,24 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
   // document and icon to settle before measuring walkthrough navigation.
   await page.waitForLoadState("networkidle");
   const guide = el("node-walkthrough");
-  const availability = el("connect-availability");
-  await availability.locator("summary").press("Enter");
+  const availability = el("settings-downloads");
+  const originalURL = page.url();
+  await el("setup-connect-download").press("Enter");
+  assert.ok(await availability.evaluate(d => d.open && d.querySelector("summary") === document.activeElement));
+  assert.equal(page.url(), originalURL);
   assert.match(await availability.innerText(), /No public installer yet/);
   assert.match(await availability.innerText(), /Windows 11 x64/);
-  assert.match(await availability.innerText(), /Windows Start[\s\S]+Compare the new tab’s address and code[\s\S]+already have an approved tab/);
+  assert.match(await availability.innerText(), /Development version 0\.9\.37\.49.*Installer size pending verification/);
+  assert.equal(await el("download-connect").getAttribute("href"), null);
+  assert.ok(await el("download-connect").isDisabled());
+  assert.equal(await availability.locator("a").count(), 1);
+  assert.equal(await availability.locator("a").getAttribute("href"), "https://docs.ipfs.tech/install/ipfs-desktop/");
+  assert.equal(await availability.locator("a[download],form,input,[onclick]").count(), 0);
+  await availability.locator(".help-topic summary").press("Enter");
+  assert.match(await availability.innerText(), /Windows Start[\s\S]+Compare the new tab’s address and code/);
   assert.match(await availability.innerText(), /SHA-256/);
-  assert.equal(await availability.locator("a,button,input").count(), 0);
-  await availability.locator("summary").press("Enter");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "setup-connect-download");
   const readState = () => page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
   const saved = await readState();
   const requests = [];
@@ -256,7 +266,9 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
       assert.equal(await el("setup-back").isVisible(), index > 0);
       assert.equal(await el("setup-install").isVisible(), [1, 2].includes(index));
       assert.equal(await el("setup-summary").isVisible(), index === 5);
-      assert.equal(await guide.locator("a,form,input,#setup-access,#setup-connect-download").count(), 0);
+      assert.equal(await guide.locator("a:not(#setup-intro a,#setup-install-downloads),form,input,#setup-access").count(), 0);
+      assert.equal(await el("setup-install-downloads").getAttribute("href"), "#settings-downloads");
+      assert.equal(await guide.locator("#setup-intro a:visible").count(), index === 0 ? 2 : 0);
       assert.equal(await page.locator("#storage-dashboard[open]").count(), 0);
       assert.ok(await el("storage-dashboard").isHidden());
       assert.equal(await el("personal-access-heading").innerText(), "MOOP Access");
@@ -264,7 +276,8 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
       assert.equal(await el("personal-access").getByRole("button", { name: "Connect Wallet" }).count(), Number(enabled));
       if (index) assert.equal(await page.evaluate(() => document.activeElement.id), "setup-title");
       if (index === 0) {
-        assert.match(await el("setup-explain").innerText(), /in development/);
+        assert.equal(await el("setup-intro").textContent(),
+          "IPFS Desktop runs your node. PinHive Connect securely connects it to PinHive. You can follow this guide without either app.");
         assert.ok(await guide.evaluate(node => {
           const actions = node.querySelector(".setup-actions").getBoundingClientRect();
           const items = node.querySelector("#setup-instructions").getBoundingClientRect();
@@ -283,6 +296,14 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
       if ([1, 2].includes(index)) {
         await el("setup-install").locator("summary").press("Enter");
         assert.ok(await el("setup-install-help").isVisible());
+        if (index === 2 && [320,1440].includes(width)) {
+          await el("setup-install-downloads").press("Enter");
+          assert.ok(await availability.evaluate(d => d.open && d.querySelector("summary") === document.activeElement));
+          assert.ok(await el("download-connect").isDisabled());
+          await page.keyboard.press("Escape");
+          assert.equal(await el("setup-title").innerText(), title);
+          assert.equal(page.url(), originalURL);
+        }
         assert.ok(await guide.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
       }
       if (index < 5) await el("setup-next").press("Enter");
@@ -388,6 +409,53 @@ async function advanced(page, id) {
 
 const stored = (page, key = APP_CONFIG.requestStorageKey) => page.evaluate(k => localStorage.getItem(k), key);
 const message = (page, selector, text) => page.locator(selector).filter({ hasText: text }).waitFor();
+
+test("public Inspect CID keeps validation free and offers local inspection only after verification", async t => {
+  const open = await accessProfile(t, true);
+  const { page } = await open();
+  const fixture = await syntheticProvider(page, 10n ** 18n, true);
+  fixture.address = null;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(site + "/#pin");
+  const input = page.locator("#cid-input");
+  const inspect = page.getByRole("button", { name: "Inspect CID", exact: true });
+  // A raw block cannot have descendants. A generated UnixFS directory can.
+  await input.fill("ipfs://" + FOUNDING_PUBLICATION_SOURCE.checkpoint + "/guide/index.html");
+  await inspect.press("Enter");
+  await message(page, "#pin-cid-message", "This viewer requires a supported SHA-256 block or UnixFS path");
+  assert.equal(await page.locator(".viewer-import, #moop-dialog[open]").count(), 0);
+  const { website } = await import("./viewer-fixture.mjs");
+  const { root, car } = await website();
+  const target = "ipfs://" + root.cid + "/site/picture.png";
+  await input.fill(target);
+  await inspect.press("Enter");
+  await message(page, "#pin-cid-message", "Choose a viewing option");
+  assert.equal(await page.locator(".viewer-import, #moop-dialog[open]").count(), 0);
+  assert.equal(fixture.connections ?? 0, 0);
+  await page.locator("#storage-tab").click();
+  await page.locator("#storage-personal-tab").click();
+  const access = page.locator("#personal-access button");
+  await access.click();
+  await message(page, "#personal-access", "Sign a message");
+  await access.click();
+  await message(page, "#personal-access", "MOOP Verified");
+  await page.locator("#pin-tab").click();
+  await input.fill(target);
+  await input.press("Enter");
+  assert.equal(await page.locator(".viewer-import").count(), 0);
+  await inspect.press("Enter");
+  await message(page, "#pin-cid-message", "Choose a local archive");
+  assert.ok(await page.locator(".viewer-import select").evaluate(el => el === document.activeElement));
+  assert.ok(await page.locator(".viewer-import input").isEnabled());
+  await page.locator(".viewer-import input").setInputFiles({
+    name: "generated.car", mimeType: "application/octet-stream", buffer: car
+  });
+  await page.getByRole("img", { name: "picture.png" }).waitFor();
+  await message(page, ".static-viewer h4", "/site/picture.png");
+  await message(page, ".static-viewer", "Pin status unverified.");
+  assert.equal(await input.inputValue(), target);
+  assert.deepEqual([fixture.connections, fixture.proofs, fixture.attempts, fixture.unexpected], [1, 1, 0, 0]);
+});
 
 test("MOOP Access offline guards dashboard and signing through changes and revocation", { timeout: 60000 }, async t => {
   const open = await accessProfile(t, true);

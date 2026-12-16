@@ -177,7 +177,7 @@ function assertWalletFree(path, bytes, version, retainedPrimary = false) {
       "ccc0b1261ffc9122609566853910e8746411d311856c751f4e49d1521bb62b63" :
       version === "0.9.35" || version === "0.9.36" || retainedPrimary ?
       "74704cc434cc9720534958b571325a860aef51361e46c88c2a904d43bcd1a2f2" :
-      "fed2faed436b25917699342ee1603ec0ba9c78177e731395b1b7028bd119ac05";
+      "049a9698427535574365d05687212ba7dd690ea9c14129905174c8fc63d28691";
     if (createHash("sha256").update(bytes).digest("hex") !== guestDigest)
       throw Error("Review the public guest adapter for this release.");
   }

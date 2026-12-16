@@ -12,9 +12,8 @@ function initializeGuestGuide(dashboard) {
   const steps = [
     {
       label: "Get started", title: "Connect my node",
-      explain: "IPFS Desktop runs your node. PinHive Connect is in development. You can follow this guide without either app.",
-      items: ["Today · Plan a contribution here or pin manually in IPFS Desktop.",
-        "In this guide · Learn to verify your node and choose what to share."],
+      items: ["Plan a contribution here or pin files yourself in IPFS Desktop.",
+        "Learn how to verify your node and choose what to share."],
       next: "Start walkthrough"
     },
     {
@@ -25,10 +24,10 @@ function initializeGuestGuide(dashboard) {
     },
     {
       label: "Connect", title: "Open PinHive Connect",
-      explain: "PinHive Connect is in development. There’s no public installer yet.",
+      explain: "There’s no public installer for PinHive Connect yet. You can continue the walkthrough.",
       items: ["Once available, open Connect on the computer running IPFS Desktop.",
         "Choose Set up my node in Connect."],
-      help: "See PinHive Connect for Windows below for requirements and release status. This guide cannot install or start the app."
+      help: "Check Settings → Downloads for Windows requirements and availability. This guide cannot install or start the app."
     },
     {
       label: "Verify node", title: "Verify your node",
@@ -66,6 +65,7 @@ function initializeGuestGuide(dashboard) {
   const title = field("h1", "title");
   title.tabIndex = -1;
   title.setAttribute("aria-describedby", position.id);
+  const intro = document.getElementById("setup-intro");
   const explain = field("p", "explain");
   const list = field("ul", "instructions");
   const install = field("details", "install");
@@ -80,10 +80,10 @@ function initializeGuestGuide(dashboard) {
   const next = field("button", "next", null, "button button-primary");
   back.type = next.type = "button";
   actions.append(back, next);
-  card.append(kicker, progress, position, title, explain, list, install, summary, actions,
+  card.append(kicker, progress, position, title, intro, explain, list, install, summary, actions,
     element("p", "This guide can’t detect apps, connect to your node or grant access.", "setup-note"));
   guide.append(card, element("p", "Volunteering and safety controls are free. Your personal dashboard requires MOOP Access.", "setup-foot"));
-  document.getElementById("connect-availability").before(guide);
+  dashboard.before(guide);
 
   let index = 0;
   const labelHelp = () => {
@@ -95,7 +95,9 @@ function initializeGuestGuide(dashboard) {
     bars.forEach((bar, i) => { bar.className = i < index ? "done" : i === index ? "current" : ""; });
     position.textContent = step ? `Step ${index + 1} of ${steps.length} · ${step.label}` : "Walkthrough complete · 5 of 5";
     title.textContent = step?.title ?? "Setup summary";
-    explain.textContent = step?.explain ?? "This tab has no access to your IPFS node, even with MOOP Verified. Anyone can make a storage plan here.";
+    intro.hidden = index !== 0;
+    explain.hidden = index === 0;
+    explain.textContent = step ? step.explain ?? "" : "This tab has no access to your IPFS node, even with MOOP Verified. Anyone can make a storage plan here.";
     list.hidden = !step;
     list.replaceChildren(...(step?.items ?? []).map(text => element("li", text)));
     install.open = false;
@@ -134,9 +136,9 @@ export function initializeLocalPinning({ openManual }) {
   document.documentElement.dataset.publicSite = "true";
   get("local-companion-summary").textContent = "No node access";
   get("local-companion-connection").textContent =
-    "PinHive Connect is in development. No public installer is available. This site cannot access your IPFS node. " +
-    "If you have an approved build, start IPFS Desktop, then choose Connect to PinHive in the app. " +
-    "Use the new local tab. Approve in Connect only if the address and code match. See Storage → Personal for setup.";
+    "This site cannot access your IPFS node. Open IPFS Desktop to manage files and pins. " +
+    "With PinHive Connect, choose Connect to PinHive and use the new tab. Approve only if the address and code match. " +
+    "See Storage → Personal for setup and Settings → Downloads for availability.";
   get("companion-connection").querySelector(".peer-details").hidden = true;
   get("kubo-storage").hidden = true;
   get("share-community-feed").textContent = "Prepare publication";

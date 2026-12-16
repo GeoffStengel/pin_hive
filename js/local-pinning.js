@@ -97,10 +97,10 @@ async function readCompanionResponse(response, rawLimit) {
 }
 
 async function companionCall(path, { data, snapshot, token, deadline = shortDeadline, cancellation, quiet = false, rawLimit } = {}) {
-  const headers = {};
+  const headers = new Headers();
   const bodyToSend = snapshot ?? (data ? JSON.stringify(data) : undefined);
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (bodyToSend !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (bodyToSend !== undefined) headers.set("Content-Type", "application/json");
   let response;
   let body;
   const timeout = AbortSignal.timeout(deadline);
@@ -217,7 +217,7 @@ function initializeNodeGuide() {
   const steps = [
     {
       label: "Get started", state: "Not connected", title: "Connect my node",
-      items: ["Install or open both apps on this PC.", "Verify your node, then compare codes before sharing."],
+      items: ["Check Settings → Downloads for app availability.", "Verify your node, then compare codes before sharing."],
       next: "Start setup"
     },
     {
@@ -230,7 +230,7 @@ function initializeNodeGuide() {
       label: "Connect", state: "Open the app", title: "Open PinHive Connect",
       explain: "Open PinHive Connect on this PC or restore it from the tray.",
       items: ["Select Check IPFS Desktop if needed.", "Choose Set up my node. Already verified? Skip ahead to authorization."],
-      install: "Connect is currently available for local testing only. If you have an approved build, keep its files together and open PinHiveConnect.exe. There is no public installer yet."
+      install: "There’s no public installer yet. Check Settings → Downloads for Windows requirements and availability."
     },
     {
       label: "Verify node", state: "Check identity", title: "Verify your node",
@@ -250,13 +250,6 @@ function initializeNodeGuide() {
   const back = get("back");
   const next = get("next");
   const access = get("access");
-  const connectDownload = get("connect-download");
-  const downloadNote = get("download-note");
-  function showDownloadNote(show) {
-    downloadNote.hidden = !show;
-    connectDownload.setAttribute("aria-expanded", String(show));
-  }
-  connectDownload.addEventListener("click", () => showDownloadNote(downloadNote.hidden));
   if (document.getElementById("connect-trial-website")) {
     // The packaged site's status client owns the tab-local access popover.
     access.setAttribute("aria-haspopup", "dialog");
@@ -276,7 +269,6 @@ function initializeNodeGuide() {
     const title = get("title");
     title.textContent = step.title;
     get("intro").hidden = index !== 0;
-    showDownloadNote(false);
     get("explain").hidden = index === 0;
     get("explain").textContent = step.explain ?? "";
     get("instructions").replaceChildren(...step.items.map(text => {

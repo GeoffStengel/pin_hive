@@ -1,5 +1,141 @@
 # PinHive development handoff
 
+## December 15 · Current candidate status
+
+**Offline development GO. Private builds, Windows execution, installer, protocol registration, beta and production distribution NO-GO. Gate B deferred and unpassed. Public release HOLD.** Feature freeze active. The primary laptop trial remains suspended.
+
+| Item | Current evidence |
+|---|---|
+| Development | Wallet-enabled 0.9.37 and Connect .49 after master `01d1b0a`. Aligned wallet actions. Settings → Downloads is the sole Connect control and remains unavailable. Use `bash tools/preview.sh themes guest` from master for the Personal guide, or `bash tools/preview.sh themes` for the synthetic verified preview. Four circles remain preview-only. |
+| Historical private builds | Both nine-file `114522d8e74855a7` folders are preserved, reproducible and statically checked. They predate current changes and have no native acceptance. |
+| Active approvals | Historical 60-source, policy, 49-asset and raw vendor notice pins unchanged. The first private folder needs all four values reviewed. Later MSIX checks also pin a mixed-ending normalizer. |
+| Proposed next folder | [Final LF commitments and all changed embedded routes](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal). Two matching clean reconstructions. Use a new output ID. No candidate built. Review a version change separately. |
+| Website | Last local Pages evidence is 0.9.31 at `17adc9e` on both gh-pages refs. Actual live version was not queried. Current development and retained release artifacts are separate. |
+| Publication | [Owner-local guard](RELEASE.md#local-publication-guards) active in the common hooks directory of master and gh-pages. Both entry points and all three pinned modules verified. No remote settings change. Both production selectors deny Pages. |
+
+Next decisions are independent review against the owner's exact revision and approval of [five digest values at eight locations](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal) for revalidation only. Keep private builds, isolated Windows execution and disposable Kubo authorization separate. PH-01 and PH-02 remain High. The old 187-path review catalog needs separate review for the new guard files.
+
+### First installable candidate preparation · 15 December
+
+Master and index remain at `01d1b0a`. The owner controls the pending checkpoint. Two independent LF source reconstructions and PowerShell comparison agreed on the proposed Windows commitments. The [preparation and acceptance instructions](../connect/packaging/WINDOWS.md#first-installable-candidate-preparation) supersede the previous folder and package directions. Preserve retained .49 builds. Current proposals include the unified viewer, 49 embedded routes (1,125,124 bytes) and a 47-file wallet website (986,174 bytes).
+
+**What changed.** Inspect CID now keeps a nested path and guides an explicit choice of local cache, network retrieval or file selection according to eligibility and available capabilities. Enter remains validation only. No automatic fetch, wallet action or pin. Personal installation help, connection settings and Getting started lead to Settings → Downloads. The Windows development version, unavailable installer and pending size are separate. The official Desktop link remains active. No public download channel has been authorized.
+
+The disposable intent driver referred to a missing variable after the coordinator split. Six initial tests failed. Both challenge and execution now consult the shared operation lease, including while observation drains. The fixed-content driver stays outside the package. Source for all three worker bootstraps drops file permission after reading and hashing the approved buffer. Owner-mediated reads additionally reject a network-enabled process. The operational server still needs network permission for loopback. Test the actual permissions, listeners, ACLs, process identity and exit under PH-02. Test daemon cache misses, cancellation, imports under GC and independent full readback under PH-01.
+
+The unsigned lab description now accurately states that content is disabled. VerifyOnly keeps the package open through hash and block checks. The private49 notice comparison is isolated from historical and signed staging. Vendor notice generation now emits LF on regeneration. No existing notice, signer or approval pin changed. Channel comparisons return verified display fields and retain the latest successful check time. A separately reviewed signed-package construction and delivery path is still required.
+
+**Earlier source tests.** 95 distinct selected source and offline cases, 94 passed, one failed and zero reported skips. The 26 pinning cases passed after repair, 29 owner and CAR cases passed, 20 website inventory, release and viewer cases passed, and 19 of 20 release-record cases passed. The original source pin refused the revised tree at `connect/tests/release-record.mjs:139`. Independent checks also refused the embedded changes. The dependent distribution packet and all native or live cases were excluded. The first browser preflight stopped while Desktop and Kubo were active. The owner subsequently closed Desktop normally.
+
+**Edge retest.** The standard runtime and Bitdefender service checks passed before and after testing. Edge 158.0.4370.61 under interception passed 67 distinct cases after corrections, with zero failures, cancellations or skips. This comprises 47 developer and signed fixture cases, 11 theme and layout tests and nine public profile cases using in-memory files. No real credentials, wallet, companion process or node. Both listener cases remain excluded.
+
+- Enter validates only. Inspect CID preserved the nested path and did not initiate retrieval or a wallet prompt. Guest and insufficient-balance visitors received guidance. The public and unpaired verified tabs focused the format selector and verified the selected nested PNG from a generated CAR. The paired fixture focused cache inspection and required separate actions and consent for cache and network reads. Nested inspection did not authorize preservation of the root.
+- An initial assertion incorrectly expected format focus in the protected preview. The preview now explains the file restriction in the status message too. Tests require disabled inputs and Close viewer focus there. A new public case initially used a raw block as a directory. The test now verifies refusal of that path and uses a UnixFS fixture for success.
+- Expanding Getting started exposed a 21 px Desktop link. It now shares the 44 px minimum installation target. Settings, Help and Personal keep the route and reach Downloads with Connect disabled. Both public profiles passed 140 guest and 96 walkthrough layout checks in total. All four preview themes passed 11 widths from 320 to 1920 px plus the viewer's 568 × 320 and 844 × 390 landscape cases. Inspect CID covered 52 combinations and folder, file and site views covered 156. Lowest sampled palette contrast was 6.20 to 1.
+- The CSS correction changed the embedded and public inventories. The current [proposed values](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal) supersede the pre-retest proposal. Active build pins are unchanged.
+
+**Resume.** Owner review of 33 pending paths, including the two new publication guard files. Reconcile the committed LF blobs, obtain approval for the eight substitutions only and rerun package checks. No private build, signing, real Kubo work or launch on the primary laptop.
+
+### Unified Content Viewer · 15 December
+
+Run `bash tools/preview.sh themes directory` from the application root. Use [the preview tour](RELEASE.md#synthetic-moop-preview) for the generated files and sites. All four palettes remain experimental. The protected viewer keeps a bounded history within one verified archive. Details moves below the content on phones. Failed clipboard writes expose the complete CID for manual selection. Downloaded files are untrusted even if their CID matches.
+
+| Capability | Implemented and exercised | Outstanding evidence |
+|---|---|---|
+| CID inspection and integrity | Free syntax checks. MOOP-protected single-block and CAR verification, root and descendant checks, path validation, cancellation and malformed content tests. | Independent review and production content qualification. |
+| Browsing and preview | Edge opened generated nested folders, static sites, source, text and selected raster profiles. The trusted parent owns navigation. No active document, PDF or office renderer. | Real content diversity and decoder limits on target devices. |
+| Save file | Two actual Edge downloads matched original generated bytes, including repeated UnixFS parts and unsupported binary data. Fresh eligibility and trusted user action required. | Files over 2 MiB remain metadata only. The interactive preview blocks saves. No folder extraction or ZIP export. |
+| Cache and retrieval | Signed browser requests, separate grants, owner transport, staged bytes and verification with controlled responses. | PH-01 High. Prove cache misses, actual network behavior, cancellation and independent verification on disposable Kubo. |
+| Preservation and status | Preserve selects the current CID. Separate review, complete directory CAR, recursive import, pin status, independent readback, receipt loss and recovery exercised in fixtures. A CID check alone always leaves status unverified. | No accepted real pin. Prove import under GC, recursive coverage and restart reconciliation. |
+| Allowances | Reservations, duplicate prevention, interrupted accounting, capacity refusal and monitoring separated in source tests. | Measure actual disk and traffic. No daemon-wide hard cap or control over unrelated Desktop activity. |
+| Desktop, pairing and native approval | Source checks and signed embedded sessions. Public website retains app-first instructions. | PH-02 High. Prove Windows ownership, confinement, enrollment, consent and revocation. Public HTTPS cannot directly pair. No registered launch handler. |
+| Installer and authenticated updates | Official Desktop guide, disabled Connect download and two website profiles exercised. Update record and rollback validation use fixtures. | No current installer, trusted signing, update delivery, uninstall or independent release approval. |
+
+**Evidence.** 120 distinct selected tests, 119 passed, one failed, zero reported skips. Edge 158.0.4370.61 passed 33 integrated cases and four intercepted public cases. The new grid, file and website checks covered four themes at 11 widths (320–1920) and two short landscapes, 156 combinations with Details open, reduced motion, 44 px targets and overflow checks. Keyboard order now includes Back. Connect and CAR fixtures passed 45/45. Viewer, distribution, release and publication checks passed 20/20. Release records passed 17/18. The exact Windows package check at `connect/tests/release-record.mjs:125` refused unreviewed inputs. A separate negative check confirmed both source and route refusal. The combined distribution packet depends on the same blocked plan and was excluded. Legacy service-launching cases, packaged Windows tests, real IPFS and real wallets remain outside this run. Zero new native or real-infrastructure acceptances.
+
+**Measurements.** One local Edge run with a warm browser took 2,997 ms to initialize the intercepted preview, 100 ms to open README.txt and 181 ms to show the static frame including automation. At 1440 × 940 the frame measured 798 × 628 CSS pixels, 550 × 628 with Details. At 390 × 844 it measured 344 × 572, with Details below. Frame dimensions include content below the fold. Nine warm parser checks gave a median 3.619 ms for a 64-block 263,504-byte CAR and 0.882 ms for a 262,144-byte raw payload in a CAR. These timings exclude live retrieval. The thumbnail test observed zero new requests. It processes up to six images among twelve files, within 2 MiB. The wallet site is 983,595 bytes and the embedded site is 1,122,545 bytes. See the [current hashes](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal).
+
+**Next.** The verifier has no network permission. The serving worker needs network permission for loopback. Its module restrictions do not demonstrate OS-enforced isolation. Keep the original approval pins until owner review. Follow the [witnessed sequence](CONNECT_OPENING_REVIEW.md#witnessed-sequence) for two later builds, restricted startup and a separately approved disposable node. The restricted candidate cannot perform a real pin. Require new qualified content inputs before any such exercise.
+
+Changed in this pass — `css/style.css`, `js/script.js`, `js/ui.js`, `js/viewer.js`, `tools/preview-access.mjs`, `tests/browser.test.mjs`, `tests/distribution.test.mjs` and the CHANGELOG, CONNECT_OPENING_REVIEW, DEVELOPMENT_HANDOFF and RELEASE documents. The ignored local SECURITY notes were also corrected. Screenshots remain outside the repository. No dependencies, native binaries, approvals or publication settings changed.
+
+The 130-path Connect source allowlist and preview runtime and service preflight passed. Both installed hooks and module copies matched. Master accepted the unchanged index, Pages refused publication and both rejected the invalid push destination. The separate scan of all 24 pending paths passed on raw and LF forms. The 187-file review scan retained the known synthetic URL finding in the diagnostic tests. The public profile checks reported no such finding. No security setting changes or external requests were needed.
+
+### Content Viewer layout · 15 December (earlier checkpoint)
+
+Run `bash tools/preview.sh themes` from the application root under the [offline preview rules](RELEASE.md#synthetic-moop-preview). Append `PinHive` or `MOOP` for an isolated synthetic website. The tagline is below the brand. Pin starts with a visually hidden heading and the CID form. The operator notice now shares the status area. The palette wraps to another row below 390 px in the public preview. Static text and directories use workspace scrolling, while isolated sites keep a separate sandbox. Large content and small displays still require scrolling. The preview and production profiles remain separate.
+
+Edge 158.0.4370.61, Quantum Hive, same synthetic verified state and initial scroll. The first two columns measure the top edge in CSS pixels from the viewport top. The final column measures the height of the sandbox for the generated PinHive site, including the portion below the fold.
+
+| Viewport | CID input before → after | Viewer heading before → after | Static frame height before → after |
+|---|---:|---:|---:|
+| 320 × 568 | 315 → 232 | 430 → 347 | 239 → 296 |
+| 360 × 800 | 266 → 232 | 381 → 347 | 336 → 528 |
+| 375 × 812 | 259 → 225 | 374 → 340 | 341 → 540 |
+| 390 × 844 | 260 → 182 | 375 → 297 | 354 → 572 |
+| 430 × 932 | 263 → 187 | 378 → 302 | 391 → 660 |
+| 768 × 1024 | 366 → 283 | 431 → 348 | 430 → 628 |
+| 844 × 390 | 226 → 132 | 291 → 197 | 164 → 224 |
+| 1024 × 768 | 324 → 230 | 389 → 295 | 323 → 496 |
+| 1366 × 768 | 324 → 230 | 389 → 295 | 323 → 496 |
+| 1440 × 900 | 324 → 230 | 389 → 295 | 378 → 628 |
+| 1920 × 1080 | 394 → 300 | 459 → 365 | 454 → 628 |
+
+Across 90 distinct selected cases after targeted reruns, 89 passed, one failed and none were skipped. Edge passed 40 integrated and four public cases. The 56 theme and viewport combinations checked the tagline, status notice and initial viewer position. Thirteen additional widths checked actual embedded assets in an intercepted unpaired tab without theme CSS. Sampled minimum text contrast was 6.89, 6.37, 6.22 and 6.20 to 1 in selector order. The theme tooltip initially blocked wallet clicks in the narrow Connect header. Moving it below the controls and preventing pointer interception fixed this on two reruns. One guest fallback test timed out waiting for the Founding Hive evidence during concurrent runs. Both public variants passed on a separate rerun with unchanged timeouts. Cause unconfirmed.
+
+Offline Connect and CAR checks passed 16/16. Distribution and release checks passed 12/12. Release records passed 17/18 with the expected approval failure at `connect/tests/release-record.mjs:125`. Current embedded proposal starts `b7d9a545eba56a83`. See the [final source and route table](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal). Reconcile against the owner's committed blobs before requesting any pin edits. No native application, installer, production provider or live IPFS operation was run. The packaged browser-status test was updated for CID entry and remains execution-deferred.
+
+This pass edited `index.html`, `css/style.css`, `js/script.js`, `tools/preview-access.mjs`, `tests/browser.test.mjs`, `tests/public-candidate.test.mjs`, `tests/distribution.test.mjs`, `connect/tests/browser-status.mjs` and the CHANGELOG, CONNECT_OPENING_REVIEW, DEVELOPMENT_HANDOFF and RELEASE documents. No new files or dependencies.
+
+### Compact Pin and Windows review · 15 December (earlier checkpoint)
+
+Use the fourth circle for Bloom Hive. Aqua carries the workspace, lemon marks the current selection and pink emphasizes actions. The first three palettes and approved wording remain unchanged. Shared Pin spacing reaches the actual website. Preview-only art now occupies 100 × 48 CSS px without a reserved row, hidden below 760 px wide or 541 px tall. Screenshots are outside public sources.
+
+Edge 158.0.4370.61 measured the top edge in CSS pixels from the viewport top at initial scroll using the same Quantum Hive fixture, including its offline notice. Smaller values mean the element moved upward.
+
+| Viewport | CID input before → after | Content Viewer heading before → after |
+|---|---:|---:|
+| 320 × 568 | 378 → 315 | 502 → 430 |
+| 375 × 812 | 295 → 259 | 419 → 374 |
+| 390 × 844 | 295 → 260 | 419 → 375 |
+| 430 × 932 | 295 → 263 | 419 → 378 |
+| 768 × 1024 | 439 → 366 | 513 → 431 |
+| 844 × 390 | 297 → 226 | 371 → 291 |
+| 1024 × 768 | 402 → 324 | 476 → 389 |
+| 1366 × 768 | 402 → 324 | 476 → 389 |
+| 1440 × 900 | 402 → 324 | 476 → 389 |
+| 1920 × 1080 | 472 → 394 | 546 → 459 |
+
+At 320 × 568 the heading ends at 474, above the navigation at 505. In 844 × 390 landscape it ends at 335, exactly at the navigation. Lower content still scrolls. The new 56-case geometry matrix checks text clearance, art visibility, the offline notice and viewer position. The existing 11-width coverage includes touch targets, centering, overflow, navigation, reduced motion, dialogs, keyboard and synthetic wallet states. Minimum sampled text token contrasts in selector order were 6.89, 6.37, 6.22 and 6.20 to 1. In Bloom, CID text and placeholder measured 13.69 and 8.69 against the field. The 3 px keyboard outline measured 9.86 against that fill. Sampled checks only.
+
+Selected results across 98 tests were 97 passed, one failed, zero skipped. Edge passed 19 integrated and two public guest tests including 140 public layout checks. Offline owner, CAR and monitoring passed 47 of 47. Distribution and release passed 12 of 12. Release records passed 17 of 18. The existing package plan still fails at `connect/tests/release-record.mjs:125` on unapproved source. Both historical source and embedded asset criteria independently refused. The new source test verifies disabled Desktop capabilities through the native entry points. No Kubo behavior, Windows enforcement or installation was witnessed.
+
+The latest 49-route proposal starts `e93dfea4ee6edb4a`. See the exact [approval table, package distinction and target requirements](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal). The staged and committed inputs must be compared by the owner after the checkpoint. Use exact LF blobs for build review. Keep both historical folders, the old review catalog and all existing approvals unchanged until separately authorized. The two new guard files are currently untracked and must be included in the owner's intended 22 paths.
+
+This pass edited `css/style.css`, `tools/preview-access.mjs`, `tests/browser.test.mjs`, `tests/distribution.test.mjs`, `connect/tests/archive.mjs` and four docs (CHANGELOG, CONNECT_OPENING_REVIEW, DEVELOPMENT_HANDOFF and RELEASE). No added production dependency, CSP change or activation.
+
+### Earlier wallet and installation guidance
+
+**15 December · Final website polish.** The guest adapter initially stopped both public profiles at the old digest. After owner approval only the current guest digest changed. The shared release module and its two installed hook checks were synchronized and verified. No Windows approval, Git configuration or Pages selection changed. Both worktrees rejected the invalid push destination. The real empty master index passed and Pages refused without approval.
+
+Final results across 206 distinct selected cases after focused retries were 205 passes, one failure and zero skips. Edge covered 57 integrated and eight public cases. Source CAR, owner and release records passed 96 of 97. All 14 readings, 18 hook and Pages, and 12 release and distribution checks passed. The historical Windows plan still rejects the source at `connect/tests/release-record.mjs:125`. Independently checked refusal of the historical embedded digest. Eight edited JS files parsed and the 130-path Connect check passed.
+
+All 22 pending development files passed the installed publication rules in working and LF form. The local adapter now uses the standard Headers API. The final related Edge run passed eight of eight including five additional pairing and node cases. Its final embedded commitment begins with `1d5a872609d3f027`. Prior Windows commitments remain unapproved for the changed bytes.
+
+Four palettes passed eleven widths for public setup and Settings, plus four widths for wallet actions and unpaired Connect keyboard navigation. Revised obsolete expectations for the old introduction and terminal command. Retested the disconnect notice after immediate reconnection. External links were checked offline with navigation intercepted. Temporary screenshots stayed outside the repository. The separately packaged browser-status fixture was updated and syntax checked only. No live Kubo, real wallet, native execution, installer or online endpoint tests.
+
+### Earlier four-theme selection
+
+**15 December · Four themes and guard activation.** 160 selected automated tests passed, zero failures or skips. Edge passed 44 targeted cases and eight public cases. CAR, source and Pages tests passed 89, release and distribution eleven, publication guards eight. One additional installed-hook exercise checked clean and rejected synthetic objects, including a reverted outgoing secret. No publication. Current preview tests cover 44 palette/width combinations and 20 short-screen combinations. The four choices remain development-only. Historical packaging, new executables, live services and deployment are excluded. Evidence and proposals are in the [opening review](CONNECT_OPENING_REVIEW.md#publication-and-preview-evidence).
+
+**Additional package regression.** The existing release-record suite added 17 passes and one blocking failure at the unapproved source commitment. It also checks the clean MSIX normalizer pin after that point. See the [combined gate](CONNECT_OPENING_REVIEW.md#additional-raw-file-checks-before-approval). Combined selected suites had 177 passes, one failure and no skips, plus the separate installed-hook exercise. The installed guard accepted all 15 pending development paths in working and LF form before staging. Both historical asset and source approvals refused the new inputs. The Connect source allowlist accepted 130 paths.
+
+### Prior three-theme selection
+
+**Final selection** · 160 distinct passes, zero failures or skips. Edge ran 43 targeted browser cases, one diagnostics case and eight public cases. The offline CAR, native source and Pages suites passed 89 cases, disposable hook tests eight, and release/distribution selection eleven. Historical packaging, new native execution, live hosting and production services were excluded. The existing synthetic URL in the diagnostics redaction fixture remains a review flag. No credential match in either public profile.
+
+### Earlier checkpoints and retained evidence
+
 ## December 15 · Mobile comparison
 
 Run `bash tools/preview.sh themes` from the app root in Git Bash. See [preview instructions](RELEASE.md#synthetic-moop-preview). The three palettes, touch layouts and selector are confined to offline preview and synthetic tests. Owner design choice pending. No distributed assets, authority, approval pins or build proposals changed. Windows qualification remains the priority. The [opening review](CONNECT_OPENING_REVIEW.md) and its NO-GO decisions still apply. Gate B deferred and unpassed. Public release on HOLD.

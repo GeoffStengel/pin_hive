@@ -38,6 +38,8 @@ export function operationWindow({ intent, start, deadline }, controls, current, 
 }
 // One coordinator across page sessions and restart probes in this worker.
 let active = false;
+// Challenge creation must respect the same lease as dispatch and observation.
+export function operationActive() { return active; }
 export async function coordinate(current, fixture, action) {
   requireState(!active && current() === true, "Operation unavailable");
   active = true;

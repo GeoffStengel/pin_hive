@@ -23,8 +23,43 @@ test("distribution preview profiles contain no flagged paths or credential patte
     assertNoPrivateReleasePaths([...files.keys()]);
     for (const [name, bytes] of files) {
       assert.deepEqual(riskCategories(bytes.toString("utf8")), [], profile + " " + name);
-      assert.doesNotMatch(bytes.toString("utf8"), /pinhive-connect:|previewOpening|modelOpening|preview-palettes|pinhive\.preview\.palette|Quantum Hive|Cyber Forest|Digital Network/i);
+      assert.doesNotMatch(bytes.toString("utf8"), /pinhive-connect:|previewOpening|modelOpening|preview-source|preview-palettes|pinhive\.preview\.palette|Quantum Hive|Cyber Forest|Digital Network|Daylight Hive|Bloom Hive|#(?:f9f871|c0fdfb|ff6f91)\b/i);
     }
+  }
+});
+
+test("all website inventories show only the official Desktop guide and an unavailable Windows candidate", async () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const { localEntries } = await import("../connect/website/package-local.mjs");
+  const policy = JSON.parse(await readFile(new URL("../connect/packaging/operational.json", import.meta.url)));
+  assert.equal(policy.production, false);
+  for (const profile of [primary, fallback, "embedded"]) {
+    const html = (profile === "embedded" ? (await localEntries()).get("/")[1] :
+      (await releaseContents(root, APP_VERSION, profile)).get("index.html")).toString("utf8");
+    const downloads = html.split('id="settings-downloads"')[1].split("</section>\n    </details>")[0];
+    assert.equal(html.split('id="download-connect"').length, 2);
+    assert.ok(downloads.includes("Windows 11 x64 · Development version " + policy.assembly));
+    assert.match(downloads, /Installer size pending verification/);
+    assert.match(downloads, /<button type="button"[^>]*id="download-connect"[^>]* disabled>Download for Windows · Unavailable/);
+    assert.deepEqual([...downloads.matchAll(/href="([^"]+)"/g)].map(match => match[1]),
+      ["https://docs.ipfs.tech/install/ipfs-desktop/"]);
+    assert.doesNotMatch(downloads, /\.msix|\.exe|onclick|<form|\sdownload=/i);
+    assert.ok(html.includes('id="setup-connect-download" href="#settings-downloads"'));
+    assert.ok(html.includes('data-open-settings="downloads">PinHive Connect availability'));
+  }
+});
+
+test("embedded viewer keeps the explicit preservation review and excludes operator preview code", async () => {
+  const { localEntries } = await import("../connect/website/package-local.mjs");
+  const entries = await localEntries();
+  const embedded = route => entries.get(route)[1].toString("utf8");
+  assert.match(embedded("/js/script.js"), /initializeViewer\(\{ native: connectActions\(/);
+  assert.match(embedded("/js/script.js"), /preparePreservation\(cid\)/);
+  assert.match(embedded("/js/viewer.js"), /preparePreservation\(entry\.cid\)/);
+  assert.match(embedded("/js/viewer.js"), /saveViewerBytes\(bytes, entry\.cid\)/);
+  assert.match(embedded("/js/ui.js"), /application\/octet-stream/);
+  for (const [, bytes] of entries.values()) {
+    assert.doesNotMatch(bytes.toString("utf8"), /Saving files is disabled here|preview-palettes|pinhive\.preview\.palette|Bloom Hive/);
   }
 });
 

@@ -159,9 +159,9 @@ public sealed partial class LocalWindow {
       ready=Desktop.Owner()!=0;
     }catch{ready=false;}
     detected=ready;detectedAt=DateTime.UtcNow;
-    Hint.Text=ready?"✓   IPFS Desktop · Detected":"○   IPFS Desktop · Not detected";
+    Hint.Text=ready?"IPFS Desktop found · Verify your node":"○   IPFS Desktop · Not detected";
     Hint.ForeColor=ready?lime:inactive;
-    Preview.Text=ready?"Set up your node for local readings. Guest browsing shares no node data.":
+    Preview.Text=ready?"Check the Peer ID in IPFS Desktop before approving access. Guest browsing shares no node data.":
       "Open IPFS Desktop, wait for startup and check again. You can also browse as a guest.";
     Detect.Text=Detect.AccessibleName=ready?"Check again":"Check IPFS Desktop";
   }
@@ -559,7 +559,7 @@ public sealed partial class LocalWindow {
             // Retain the cumulative observation deadline across both probes.
             elapsed.Stop();
             try{
-              if(!ApproveEnrolledRead(check,stock?check.OwnerStamp:0))throw new Unavailable(stock?"unscoped":"access");
+              if(!ApproveEnrolledRead(check,stock?check.OwnerStamp:0))throw new Unavailable(stock?"read-declined":"access");
             }finally{elapsed.Start();}
           }
           if(closing||Failure!=null||Current!=check){ClearAccess();throw new OperationCanceledException();}

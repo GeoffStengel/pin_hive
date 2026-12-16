@@ -196,11 +196,12 @@ public sealed partial class LocalWindow:Form {
     }
     if(reason=="changed"||reason=="mismatch"||reason=="image"){blocked=true;history=null;ClearAccess();}
 #if WEBSITE_TRIAL
-    if(reason=="offline"||reason=="changed"||reason=="mismatch"||reason=="image"||reason=="access"||reason=="key-expired"||reason=="unscoped")RevokeWebsite();
+    if(reason=="offline"||reason=="changed"||reason=="mismatch"||reason=="image"||reason=="access"||reason=="key-expired"||reason=="unscoped"||reason=="read-declined")RevokeWebsite();
 #endif
     State.Text="Check stopped";State.ForeColor=reason=="offline"?inactive:error;
     switch(reason){
       case "key-expired":State.Text="Access expired";Note.Text="Verify your node again from My node.";break;
+      case "read-declined":State.Text="No access granted";Note.Text="Browse as a guest or verify again. Approve within 90 seconds while IPFS Desktop is running.";break;
       case "unscoped":State.Text="Access changed";Note.Text="Check Desktop and verify again. Connect will ask before changing access. Guest browsing remains available.";break;
       case "access":State.Text="Access denied";
 #if WEBSITE_TRIAL

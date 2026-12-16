@@ -4,6 +4,43 @@ Current development review names are `release/review-wallet-enabled-v0.9.37-conn
 
 **Primary product: wallet-enabled.** A guest uses this same build without connecting a wallet. MOOP Verified unlocks eligible features for the session. Local node authority remains separate. The restricted-wallet-free profile is for security recovery only. Both use the same source and retain the privileged local interface boundary. No deployment is authorized.
 
+## Download availability
+
+Settings → Downloads is the only place to offer the Connect installer. Storage → Personal, installation help, connection settings and Getting started lead there. The Windows control has no destination and stays disabled. The development version is identified separately from any downloadable version. Do not show a projected size as an actual download. IPFS Desktop links go to the [official installation guide](https://docs.ipfs.tech/install/ipfs-desktop/) in a separate tab. Official availability alone does not establish Connect compatibility. During offline preview, external navigation is blocked.
+
+Before any offer, require independently trusted signed metadata, publisher, version, architecture, SHA-256, measured bytes, expiry and release sequence. The release-record comparison includes these display fields, checks independent copies and rejects time regression after a channel review. It never authorizes distribution. The private49 staging profile is restricted to unsigned folder-to-package comparison. Keep the lab identity, restricted content build and experimental themes out of public delivery. See [installer preparation](../connect/packaging/WINDOWS.md#first-installable-candidate-preparation).
+
+Before enabling downloads, independently verify the approved signed package and its release record, actual installation, removal, authenticated updates, downgrade protection, the supported Desktop and Kubo pair, and the delivery channels. Update the status and verification instructions together. Never point the control at a private folder or rehearsal MSIX. See the [current Windows proposal](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal).
+
+## Local publication guards
+
+**Active on this machine since 15 December 2026.** The main checkout and linked Pages directory use the same Git hooks directory. No extra command is needed for ordinary add, commit and push. For this installation run only the check command below. The install command is for separately authorized setup on a new checkout. Run from the reviewed master root in Git Bash. Keep the approved Node runtime and protection intact. Check for existing local customizations before installing. Do not use a copy supplied by an untrusted branch.
+
+```bash
+bash tools/preview.sh check &&
+./connect/.build/67307f9192097c41/runtime/node.exe tools/publication-hooks.mjs check
+```
+
+Only after approval of the exact guard, Pages and release modules, the owner can install and recheck with
+
+```bash
+bash tools/preview.sh check &&
+./connect/.build/67307f9192097c41/runtime/node.exe tools/publication-hooks.mjs install &&
+./connect/.build/67307f9192097c41/runtime/node.exe tools/publication-hooks.mjs check
+```
+
+Setup writes two executable shell hooks and three pinned source copies under the shared Git hooks directory. It uses exclusive creation, rechecks installed bytes, accepts identical copies and refuses conflicting hooks, links or a hooks-path override. Other hooks and Git configuration stay untouched. Partial installation is possible on interruption. Re-run check before use. For an update or removal, stop publication and have the owner compare the installed files with the prior reviewed set. Preserve unrelated hooks and local evidence. Never delete mismatched files automatically.
+
+After activation retain the usual add, commit and push sequence for master. The first guard examines changed index objects, including forced additions and rename destinations. The second reads the advertised destination and every new commit on the exact linear fast-forward from the known origin tip, including messages and content subsequently removed. Messages are checked at push time. Inspect messages yourself before committing. No-op pushes, custom indexes, new branches, tags, multiple updates, merges, stale tracking tips, remote rewrites, symlinks and unknown formats require review. Refresh stale tracking information through the owner's normal trusted process before retrying.
+
+The guard checks up to 100 commits, 1,000 changes and 32 MiB of changed blobs per revision, with a 4 MiB individual bound. It rejects unusual paths, credential patterns, private state, diagnostics, package files, executable modes and unreviewed binaries. Only three hash-pinned PNGs are recognized. Git for Windows, its shell utilities and the retained Node runtime must remain available. On refusal inspect changes privately. Never paste the diff or credentials into a ticket. A real exposure requires stopping publication and rotating affected credentials.
+
+For Pages, continue using the separate linked tree and verified artifact instructions below. Both the hook's fixed production selection and the independent Pages approval must match. Both remain closed. A future authorized release must satisfy the exact manifest, current source or approved rollback, primary profile, complete site tree, CNAME, empty .nojekyll and parent checks. Update reviewed local copies when retiring an approval. A valid-looking tree alone cannot authorize publication. No deployment is authorized here.
+
+**Limits.** Hooks depend on local installation, trusted Git and an uncompromised computer. They can be removed, skipped, disabled or redirected and do not cover web edits, other clones or arbitrary secret formats. They do not retroactively scan history or interpret disguised data. Inspect high-risk changes independently. After a fresh clone check setup again. No CI or remote settings have been changed.
+
+For owner approval, enable [GitHub repository push protection](https://docs.github.com/en/code-security/concepts/secret-security/push-protection) for supported secrets and restrict bypass where available. This is a server-side refusal after transmission. A [push-triggered workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push) can detect a bad push only after GitHub receives it. Prefer a pinned, read-only check from an independently trusted revision, with complete history, no repository secrets, no execution of proposed code and no artifact uploads. Compare changed objects and deployment inventory independently. [Required checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) can gate a protected merge but may require changing the direct push workflow. Do not let CI publish or treat a post-push check as a Pages gate.
+
 ## Synthetic MOOP preview
 
 For the mobile-first comparison, run this in Git Bash on the development laptop after the safety checks below.
@@ -12,11 +49,13 @@ For the mobile-first comparison, run this in Git Bash on the development laptop 
 cd ~/Desktop/pin_hive_website/pin_hive/pin_hive && bash tools/preview.sh themes
 ```
 
-Choose Quantum Hive, Cyber Forest or Digital Network in the header. You can also Tab to the selected theme and use the arrow keys, Home or End. Change themes while editing a CID or browsing a page. The choice follows navigation and reloads in this disposable profile. Changing themes keeps your work in place. Reloading the page still resets temporary application state and closing the preview discards the profile.
+The four circles in the header select Quantum Hive, Cyber Forest, Digital Network and Bloom Hive, in that order. Hover or focus for names. Tab to the selected circle and use the arrow keys, Home or End. Escape dismisses the name. The ring marks the selection. Each circle has a 44 × 44 CSS pixel target. The group moves below the logo on very narrow screens. Try changing themes with a CID in progress. The choice follows navigation and reloads in this disposable profile. Changing themes keeps your work in place. Reloading the page resets temporary application state and closing the preview discards the profile. Interactive Edge follows actual window resizing. Automated tests retain deterministic dimensions. Choose Explore to browse community requests.
 
 The default opens Pin with a synthetic verified wallet. Append one option to `themes` for a different starting point, such as `themes opening` for guest setup, `themes insufficient` for the access restriction, `themes verified` for Personal or `themes directory` for a generated archive. The signed dashboard and preservation receipt are separate in-memory browser test fixtures. This command never grants local access.
 
-The header, layout and shared color tokens are applied only to the intercepted preview. Only a palette name can be saved by the selector. The selector has no authority over wallets, pairing, viewer frames or preservation. Keep the comparison out of both distributed profiles and the embedded website pending a design decision.
+The shared header carries the tagline above the CID workspace. In the intercepted preview the connection strip also displays the offline restrictions. The four palettes stay in that preview. Bloom Hive uses aqua surfaces, lemon selection and pink actions. Only a palette name can be saved by the selector. The selector has no authority over wallets, pairing, viewer frames or preservation. Keep the comparison and the offline notice out of both distributed profiles and the embedded website. Try `bash tools/preview.sh themes PinHive` to inspect a generated static example, then select Source. The isolated frame has its own scroll area. Text and folder listings follow the Pin workspace.
+
+For the complete viewer tour use `bash tools/preview.sh themes directory`. Switch between List and Grid, open assets and choose Thumbnails. Go back to the root, choose Preview index.html, then Source and Info. Open README.txt for a plain file. On phones Details is below the content. Copy CID uses only the preview clipboard. Save file is deliberately blocked here. The separate automated Edge tests compare downloaded synthetic files byte for byte. Preserve selects the displayed CID for a separate decision. No pin occurs in this preview.
 
 For the offline Connect opening prototype run `bash tools/preview.sh opening` from the application root in Git Bash. Press Connect in Storage → Personal. The preview models a welcome request and displays the next steps. It starts no companion, registers no handler and cannot grant node access. Use the existing app-first instructions for any separately approved Windows trial.
 
@@ -250,7 +289,7 @@ For later updates, keep a separately approved prior wallet-free artifact, manife
 ### Git safeguards and their limits
 
 - For `master`, the path check sees tracked and staged filenames, including force-added ignored paths. Review staged content and relevant history separately. Filename rules cannot detect a secret embedded in an approved source file. GitHub push protection is useful for supported credential patterns and has coverage and bypass limits. [GitHub push protection](https://docs.github.com/en/code-security/concepts/secret-security/command-line-push-protection)
-- A future local pre-commit hook could run the path check, and a pre-push hook could reject pushes to `gh-pages` that omit verification. Hooks run from local Git configuration and can be missing in another clone or bypassed. The documented sequence uses explicit checks and installs no hooks. [Git hooks](https://git-scm.com/docs/githooks)
+- The [local publication guards](#local-publication-guards) supplement these explicit checks. This release procedure does not install hooks. Check each clone separately. [Git hooks](https://git-scm.com/docs/githooks)
 - For `gh-pages`, consider server-side rules that block force pushes and deletion, require linear history, and limit writes where your repo plan and ownership type support it. Review administrator bypass settings. A rule requiring pull requests or status checks changes the owner workflow and should only be enabled with a corresponding tested process. Branch rules can enforce Git operations. PinHive's local checks establish artifact bytes. Direct Git pushes or administrator changes can bypass the local sequence. [GitHub protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 
 ## Canonical IPFS release importer

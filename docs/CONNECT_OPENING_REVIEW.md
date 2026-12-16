@@ -4,7 +4,289 @@
 
 **GO for offline engineering and review of the proposed commitments only.** Native execution, protocol registration, production capabilities and private beta remain NO-GO. Gate B remains deferred and unpassed. Public release remains on HOLD. This internal engineering review provides no independent professional certification.
 
+## Current input reconciliation
+
+### Final interface and Windows proposal
+
+**15 December 2026 · First installable candidate preparation.** Supersedes the unified viewer proposal. Current master HEAD and index remain at `01d1b0ad74b7afe530adf589a2418b2821124553`. The following values are conditional on the owner's pending source checkpoint. No new binary or installer exists. Historical .49 candidates `114522d8e74855a7` predate the viewer, onboarding and worker changes. Keep both unchanged.
+
+**Single owner decision requested after checkpoint.** Authorize only the eight substitutions below across four files and revalidation against identical LF inputs. Preserve case conventions, including lowercase SHA-256 in the JavaScript report. A different byte, version or route inventory requires new review. No build, signing, installation, native execution, daemon test, production activation or distribution is covered.
+
+| Owner decision | Currently enforced SHA-256 | Proposed SHA-256 |
+|---|---|---|
+| Folder 1 · 60 inputs in build.ps1 | `6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614` | `B9BA1D152EE0CA0C8649085F75F1B4511EE71D405A28493D8ACD8F244A10D468` |
+| Folder 2 · 49 routes in operational.json, 1,125,124 bytes | `885021b64af7c52ca524649c017df26b77be9c2ecdd7efeebf53e1631551fa3d` | `25a16e6a3e57486ea4cba27855a8456cbeac6e57dd2b9f4991d95b6a51ba7ff2` |
+| Folder 3 · resulting operational.json in build.ps1 | `43E93CA17912FCEF26FF5294FDAC495F7E2CAE643FED5EB3951C729B66778949` | `5EEBA1BB67F96D8DD13FC887C727E3D162140920DE2B62C484BF1E7304480845` |
+| 4 · vendor notice in build.ps1, private-msix.ps1 operational profile and release-record.mjs private49Inputs | `6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D` | `C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D` |
+| 5 · normalize.mjs, both private-msix.ps1 checks | `A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566` | `7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177` |
+
+Apply the notice change to the unsigned operational branch only in PowerShell and to the private49 staging inventory only in JavaScript. Preserve signed inspection, legacy and connect41 records and historical Gate A digests. No generic either-hash acceptance. The private .49 inventory cannot qualify a signed release. The installer will require a separately reviewed non-lab identity, higher signed version, matching notice policy, explicit operations payload layout, signer and manifest. Review the final metadata trust root, protected version floor, expiration, signer revocation and independent copies before distribution. Never sign or install the lab package.
+
+| File after those substitutions only | Expected SHA-256 |
+|---|---|
+| connect/build.ps1 | `3659334CDD4338B8423CB860376FE886974EBE9E3BA5C5FB345C78D3498F38B5` |
+| connect/packaging/operational.json | `5EEBA1BB67F96D8DD13FC887C727E3D162140920DE2B62C484BF1E7304480845` |
+| connect/packaging/private-msix.ps1 | `A43ACB327536D2810621B75E100FF77F48970FB5A0EED31E2191CD0BEBDC7181` |
+| connect/packaging/release-record.mjs | `90666C7226545633A6D7ADCC19654641946F58AFE21757F83D18687DC819BED5` |
+
+Two independent temporary LF reconstructions with 16 pending inputs agreed. PowerShell separately checked the ordinal 60-file source list, the 49-route ledger reconstructed from the prior approved inventory and thirteen changed routes, the vendor and normalizer bytes, the resulting policy and all proposed script digests. Fourteen individual project pins matched before the proposal. Nine of 60 source inputs differ from the retained builds. The unified viewer is present. Preview assets stay out. Wallet-enabled public manifest (47 files, 986,174 bytes) `bd9f597a2f2e1e3adc6fbaab239f146cba16ed93b08d9c46eb7e75e7a1a4769d`. Embedded serialization measured 483,163 compressed bytes and 644,220 Base64 characters before the worker wrapper.
+
+| Embedded change since the unified viewer | Bytes | SHA-256 |
+|---|---:|---|
+| `/css/style.css` | 84202 | `22d37169600e83feb5361b7ea5ae9de67bace01de4a7cd7eec7b4633333a7e9f` |
+| `/` | 115174 | `14fa2b35cc245ce6746d595ef401ff2e6b399fa2ce9741fce15c8c705c3a4efa` |
+| `/js/script.js` | 61600 | `a814d083abc4b8d20e0216adcc5fb27e61e269008cd5a80dc79ed23143199b77` |
+| `/js/workspaces.js` | 16495 | `8a517c041f0190a3c9e3b2242a39d6b2a9bec670801e55da5fd4b70530a5d798` |
+| `/js/viewer.js` | 22718 | `ad9855baa1d5cd84d0e39e72e4ed96a0d30db78145498856f804f4a96e20129a` |
+
+**Qualification order.** The [offline Edge retest](DEVELOPMENT_HANDOFF.md) includes the 44 px Getting started link correction. Require the owner checkpoint, exact pin review and repeat source validation before private builds. Use the [updated preparation notes](../connect/packaging/WINDOWS.md#first-installable-candidate-preparation) and [witnessed sequence](#witnessed-sequence). The existing packaged stock path refuses all content operations. First exercise startup, confinement, storage and read-only enrollment in isolation. Only a subsequent separately authorized content build and disposable Kubo exercise can demonstrate a real pin.
+
+### Previous unified viewer proposal
+
+**15 December 2026 · Unified Content Viewer.** This proposal supersedes the layout-only values below. Neither retained folder nor an enforced pin changed. Source approval, build permission, startup, disposable Kubo operations and installation remain separate decisions.
+
+| Owner decision | Currently enforced SHA-256 | Proposed SHA-256 |
+|---|---|---|
+| Folder 1 · 60 inputs in build.ps1 | `6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614` | `E2C0617B5026940C49BBC6A5EEEE25BC453E8E3BA8F3629AC00FFCD8D3F16BA5` |
+| Folder 2 · 49 routes in operational.json, 1,122,545 bytes | `885021b64af7c52ca524649c017df26b77be9c2ecdd7efeebf53e1631551fa3d` | `145e7535348e80d25c52b9596c37a8a40528db4d4e4d73c2e917df1cc29a8366` |
+| Folder 3 · resulting operational.json in build.ps1 | `43E93CA17912FCEF26FF5294FDAC495F7E2CAE643FED5EB3951C729B66778949` | `4E5DE4BB412117C243FD02AFA12B9730578C7C0B9E45ECCB06459B4BB4FB09D8` |
+| Folder 4 · vendor notice in build.ps1 | `6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D` | `C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D` |
+| Separate inspection prerequisite · normalize.mjs, both private-msix.ps1 checks at 299 and 343 | `A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566` | `7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177` |
+
+Two source-only reconstructions from `01d1b0ad74b7afe530adf589a2418b2821124553` with twelve pending LF application files produced identical results. The unchanged Git index matched HEAD. The historical asset list and input ledger were checked separately. Fourteen fixed raw checks matched. The changes since the layout proposal affect four embedded routes outside the 60-input list. The table uses raw LF bytes before any public or embedded transformations.
+
+A separate PowerShell calculation reproduced the 60-input digest using ordinal paths and SHA-256, then reproduced the 49-route digest from the retained manifest plus the 13 changed routes and checked the resulting policy. Its first comparison incorrectly treated the PNG logo as text. Preserving the original binary bytes and normalizing only text to LF resolved that discrepancy. No source or approval was changed to obtain the match.
+
+| Application file | Raw SHA-256 | Embedded bytes | Embedded SHA-256 |
+|---|---|---:|---|
+| `css/style.css` | `870ef6ed4722955a0251e8378a669bb601519574b4e9537e4b46024550ff6bce` | 84160 | `3d3e770c96fbb05a89fe96e4fd33433b166a6b6a76e51a234006a57ccb49b4e8` |
+| `js/script.js` | `5d70e7bfc89eb53f271216ae17e3a6b1e1bdd6bf0dae567f7652d62130a98cb4` | 61087 | `e87e429b6e992e589d46b42f607c3a1cdc9b2503dae45a93ace3ac0da859a80a` |
+| `js/ui.js` | `da802d22448e179f85a066daee15e0d2512f97d1c50672b44188b511fb3be9c7` | 5544 | `da802d22448e179f85a066daee15e0d2512f97d1c50672b44188b511fb3be9c7` |
+| `js/viewer.js` | `b4b7ae99c385017e6c25c2a1a315b2971e36b1b18a56e77e77702358e566d8f7` | 21653 | `b4b7ae99c385017e6c25c2a1a315b2971e36b1b18a56e77e77702358e566d8f7` |
+
+| Cross-check | SHA-256 |
+|---|---|
+| Proposed LF connect/build.ps1 after three substitutions | `C795ED1D933A844CC52D22872EADB346F5F6138E4CF3E33CBD373F9CB2F2A02D` |
+| Proposed LF connect/packaging/private-msix.ps1 after both normalizer substitutions only, carried forward | `76BA2F72BF47D34D130CF305CC68487F105B2860C63B4742F9A6477872E6C74B` |
+| Wallet-enabled public manifest computed in memory, 47 files, 983,595 site bytes | `091a39cdc439387583f856e132b1b267c91fc04dc6580b0edecdafcbb79c05bb` |
+| Public index.html, 97,202 bytes | `e59ff3e52777d5e733fc818f77ff1f53c3c107f4d77471e0c616a9f41c912484` |
+
+The embedded payload grew by 13,892 bytes. In-memory serialization using the package format yielded 482,106 gzip bytes and 642,808 Base64 characters before wrapper and worker code. The 2,000,000-byte raw route cap holds. Check the actual complete bundles against their separate 1 MiB website and 2 MiB operational ceilings during the authorized build. The embedded website includes the verified file saver and explicit CID handoff. Preview palettes, synthetic notices and preview download interception stay out.
+
+The original source and asset approvals each rejected the current bytes. Recompute on the owner's exact committed LF blobs before any substitutions. Keep previous acceptance evidence, downstream signed notice decisions and the catalog extension separate. The [witnessed sequence](#witnessed-sequence) still applies. For the first isolated content exercise after new approvals, record the selected folder root and a nested file CID separately. Match the native review to the intended root, require a new preservation prompt after retrieval and independently verify the recursive pin and full readback. A local file save, displayed CID or successful retrieval is insufficient evidence.
+
+### Previous Content Viewer layout
+
+**15 December 2026 · Content Viewer layout.** The following proposal supersedes the compact Pin proposal. No approval changed. No new Windows output. Keep both historical .49 folders and their evidence separate.
+
+| Owner decision | Currently enforced SHA-256 | Proposed SHA-256 |
+|---|---|---|
+| Folder 1 · 60 inputs in build.ps1 | `6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614` | `E2C0617B5026940C49BBC6A5EEEE25BC453E8E3BA8F3629AC00FFCD8D3F16BA5` |
+| Folder 2 · 49 routes in operational.json, 1,108,653 bytes | `885021b64af7c52ca524649c017df26b77be9c2ecdd7efeebf53e1631551fa3d` | `b7d9a545eba56a8317dc7d8d4bf7f166887e15bb0c635e16e578dac87a68a9b0` |
+| Folder 3 · resulting operational.json in build.ps1 | `43E93CA17912FCEF26FF5294FDAC495F7E2CAE643FED5EB3951C729B66778949` | `E92589322F5A51C5C5CA29014F65FF4F9215E60938CAFA9FD6C9F058BC65E832` |
+| Folder 4 · vendor notice in build.ps1 | `6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D` | `C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D` |
+| Separate inspection prerequisite · normalize.mjs, both private-msix.ps1 checks at 299 and 343 | `A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566` | `7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177` |
+
+Two independent temporary source reconstructions from `01d1b0ad74b7afe530adf589a2418b2821124553` plus the same ten pending LF application inputs agreed on all proposed values. HEAD and the index matched before applying the overlays in temporary directories. Fourteen additional fixed checks passed. Use the exact committed LF blobs for the subsequent review. Mixed worktree bytes are unsuitable. Only the following three pending inputs and three embedded routes changed from the prior compact revision. The 60-input hash excludes these directly served website files. The 49-route hash covers the embedded forms. The new embedded total increased by 282 bytes.
+
+| Raw application input | SHA-256 |
+|---|---|
+| `css/style.css` | `c87745b0eebd0d6be10a83cb6b886c69e2f64b979c656913ff8722b24c11e473` |
+| `index.html` | `2a831d86952877fe3a4106461cc2bc5bdbe38452e596fa90da3fc8d2034a5135` |
+| `js/script.js` | `c1232f6ef892d78a74a24fdd8f7068b897ca0e87d2449e62a60e79a0e2d24490` |
+
+| Embedded route | Bytes | SHA-256 |
+|---|---:|---|
+| `/css/style.css` | 80197 | `a9248a2df2cdd30233f88fa529dfb45327402a421525908c736ccf7b61e79ed6` |
+| `/` | 114627 | `ed7556794c3a9ea220f976f1d6f5ff96aedb6c8968926f369957249059a05314` |
+| `/js/script.js` | 60676 | `cb524a0006ffffd286a1e44f58c80a0f3170573ae8b2fb64b83eda581d0e68c6` |
+
+| Cross-check | SHA-256 |
+|---|---|
+| Proposed LF connect/build.ps1 after three substitutions | `61AFB5770ECC69C81458B0369376B85BF038A1FD5929E85AF7503608D38343AE` |
+| Proposed LF connect/packaging/private-msix.ps1 after both normalizer substitutions only | `76BA2F72BF47D34D130CF305CC68487F105B2860C63B4742F9A6477872E6C74B` |
+| Wallet-enabled public manifest calculated in memory, 47 files | `0c5e22f76079ea3a49d6e3440ada67e718a6c391900857f74b0ac7d5dc5953e1` |
+| Public index.html, 97,202 bytes | `e98d3f23df23425005544e1defecfc8873d1cf384ffc1bbfaa8ad75617f52316` |
+
+Embedded text routes excluded the preview status, selector and removed introduction. The embedded page retained the Connect controls, tagline, CID input and disclosure. The historical source and embedded checks each rejected the current inputs. The folder, normalizer, signed vendor notice and optional 189-path catalog decisions below remain separate. Apply no replacement to historical Gate A evidence. After the owner's checkpoint, compare the exact committed blobs, obtain review of the four values and both normalizer checks, and rerun the combined release-record test. Require separate approval for building, isolated execution and any actual Desktop or Kubo exercise in the [witnessed sequence](#witnessed-sequence). The restricted candidate cannot perform the first real pin.
+
+### Previous compact Pin proposal
+
+**15 December 2026 · Compact Pin revision.** Superseded by the Content Viewer layout above. Preserve every installed approval and both historical .49 application folders. No installer, application or distribution was generated. The older wallet proposal below is retained for comparison.
+
+Two separate temporary source trees reconstructed from LF Git blobs at `01d1b0ad74b7afe530adf589a2418b2821124553` and the ten pending application inputs agreed byte-for-byte on the reported inventories. The original index and commit matched. All ten replacements were LF. Use the owner's committed blobs for the subsequent recheck. A checkout with mixed endings produced different source and embedded digests and is ineligible. None of the theme code, tests or documentation is a Windows build input.
+
+| Owner decision | Currently enforced SHA-256 | Proposed SHA-256 |
+|---|---|---|
+| Folder 1 · 60 inputs in build.ps1 | `6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614` | `E2C0617B5026940C49BBC6A5EEEE25BC453E8E3BA8F3629AC00FFCD8D3F16BA5` |
+| Folder 2 · 49 routes in operational.json, 1,108,371 bytes | `885021b64af7c52ca524649c017df26b77be9c2ecdd7efeebf53e1631551fa3d` | `e93dfea4ee6edb4a1201ecffae2be3f39377d14a2350efeb9700776ff60df788` |
+| Folder 3 · resulting operational.json in build.ps1 | `43E93CA17912FCEF26FF5294FDAC495F7E2CAE643FED5EB3951C729B66778949` | `606731CBD7A423A913C5E0266690DACCA2441D87D4E03BA29363E9BDE59372CB` |
+| Folder 4 · vendor notice in build.ps1 | `6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D` | `C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D` |
+| Separate inspection prerequisite · normalize.mjs, both private-msix.ps1 checks at 299 and 343 | `A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566` | `7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177` |
+
+Cross-checks for these substitutions only, with no edits applied to the approved inputs
+
+| Derived evidence | SHA-256 |
+|---|---|
+| LF connect/build.ps1, three substitutions | `F9337B4ABF48AA086970069E6157F321EF799175C6B5AC68A45FCCD4DA8CC2DE` |
+| LF connect/packaging/private-msix.ps1, two normalizer substitutions only | `76BA2F72BF47D34D130CF305CC68487F105B2860C63B4742F9A6477872E6C74B` |
+| Wallet-enabled manifest calculated in memory, 47 files | `4f6072197de734089cb8854ebaafa0d71905bda6b45b429527c326d6e3bd6541` |
+| Public index.html, 97,207 bytes | `f5a65777e79cca2adeefab39f475044fba4fe55f5d01d8ed8ae7127fa6590188` |
+| Replacement raw css/style.css | `bd1e7b3a7bbe3b5526e1ccddbe5833a22f39a97adfb791152f419105ec7e53ee` |
+| Replacement embedded /css/style.css, 79,698 bytes | `7faebc73bc939dddd9eb10b31bcab1a2223ea8512143a56c0cd9b956d4bc124b` |
+
+Only the CSS row changes in each detailed table below relative to the preceding wallet proposal. The other nine pending inputs and eleven other changed routes remain as recorded there. The embedded increase is 247 bytes. Fourteen fixed project checks matched. The historical source and embedded approvals each independently refused current bytes. The new offline test in `connect/tests/archive.mjs` checks both build identity flags, the Desktop restrictions, the digest condition and both CAR paths even when `windowsPlan` refuses the source. The actual .49 content routes must continue to reject requests.
+
+**Packaging boundary.** Keep the `tools/release-evidence.mjs:115` digest unchanged. It authenticates the eight-file historical Gate A inventory. For a later new package the operational staging check at `private-msix.ps1:82`, signed inspection at line 219 and `release-record.mjs:56` still require the historical vendor notice. The latter is shared between layouts. Bind the LF notice to a separately reviewed, unambiguous new candidate and signed release identity before packaging. Preserve old validations and refuse cross-mixing. The normalizer-only proposal is sufficient in scope for the combined source check, insufficient for making or signing an installer. No generic dual-hash acceptance. The nine-file trial must precede installer authorization.
+
+**Optional private review catalog decision.** The pinned 187 paths omit the two pending guard files. Their LF hashes are `3e204b0a430ba90c28492c35740a25d678753081453826c3fa27c9e3ec791f6b` (tools/publication-hooks.mjs) and `fe6ac03c640d69c28c1105bf84ebcc7ea0a2d58ab66eec242d734c196214bebe` (tests/publication-hooks.test.mjs). Both passed category checks. Adding only those paths in ordinal order with LF and a terminal newline gives 189 paths and `22875c9ce1eca7b1dc1f2ffd80a105e4bfefdda47503d0b0aab5375f0975d8f7` instead of `b27bca095fb2f70d3033e07dcefcce98101c5cfff231f4081ea1ad1ead7eb12b`. Changing only that pin and count would give LF tools/release-evidence.mjs `93d5a1da043e4a83fd2bfd25f7180f27ec0aa023be57c15d93db421ad0ee4b93`. No change applied. This decision affects private source review coverage only.
+
+**Target readiness.** No isolated Windows target has been confirmed. Use the [witnessed sequence](#witnessed-sequence) below. Confirm offline IPv4 and IPv6 isolation independently, with no shared drives, clipboard, USB forwarding, personal browser state, credentials or host repositories. Compare approved loopback owners with baseline and stop on any unrecognized listener, outbound request or antivirus event. Match Desktop 0.50.1 and bundled Kubo 0.43.1 against the pinned image, process epoch and visible Peer ID before native approval. Reject a prompt aged 90 seconds or a changed owner. Prove revocation and cleanup before any separate content trial. Keep direct public pairing, registration, public downloads and production authority closed.
+
+### Previous wallet and installation guidance proposal
+
+15 December · Historical proposal superseded by the compact revision above. The owner authorized the reviewed public guest adapter and matching local hook refresh only. No Windows pins changed. Historical build 114522d8e74855a7 predates these sources. Keep both copies and all earlier evidence.
+
+Two independent reconstructions used LF Git blobs at `01d1b0ad74b7afe530adf589a2418b2821124553` plus the ten raw source files below. The commit and unchanged index agreed on the original inputs. The final two overlays agreed on digests and changed rows. The public release calculation used each tree's own reviewed release module. Preview fixtures and experimental themes remain outside the candidate.
+
+| Boundary | Proposed SHA-256 |
+|---|---|
+| 60 source inputs | `E2C0617B5026940C49BBC6A5EEEE25BC453E8E3BA8F3629AC00FFCD8D3F16BA5` |
+| 49 embedded routes, 1,108,124 bytes | `1d5a872609d3f0273f0f93a3eb61b239d53dfd9fc7edf34a3aad633c64e68585` |
+| LF policy changing only assetDigest | `19259CA307225E5B81C8D99FB591380C4A8F698DC38770FE625A78F782BE2405` |
+| LF vendor license copied as a notice | `C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D` |
+| LF build.ps1 changing only source, policy and notice checks | `7A4C1187A942968AA5D31122C88442F5153C06813F650B1C72FC020D083D7D11` |
+| MSIX normalizer, unchanged proposal | `7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177` |
+| MSIX script changing only both normalizer checks | `76BA2F72BF47D34D130CF305CC68487F105B2860C63B4742F9A6477872E6C74B` |
+| Wallet-enabled website manifest, 47 files | `afa4b317a40c089405d74d8c159b77bc72398f7b02a2c1c73d609ff96fdac1dd` |
+| Public index.html, 97,207 bytes | `7ce1ff1b25a6dc225f3693a60195afbdccdd1b91c10ba765ba0ad6390e4451b9` |
+
+| Changed input relative to master | Raw SHA-256 |
+|---|---|
+| `connect/native/LocalWindow.cs` | `9998c455338c0d68b672e52a7937743344211ec91050d478f7f7b2959c5faf67` |
+| `connect/native/ReadAccess.cs` | `be80dad4dc877f77a0e80afc4c98e4ea6865a3bfe52fcef01f9e88b9e573f3f2` |
+| `connect/native/Setup.cs` | `ead0bf413b54fcf7be098037f8cb7074acbef1e91b5deef5f5502ee1c9710ce3` |
+| `css/style.css` | `b964f90b1e70d329c41af841d5a71759498155f438dc32a056239729d8179e58` |
+| `index.html` | `1bdfa5b3f949ea11534ee1babf24f68ed6dd28a007706ee759f25d97f10dce7b` |
+| `js/local-pinning.js` | `59169d8a995d16e677c35cacac00c995d97c36f9536f09d3913b141f534c6d50` |
+| `js/public-pinning.js` | `049a9698427535574365d05687212ba7dd690ea9c14129905174c8fc63d28691` |
+| `js/script.js` | `a1b5b334a380a4eeb7449fe365798e4ed3e5858e8edb6f3561063e01f944916b` |
+| `js/workspaces.js` | `77a55d040714bdb4c9030605d081f0b5e2774044ccc97f98c5acd4007bd668ab` |
+| `tools/release.mjs` | `89677c80530fec10608685cd9964b6c03b0783fa6fe26ea749009ed5ceb726d6` |
+
+| Changed embedded route relative to historical .49 | Bytes | SHA-256 |
+|---|---:|---|
+| `/css/style.css` | 79451 | `09b7a0aff7dd627388defa8b81350913a643cac4f5963ab1700a9f7e3a1c372f` |
+| `/` | 114632 | `c436df7a195a5b9fc299dc1fa5f956a7433bb7e73773cf86fe7c323894f92acd` |
+| `/js/content-viewer.js` | 10447 | `279751c0ec2cabcb8bdf77d88b32a0ad2a37efd36b67215e4c8802afcab7b9b0` |
+| `/js/local-pinning.js` | 75325 | `59169d8a995d16e677c35cacac00c995d97c36f9536f09d3913b141f534c6d50` |
+| `/js/node-activity.js` | 16956 | `ae065deb08d7bd2f1937b78050b38b5dc119bd4e5510ba34f471f5c4233a9f2b` |
+| `/js/script.js` | 60888 | `480e0ccb482592b7dedf29e8f5cbcb099e70e7f31e9af3610a71f05158fc286f` |
+| `/js/vendor/LICENSES.txt` | 11228 | `c9348e2b10f2119bbe89876cc08cb0cab0488a229bba36a2e761a14d6ed6399d` |
+| `/js/workspaces.js` | 16083 | `77a55d040714bdb4c9030605d081f0b5e2774044ccc97f98c5acd4007bd668ab` |
+| `/js/viewer.js` | 12621 | `3f63f9de02f8b9415552c00536f542ee7b583064d5f237071d25f5be395d4063` |
+| `/js/viewer-archive.js` | 7236 | `c2260a9d1a767c99962509ed36127ee97ffa189ecbff56db243d9033a418b075` |
+| `/js/connect-actions.js` | 10538 | `56df86dcee8325ea532d39388485b8cd07a7ee6979341d8360642f8a57e8412b` |
+| `/connect-status.js` | 37524 | `7691c9f15eaf1538dce0810f62b283adbab02bf23c7a484132f8df3d8587c89b` |
+
+**Guard refresh.** The reviewed guest adapter and release hashes are in the input table. Only the current adapter literal changed in the release module. The installed pre-commit digest is `395879EC3A6FE55376F55875B2AF4882A398ECE61BC5E1116A27EDAF03AD820B` and pre-push is `A1466DC0254F6D01E1D16E6DA207E180BB027D9353E0D887B633AAB909E315FD`. Both guard entry points and all three installed modules matched. Master accepted the empty index, Pages refused without approval and both rejected a synthetic invalid destination. Production selection remains closed.
+
+**Approval order.** Compare the owner's committed blobs with this proposal. Review four folder values and both occurrences of the normalizer digest in the MSIX inspection script. Recompute and require the combined release-record test to pass before separately authorizing two private folder builds. The old script and policy still enforce historical values. Never edit an earlier signed record or accept both sets of hashes. Fourteen individual project checks matched the current build file before any substitution. The two line-ending discrepancies and version-specific downstream notice checks are documented below. No installation, introduction of a protocol handler or content activation follows from changing pins.
+
+**Download boundary.** Settings → Downloads is the sole Connect download control. It is disabled and has no URL. Verify the signed package identity, publisher, version, hash, update sequence, cancellation, withdrawal, installation, upgrade and removal independently before wiring an approved destination. Leave the official Desktop installation link separate. Confirm the supported Desktop and bundled Kubo versions against the signed package at that time. Do not suggest that any current public Desktop release qualifies automatically.
+
+The working-copy scan flagged a pre-existing dynamic authorization header in the local adapter. The source was checked against its exact runtime-only expression without printing any values. Using the browser Headers API resolved the ambiguity while retaining the guard and the same authenticated requests. Eight related offline browser tests passed, including same-tab recovery, volunteer confirmation, unpaired isolation and signed operational dispatch. The public profile uses a different adapter and its manifest is unchanged by this correction.
+
+### Earlier four-theme reconciliation
+
+
+15 December · **Review only.** This section supersedes the proposal in section 3. The earlier comparison and both historical builds remain evidence. Neither compilation nor an approval-pin change is authorized. This is an internal review.
+
+### Byte attribution
+
+The local master HEAD and the independently reviewed revision both name `01d1b0ad74b7afe530adf589a2418b2821124553`. Windows uses `core.autocrlf=true` here. The tracked blobs are LF. A clean Git status can coexist with different working bytes. Independent materializations using the commit tree and the unchanged index agreed. Each was assembled in a new local directory from Git blob bytes with no checkout filters. The three prior source changes and eight prior embedded asset changes were correct for the working directory. Three more files contained CRLF among LF lines. Removing only the carriage returns of those CRLF sequences produced exact blob equality.
+
+| Boundary | Additional path | Extra CR bytes | SHA-256 of reviewed Git blob content |
+|---|---|---:|---|
+| 60 inputs | `connect/website/bridge.mjs` | 1 | `8a58c9162ebca2c45809a66310a20656fcb14c192aa17dd51293969b9647c461` |
+| 49 assets | `js/content-viewer.js` | 1 | `279751c0ec2cabcb8bdf77d88b32a0ad2a37efd36b67215e4c8802afcab7b9b0` |
+| 49 assets | `js/vendor/LICENSES.txt` | 11 | `c9348e2b10f2119bbe89876cc08cb0cab0488a229bba36a2e761a14d6ed6399d` |
+
+The embedded payload went from 1,108,116 to 1,108,104 bytes for the same revision. The bridge affects the source list only. The public packer normalizes CRLF for the current version, so its 47-file manifest matched independently. No ordering, hash case or serialization change was needed.
+
+| Comparison | 60 sources | 49 assets |
+|---|---|---|
+| Approved historical | `6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614` | `885021b64af7c52ca524649c017df26b77be9c2ecdd7efeebf53e1631551fa3d` |
+| Prior local | `F8AA4DBC89A758297F4E606135A445649FBE50B34BE42843B94748F1AE9501F2` | `f90d9d7423328cf0d77265ea86719e7dee1e0c6185b84a510d9bcf575464eb45` |
+| Reviewed commit and index | `2B739206C0811D033C077AE70EDA2E55BDEC7D3B699CFDC1DC1D270FDED4A60F` | `06c7799e53e9d421fd70ca4d472a7872d7507a1e7cf130ae98729715555edc09` |
+| Current mixed working tree, unsuitable for approval | `C4222D206D2984A8D43A2015581E33D43D6FBF94C7B1344F5510FAAF82E7CCDD` | `c579abd0c32b9492157b634b908f79a323740622bcfef7902b921c37c6bce8ba` |
+| **Proposed clean candidate** | `14C7A290B5676539FD5635496E3BD98BE722C50D21505D83AF1B3F8017D0F746` | `f2a624f2aaaed9891328dcfa2f012d665e50a8014879d538c9cb143101f014e0` |
+
+### Approval scope
+
+Two additional clean reconstructions started with the reviewed Git blobs and overlaid exactly the three changed LF native files and LF `index.html`. Both agreed. These are proposed source bytes pending the owner's commit. The seven differences from the original private build input list are
+
+| Source input | SHA-256 |
+|---|---|
+| `connect/native/LocalWindow.cs` | `9998C455338C0D68B672E52A7937743344211EC91050D478F7F7B2959C5FAF67` |
+| `connect/native/ReadAccess.cs` | `BE80DAD4DC877F77A0E80AFC4C98E4EA6865A3BFE52FCEF01F9E88B9E573F3F2` |
+| `connect/native/Setup.cs` | `EAD0BF413B54FCF7BE098037F8CB7074ACBEF1E91B5DEEF5F5502EE1C9710CE3` |
+| `connect/website/bridge.mjs` | `8A58C9162EBCA2C45809A66310A20656FCB14C192AA17DD51293969B9647C461` |
+| `connect/website/development.mjs` | `1541F70212146CD9979B006E0ABD0F447A9D13F3DC9BF97D55A9994D479F7D76` |
+| `connect/website/status.js.txt` | `6CD8F5DE83666070E0B303E33889DB4301B6CFD9548ADC9C2D1D35494D3B3ED5` |
+| `tools/release.mjs` | `B3BB816D3189D0164AE6AB2BEA7B76574ADC1F18D41EC607821F2050F971806B` |
+
+Of the ten changed embedded routes, seven non-root rows retain the exact hashes in section 3. Add the two JS tree paths above with a leading slash. Replace the root entry with 115,198 bytes, SHA-256 `3995173e94b04b7d849192ad08cb0b6e1f627b87230c9bfe29d318a4da702753`. The total is 1,107,994 bytes. Public `index.html` is 95,256 bytes, SHA-256 `da9d766c9c4d5ebd8d2a4cbd4b3a6df697c831e15976999e2fde232c6da9e28f`. The wallet-enabled website manifest moves from `5935ea36cb3218c01130c498911f2ad310ab80c89ef135717db935c17231da8f` to `65ea86646219a1e4a6de959517b2411a7993ee60f6fe6c447ce66c300cc187da`. This authorizes no site publication.
+
+If only `assetDigest` is replaced in the existing LF `connect/packaging/operational.json`, the proposed policy SHA-256 is `4882B855F1BC711F0D06271922FDDB29053E86460D0C09C7D333CFB444D30E0F`. Keep the current operational, production, import, cache and export gates closed. The policy file is outside the 60-input digest. The exact .49 assembly contract is assumed. A version change, packaging policy change or different source byte requires fresh review. Use a distinct build identifier and new output directories.
+
+### Additional raw file checks before approval
+
+Two fresh clean source reconstructions after the four-theme changes reproduced the proposed source, asset, policy and public manifest values. The preview remains outside these graphs. Fourteen individual raw file checks matched the existing script, including the **current** policy, eight direct worker and host inputs, the runtime verification script, compatibility matrix, logo, license and attribution. This comparison covers project inputs only.
+
+**PH-06 · Medium · release blocked safely.** The earlier three-value proposal alone would fail. The application folder separately checks the vendor license before compilation. Its 11 extra CR bytes in the working copy account for the entire difference. Review the LF notice with the three existing proposals. For this revision only, the proposed changes are
+
+1. Change only the embedded asset field in the LF policy to the proposed 49-asset value above.
+2. In `connect/build.ps1` change the source and policy hashes to the proposed values and the vendor notice from `6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D` to `C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D`. Ship those exact LF notice bytes. With exactly these three substitutions, the script digest would move from `0514495C2047FE79DB14942A46BB3C74123F3B640EDAE93F219965C4D995D5BB` to `70833C9E7A6F5D1D5F0F89B5DE655CEC78AD7E9CBA4E37A29E6D6282C7B3BC81`. Both in-memory calculations agreed. No proposed change has been applied.
+3. Obtain separate approval before creating two fresh private folders. Verify all nine outputs in each, including the notice, with an independent inventory. Preserve historical `114522d8e74855a7` and all evidence.
+
+**Later installer gate.** The LF blob for `connect/packaging/normalize.mjs` is `7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177`. One extra CR produced the existing `A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566` pin. The MSIX script itself also differs by one CR. For a future package separately review both normalizer checks and version-specific vendor notice expectations in `connect/packaging/private-msix.ps1`, `connect/packaging/release-record.mjs` and `tools/release-evidence.mjs`. Preserve the old rehearsal and historical evidence paths. Never accept either digest interchangeably or normalize during verification.
+
+**Combined regression gate.** The release-record suite passed 17 of 18 checks. Synthetic signatures, channel comparisons, expiry, rollback, withdrawals and installation state passed. The package pin test at `connect/tests/release-record.mjs:125` stopped on the current source hash. This test also checks the MSIX normalizer later, even for folder preparation. The normalizer is absent from folder compilation. To complete the combined test on clean blobs, review the two normalizer checks separately alongside the four folder values. Replacing only those two hash literals would move the LF MSIX script from `7635949A1B3160FD678EF802D524CD9B496D4DCACDAA9C52B61D79F93E9CB0F3` to `76BA2F72BF47D34D130CF305CC68487F105B2860C63B4742F9A6477872E6C74B`. Commit and index calculations agreed. This calculation does not qualify a package or change the historical notice and inventory rules. Leave the failing test intact until approvals and a clean rerun.
+
+### Reproduction rule
+
+1. After owner review, select the exact approved revision. Export regular blobs for the reviewed input list from its tree using `git ls-tree -rz` and `git cat-file --batch` to two empty private directories. Do not copy the working tree, hidden configuration, Git metadata, test helpers, retained outputs or personal data. Use only authenticated dependencies. A future targeted attributes change could set `text eol=lf` on the exact approved text input paths, including the raw website sources and policy, leaving binary paths untouched. It would not repair pre-existing mixed files by itself. Prefer direct blob materialization now. No attributes, Git settings or line endings were rewritten as a normalization step.
+2. Match the exact 60 unique paths in the PowerShell compiler graphs and operational policy. Sort case-sensitive ordinal paths, join path, one space and uppercase SHA-256 of raw bytes per row. Hash UTF-8 rows joined by LF without a trailing LF. Reject any per-file disagreement before bundling.
+3. Evaluate `localEntries()` from each clean reviewed source snapshot. Preserve Map order. Serialize an array of objects with keys `route`, `mime`, `bytes`, `sha256` in that order, lowercase file hashes and compact JSON without a trailing newline. Hash the UTF-8 bytes. The public schema 2 manifest instead uses the primary release inventory, production headers, two-space indentation and one trailing LF.
+4. Recheck the actual post-commit bytes against all proposed values. Re-run source, policy, embedded and downstream packaging controls after explicit pin approval. The historical checks still reject current inputs. The existing pinned 187-path private review catalog omits the new publication guard and test. Review those files directly and approve a separate catalog revision before calling a new review archive complete.
+
+### Publication and preview evidence
+
+The existing master and linked Pages worktrees share a hooks directory. After confirming no active hooks or hooks-path override, the owner authorized activation. Both real Git entry points now use the shared installed copies. Master accepted its empty index. Pages refused without approval, and both refused an invalid push target. Eight fixture tests passed. A further installed-wrapper exercise accepted clean objects and refused synthetic staged and reverted outgoing secrets. The first manual fixture supplied Windows path separators and failed closed. Repeating with Git's forward-slash paths succeeded. No commit or push was made. The local guard module reviewed here has SHA-256 `3E204B0A430BA90C28492C35740A25D678753081453826C3FA27C9E3EC791F6B`. It installs with `tools/pages.mjs` at `E1A96C94C76965F140B6D8911EA1A1799ADA5CA6F00568B18EEAD1EEA328CE36` and the release module in the source table. The three copies total 64,611 bytes plus two small shell hooks. No Git configuration, owner hooks or remote settings changed. Check the installation again after any guard update.
+
+An optional 189-path catalog adding only `tests/publication-hooks.test.mjs` and `tools/publication-hooks.mjs` in ordinal order with a final LF would have SHA-256 `22875c9ce1eca7b1dc1f2ffd80a105e4bfefdda47503d0b0aab5375f0975d8f7`. This is a proposal for separate review. The existing catalog pin and path count remain in force. One existing credential-shaped URL is a negative test in `tests/diagnostics.test.mjs`. No secret value is needed in a review report.
+
+In a temporary installed Edge window at 125% scaling the original fixed preview used 1,280 CSS px. With the same window maximized, the native viewport measured 1,528 × 732. All four themes were centered with the background spanning the content width. Restoring measured 1,028 × 706. Further resizes measured 1,050 × 644, 768 × 600 and 608 × 540. Measured frame center deviation stayed within 0.41 CSS px of the layout center. A vertical scrollbar uses part of the short viewport. No centering offsets were added. Deterministic tests still start at 1,280 × 720. The public introduction now comes directly from HTML in every palette. Explore remains the guest feed entry.
+
+All four themes passed at 320, 360, 375, 390, 414, 430, 768, 1024, 1280, 1440 and 1920 CSS px. The lowest sampled token contrast ratios were 6.89, 6.37, 6.22 and 5.69 to 1 respectively in selector order. These are samples, not certification. Keyboard, tooltip, selection, short viewport, motion preference, draft, reload and signed-session checks used synthetic Edge profiles. Screenshots remain outside the release inventory.
+
+### Windows qualification delta
+
+- **PH-01 High, open.** The owner now hashes the copied multipart payload and rechecks the grant, connection owner, early response and cancellation after writing headers. Socket timing and Kubo behavior still require a witnessed test. The prior native code checked the socket before the headers and held a guard, so this is additional protection against a timing gap, with no demonstrated unauthorized transfer. Preserve the one-shot journal and uncertain-result hold.
+- **PH-02 High, open.** Initial discovery checks the Desktop process name and one IPv4 loopback listener. That is a hint. During verification the owner checks the bundled Kubo path and image hash, process lifetime, exact connected server socket, version and independently supplied public Peer ID. Stock reads use no reusable bearer. The local prompt now rejects stale decisions after 90 seconds, including clock rollback, and a refused stock grant no longer claims a change of access. A new identity check follows approval. The eight-hour grant remains a maximum. Test cancel, elapsed time, process replacement, ACLs, storage continuity, worker exit and credential isolation on Windows. No runtime claim follows from a source-order test.
+- **PH-06 Medium, blocked.** Review the additional raw file checks above. **PH-10 Informational, locally addressed.** [Local guards](RELEASE.md#local-publication-guards) active for both working directories. They do not protect other clones or prevent bypass by a user controlling the machine. PH-09 remains a prototype. Other findings in section 4 retain their disposition.
+- **Stock enrollment.** The reviewed Windows x64 pair is Desktop 0.50.1 with bundled Kubo 0.43.1. Desktop presence is distinct from cryptographic qualification of the Desktop installer. Keep one exact pair per reviewed package using the compatibility matrix. New versions need authenticated publisher evidence, exact location and image digest, RPC shape tests, clean Desktop and Web UI coexistence, daemon behavior evidence and renewed pins. Never accept unknown binaries by version string. A secured non-stock daemon without enrolled access must remain unavailable. No user-managed key is needed for the supported stock path. Keep the independent Peer ID check and first-use history decision. A public website launch is still unavailable. Use Connect first and compare the address and approval code in its new tab.
+- **Disposable trial.** Follow section 6. Before Connect writes, independently exercise local-only export against a generated root with a descendant present only on an isolated second peer. Reject any fetch on cache miss. Repeat with complete local bytes. Test explicitly approved retrieval, interrupted reads, revoked consent, malformed data, insufficient headroom and concurrent requests. Test complete verified import under GC, lost acknowledgments, abrupt stop, restart and duplicate requests. Success requires a recursive pin listing and a second complete independent cache read. Any ambiguity stays held without automatic retry or credit. PinHive reserves the response allowance before dispatch and settles CAR bytes. Record wire traffic, disk changes and unrelated node activity separately. Do not infer a global hard cap.
+- **Installer.** Use the existing private folder and then the separate per-user MSIX route. Recheck fresh runtime trust and advisories first. Two independent identical nine-file folder builds and protected non-elevated folder testing precede packaging. Require a trusted publisher, immutable package identity, signature, exact inventory, upgrade continuity, downgrade refusal and digest-verified manual updates. Confirm crash cleanup and recovery before uninstall. Remove only owned registrations and application files. Preserve external IPFS state and retained recovery evidence. Test clean installation and removal without a service, a separate Node installation or security changes. Keep the download control unavailable until signed installation, update, removal, host headers and publication are approved. Installation and real protocol registration are separate decisions.
+
+### Path to a first installed pin
+
+The current private acceptance flags deliberately prevent this milestone. `OperationalAccess.ContentQualified` and the export and import checks in `ReadAccess.cs` require independent local export and import qualification. A successful folder startup cannot supply those flags. Use the disposable trial above to establish the daemon evidence independently before requesting a separately scoped private content build. Keep production closed. Validate the trusted per-user package and authenticated update and rollback policy before using an installed copy for one generated root. Start in Connect, confirm the independently identified node and browser approval, verify MOOP eligibility, approve retrieval and later preservation separately. Require complete CAR verification, local pin listing, independent complete reread, one settled receipt, no duplicate credit and a clean restart. Do not use the owner's repository. A public web launch, public downloads and any protocol registration remain separate reviews.
+
 ## 1. What changed
+
+Sections 1–6 retain earlier checkpoint evidence. The current reconciliation and qualification delta above supersede earlier activation, theme count and approval status.
 
 The [previous review](INTEGRATED_REVIEW_2026-12-15.md) lists the 18 files examined. Traced the five client files from the shared CID resolver through operation responses and display, five test and fixture files through signed dispatch and release checks, four safeguards through profile packaging and the four documents through their current claims. The working tree contains earlier changes. The retained build inventories provide a more precise baseline for the proposed application inputs than a comparison with the last Git commit.
 

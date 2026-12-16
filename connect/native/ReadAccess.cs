@@ -157,6 +157,11 @@ sealed class ReadAccess : IDisposable {
     var body=new byte[first.Length+car.Length+last.Length];
     try{
       first.CopyTo(body,0);car.CopyTo(body,first.Length);last.CopyTo(body,first.Length+car.Length);
+      // Bind the actual multipart payload, independently of the caller's buffer.
+      using(var sha=System.Security.Cryptography.SHA256.Create()){
+        var copied=BitConverter.ToString(sha.ComputeHash(body,first.Length,car.Length)).Replace("-","").ToLowerInvariant();
+        if(copied!=digest)throw new InvalidDataException();
+      }
       var reply=await Exchange("dag/import?pin-roots=true&offline=true&fast-provide-root=false&fast-provide-dag=false&timeout=20s",
         fingerprint,stamp,held,cancel,4096,body,boundary,false,guard);
       var expected="{\"Root\":{\"Cid\":{\"/\":\""+root+"\"},\"PinErrorMsg\":\"\"}}";
@@ -210,6 +215,11 @@ sealed class ReadAccess : IDisposable {
       }
       if(body!=null){
         guard();
+        // Header delivery awaited the socket. Recheck the grant, connection
+        // and absence of an early response before releasing the CAR.
+        Require(fingerprint,stamp);
+        if(Desktop.Owner()!=stamp||!held.Matches(port)||tcp.Available!=0)throw new Unavailable("changed");
+        deadline.Token.ThrowIfCancellationRequested();
         await stream.WriteAsync(body,0,body.Length,deadline.Token);
       }
       var wire=new byte[limit+16385];
@@ -320,12 +330,16 @@ public sealed partial class LocalWindow {
     if(stamp==0||closing||blocked||!Visible||Current!=current||!Observation.IsFingerprint(node))return false;
     string question=stock?"Allow Connect to read this local IPFS Desktop node? Other local apps retain their own IPFS access. No Desktop settings will change.":
       "Use this node’s enrolled read grant for this session?";
+    var promptAge=Stopwatch.StartNew();
+    var promptedAt=DateTime.UtcNow;
     if(MessageBox.Show(this,question+"\n\n"+node+
-      "\n\nConnect can check identity, traffic, pin lists and repository size for up to eight hours. Retrieval and pinning need separate approval. End access in Settings or exit to stop this session.",
+      "\n\nConnect can check identity, traffic, pin lists and repository size for up to eight hours. Retrieval and pinning need separate approval. End access in Settings or exit to stop this session. This request expires in 90 seconds.",
       "PinHive Connect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes||
       closing||!Visible||blocked||Current!=current||expected!=node||(!stock&&deniedOwner!=stamp)||readAccess!=null)return false;
     try{
-      if(Desktop.Owner()!=stamp)return false;
+      if(Desktop.Owner()!=stamp||current!=null&&Failure!=null)return false;
+      var elapsed=DateTime.UtcNow-promptedAt;
+      if(elapsed<TimeSpan.Zero||elapsed.TotalSeconds>=90||promptAge.ElapsedMilliseconds>=90000)return false;
       readAccess=stock?new ReadAccess(node,stamp):OperationalAccess.EnrolledRead(node,stamp);
       InvalidateReadiness();deniedOwner=0;accessTimer.Start();ShowAccess();
       return true;
