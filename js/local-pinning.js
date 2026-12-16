@@ -698,12 +698,29 @@ export function initializeLocalPinning({
     get("personal-connect-guide").hidden = Boolean(nodeId);
     connectionIndicator.dataset.connected = String(Boolean(nodeId));
     connectionIndicator.dataset.state = state;
+    if (supported) {
+      for (const [key, confirmed, label] of [
+        ["drive", !!nodeId, "IPFS Desktop · " + (nodeId ? "Detected at last check" : "Not checked")],
+        ["identity", !!nodeId, "Node identity · " + (nodeId ? "Verified at last check" : "Unverified")],
+        ["website", !!token && companionAvailable, "Website access · " +
+          (token && companionAvailable ? "Authorized" : state === "connecting" ? "Connecting" : "Disconnected")]
+      ]) {
+        const button = get("status-" + key);
+        button.dataset.confirmed = String(confirmed);
+        button.setAttribute("aria-label", label);
+        button.querySelector(".connect-tip").textContent = label;
+      }
+    }
     companionServiceState.textContent = companionAvailable ? (token ? "Paired" : "Pairing required") :
       state === "update" ? "Incompatible API" : startup ? "Unreachable" : "Not checked";
     kuboServiceState.textContent = nodeId ? "Connected" : token && companionAvailable && state === "unavailable" ? "Unavailable" : "Not verified";
     startupNeeded = startup;
     if (connectionText.textContent !== message || connectionText.classList.contains("error") !== error) {
       showMessage(connectionText, message, error);
+    }
+    if (supported) {
+      get("status-local").hidden = !companionAvailable || ["unavailable", "connecting", "update"].includes(state);
+      get("status-icons").dispatchEvent(new Event("pinhive:status-change"));
     }
     dismissNotification("kubo-connection");
     if (toast) notify(message, { type: error ? "error" : "success", duration: error ? undefined : 3000,

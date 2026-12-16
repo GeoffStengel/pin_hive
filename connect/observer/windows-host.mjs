@@ -41,24 +41,35 @@ export function ownerPipe(send, lifetime) {
     const active = AbortSignal.any([signal, lifetime, AbortSignal.timeout(large ? 30000 : 6500)]);
     return new Promise((resolve, reject) => {
       const finish = value => {
+        if (current?.id !== id) return;
         active.removeEventListener("abort", abort);
         current = null;
         if (value === undefined) reject(Error("Owner refused request"));
         else resolve(value);
       };
-      const abort = () => { finish(); send("abandon", id); };
-      current = { id, action, finish, data: "" };
+      const abort = () => {
+        if (current?.id !== id) return;
+        finish();
+        try { send("abandon", id); } catch { /* The pipe may already be closed. */ }
+      };
+      current = { id, action, finish, abort, data: "" };
       active.addEventListener("abort", abort, { once: true });
-      try {
+      // Wait for each pipe write. Revocation or backpressure must not leave
+      // a complete command queued behind an interrupted upload.
+      async function transmit() {
         if (body !== undefined) {
           const data = Buffer.from(body);
           check(data.length > 0 && data.length <= max, "Storage limit");
           const base64 = data.toString("base64");
-          for (let offset = 0; offset < base64.length; offset += 6144)
-            send("data", id, base64.slice(offset, offset + 6144));
+          for (let offset = 0; offset < base64.length; offset += 6144) {
+            if (current?.id !== id) return;
+            await send("data", id, base64.slice(offset, offset + 6144));
+          }
         }
-        send("broker", id, action, ...fields);
-      } catch { finish(); }
+        if (current?.id !== id) return;
+        await send("broker", id, action, ...fields);
+      }
+      void transmit().catch(abort);
     });
   }
   function accept(line) {
@@ -86,7 +97,7 @@ export function ownerPipe(send, lifetime) {
     }
     return true;
   }
-  return { request, accept, cancel() { current?.finish(); } };
+  return { request, accept, cancel() { current?.abort(); } };
 }
 
 export function protectedStorage(request) {
@@ -166,7 +177,7 @@ export async function verifyOwnerPacket(packet, now = Date.now()) {
     size === String(privateLimits.archiveBytes) && count === "0", "Invalid inspection binding");
   const hex = value => /^[0-9a-f]{64}$/.test(value);
   check(fields.length === 12 && (historical || publication || viewing || writing || phase === "prepare" || phase === "stage") &&
-    hex(node) && hex(id) && hex(transferId) && (writing || (closing ? id !== transferId : id === transferId)) &&
+    hex(node) && hex(id) && hex(transferId) && (writing || closing ? id !== transferId : id === transferId) &&
     reviewRoot(root) === root, "Invalid verification binding");
   const [proof, car, version, identity, roots, direct, repository, history, ...eth] = lines.map((line, i) => {
     const bytes = Buffer.from(line, "base64");
@@ -243,7 +254,7 @@ export async function verifyOwnerPacket(packet, now = Date.now()) {
   let until;
   if (account === "-") {
     const signed = parseSignedRequestJson(utf8(proof), Math.floor(now / 1000));
-    check(signedRequestFingerprint(signed) === fingerprint &&
+    check(nonce === "-" && signedRequestFingerprint(signed) === fingerprint &&
       compareInventory({ cid: root }, [signed.request.cid]) === "already-listed" &&
       eth.every(b => !b.length), "Unverified contribution");
     until = signed.request.expiresAt * 1000;

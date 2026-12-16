@@ -1019,7 +1019,7 @@ test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the 
 test("wallet choice and recheck use passive account access and coalesce an explicit authorization", { timeout: 30_000 }, async (testContext) => {
   const { page, mock } = await fixture(testContext, { multipleWallets: true });
   const header = page.locator("#connect-wallet-button");
-  await header.getByText("Connect Wallet", { exact: true }).waitFor();
+  await header.getByText("Connect", { exact: true }).waitFor();
   assert.equal(mock.history.length, 0);
   await header.click();
   const settings = page.getByRole("dialog", { name: "Wallet", exact: true });
@@ -1028,7 +1028,8 @@ test("wallet choice and recheck use passive account access and coalesce an expli
   await waitForText(page, "#wallet-connection-status", "Not connected");
   const expectConnectionColor = (color) => page.waitForFunction((expected) =>
     getComputedStyle(document.getElementById("wallet-connection-status")).color === expected, color);
-  await expectConnectionColor("rgb(130, 153, 156)");
+  // The wallet dialog uses Digital Network tokens. Only the status glyphs retain the original palette.
+  await expectConnectionColor("rgb(184, 200, 230)");
   assert.equal(mock.lastWallet, "Brave Wallet");
   const response = Promise.withResolvers();
   testContext.after(response.resolve);
@@ -1042,12 +1043,12 @@ test("wallet choice and recheck use passive account access and coalesce an expli
   });
   response.resolve();
   await waitForText(page, "#wallet-connection-status", "Connection declined");
-  await expectConnectionColor("rgb(239, 115, 115)");
+  await expectConnectionColor("rgb(255, 152, 152)");
   assert.equal(mock.history.filter((method) => method === "eth_requestAccounts").length, 1);
   mock.connectionError = null;
   await connect.click();
   await waitForText(page, "#moop-status-badge", "Verify ownership");
-  await expectConnectionColor("rgb(168, 229, 120)");
+  await expectConnectionColor("rgb(188, 247, 124)");
   assert.equal(await settings.locator("#moop-eligibility").getByRole("button", { name: "Check MOOP balance" }).count(), 1);
   assert.equal(await settings.locator("#moop-eligibility").getByRole("button", { name: /connect wallet/i }).count(), 0);
   assert.equal(await settings.getByRole("button", { name: "Disconnect wallet", exact: true }).count(), 1);
@@ -1852,7 +1853,7 @@ test("Community Storage is the wallet-free default and Personal works while disc
   await personal.click();
   await page.reload();
   assert.equal(await personal.getAttribute("aria-selected"), "true");
-  await waitForText(page, "#setup-state", "No node access");
+  await waitForText(page, "#setup-state", "IPFS Desktop disconnected");
   assert.equal(await page.locator("#node-walkthrough a:not(#setup-intro a,#setup-install-downloads), #setup-access").count(), 0);
   assert.equal(await page.locator("#setup-install-downloads").getAttribute("href"), "#settings-downloads");
   assert.equal(await page.locator("#setup-intro a:visible").count(), 2);
@@ -3659,6 +3660,13 @@ test("an absent companion stays quiet until an explicit reconnection", { timeout
   } });
   await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
   await page.waitForFunction((state) => document.getElementById("companion-indicator").dataset.state === state, "unavailable");
+  await page.locator("#status-drive").press("Enter");
+  assert.equal(await page.locator("#status-local").isVisible(), false);
+  await page.locator("#status-reconnect summary").click();
+  assert.ok(await page.locator("#status-reconnect [data-open-settings=help]").isVisible());
+  assert.equal(await page.locator("#status-reconnect ol").isVisible(), false);
+  await page.keyboard.press("Escape");
+  assert.equal(healthChecks, 1);
   await page.clock.install();
   await page.clock.fastForward(180_000);
   await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
@@ -3730,6 +3738,10 @@ test("checks the companion at startup, restores a same-tab pairing, and recovers
   }
   await waitForText(page, "#local-companion-summary", "IPFS Desktop disconnected");
   assert.deepEqual(calls, ["/health"]);
+  await page.locator("#status-drive").press("Enter");
+  await page.locator("#status-panel:popover-open #status-local").waitFor();
+  assert.deepEqual(calls, ["/health"]);
+  await page.keyboard.press("Escape");
   await pairTab();
   await page.clock.install();
   await page.reload();
@@ -3737,7 +3749,7 @@ test("checks the companion at startup, restores a same-tab pairing, and recovers
   const connectedTextColor = await textColor();
   await waitForDotColor("rgb(168, 229, 120)");
   assert.equal(calls.filter((path) => path === "/pair").length, 1);
-  assert.equal(await page.locator("#wallet-button-label").textContent(), "Connect Wallet");
+  assert.equal(await page.locator("#wallet-button-label").textContent(), "Connect");
   await page.locator("#companion-indicator").click();
   assert.equal(await settings.locator("#ipfs-desktop-actions button:visible").count(), 1);
   assert.equal(await settings.locator("#companion-service-state").isVisible(), false);
@@ -5059,7 +5071,7 @@ test("opening preview uses one fixed gesture and never pairs, navigates or grant
   assert.deepEqual(await page.evaluate(() => window.eventsSeen), ["pinhive-connect:open"]);
   assert.equal(page.url(), url);
   assert.equal(await storage(), before);
-  assert.equal(await page.locator("#setup-state").innerText(), "No node access");
+  assert.equal(await page.locator("#setup-state").innerText(), "IPFS Desktop disconnected");
   assert.equal(await page.locator("a[href^='pinhive-connect:']").count(), 0);
   assert.equal(await page.evaluate(() => typeof window.ethereum), "undefined");
   assert.ok(await page.locator("#storage-dashboard").isHidden());
@@ -5098,7 +5110,7 @@ for (const mode of ["guest", "insufficient", "verified"]) {
     // A wallet changes dashboard eligibility, never the public tab's node authority.
     await page.setViewportSize({ width: 320, height: 640 });
     const dashboard = page.locator("#storage-dashboard");
-    assert.equal(await page.locator("#local-companion-summary").innerText(), "No node access");
+    assert.equal(await page.locator("#local-companion-summary").innerText(), "IPFS Desktop disconnected");
     for (let step = 1; step <= 5; step++) {
       assert.match(await page.locator("#setup-position").innerText(), new RegExp("Step " + step + " of 5"));
       await page.locator("#setup-next").click();
@@ -5268,8 +5280,10 @@ test("signed website access keeps public and unpaired tabs independent of wallet
   const site = await openPreview(browser, "verified");
   t.after(() => site.context().close());
   await site.locator("#companion-indicator").click();
-  await waitForText(site, "#local-companion-connection", "cannot access your IPFS node");
-  assert.match(await site.locator("#local-companion-connection").innerText(), /Connect to PinHive.*new.*tab/i);
+  await waitForText(site, '[data-settings-section="connection"]', "Your personal IPFS node");
+  assert.equal(await site.locator("#status-icons .connect-icon").count(), 3);
+  assert.equal(await site.locator("#settings-connection-mount").isVisible(), false);
+  assert.match(await site.locator("#local-companion-connection").textContent(), /cannot access your IPFS node.*Connect to PinHive.*new.*tab/i);
   assert.equal(await site.locator("#connect-trial-icons,[data-connect-action]").count(), 0);
   assert.equal(await site.locator("#check-companion-connection").isVisible(), false);
   const { tab } = await signedBrowser(t);
@@ -5341,6 +5355,33 @@ test("signed website access rejects a pending request and requires a fresh launc
   assert.deepEqual([...first.errors, ...retry.errors, ...next.errors], []);
 });
 
+async function checkApprovedPopovers(page, paths) {
+  const before = paths.slice();
+  for (const [key, state, action] of [
+    ["drive", "Detected at last check", "Check node status"],
+    ["identity", "Verified at last check", "Verify node again"],
+    ["website", "Authorized", "Refresh readings"]
+  ]) {
+    const icon = page.locator("#connect-trial-" + key);
+    await icon.press("Enter");
+    await page.locator("#connect-trial-panel:popover-open").waitFor();
+    assert.equal(await page.locator("#connect-trial-state").innerText(), state);
+    assert.equal(await page.locator("#connect-trial-refresh:visible").innerText(), action);
+    assert.equal(await page.locator("#connect-trial-disconnect").isVisible(), key === "website");
+    assert.equal(await page.locator("#connect-trial-reconnect").isVisible(), false);
+    if (key === "drive" && process.env.PINHIVE_UI_REVIEW === "1") {
+      const { mkdir, writeFile } = await import("node:fs/promises");
+      const output = new URL("../../PinHive-Review/Website-0.9.39-Header/", new URL("../", import.meta.url));
+      await mkdir(output, {recursive:true});
+      await writeFile(new URL("approved-fixture-" + page.viewportSize().width + ".png", output),
+        await page.screenshot({animations:"disabled"}));
+    }
+    await page.keyboard.press("Escape");
+    assert.equal(await icon.evaluate(el => el === document.activeElement), true);
+  }
+  assert.deepEqual(paths, before);
+}
+
 test("signed website access admits one racing tab and revokes the old session without another request", { timeout: 25000 }, async t => {
   const decision = Promise.withResolvers(), prompted = Promise.withResolvers();
   let prompts = 0;
@@ -5359,6 +5400,16 @@ test("signed website access admits one racing tab and revokes the old session wi
   decision.resolve("allow");
   const { page, paths } = winner;
   await waitForText(page, "#connect-trial-reading", "Node identity verified");
+  assert.equal(await page.locator(".connect-icon[data-confirmed=true]").count(), 3);
+  assert.deepEqual(await page.locator(".connect-icon").evaluateAll(items => items.map(item =>
+    getComputedStyle(item).color)), Array(3).fill("rgb(168, 229, 120)"));
+  assert.match(await page.locator("#local-companion-summary").textContent(), /IPFS Desktop\s+connected/);
+  await page.keyboard.press("Escape");
+  await page.locator("#my-hive-tab").click();
+  assert.deepEqual(await page.locator("#my-pins-tab strong:visible").allTextContents(), ["1"]);
+  assert.equal(await page.locator("#hive-welcome").isVisible(), true);
+  await checkApprovedPopovers(page, paths);
+  await page.locator("#connect-trial-website").click();
   await page.waitForSelector("[data-connect-action=viewer]:not([hidden])", { state: "attached" });
   assert.ok((await page.locator("#connect-trial-inventory").textContent()).includes(cid));
   assert.equal(await page.locator("#storage-dashboard").evaluate(el => el.open), false);
@@ -5460,10 +5511,18 @@ test("signed website access clears readings after stream loss, node change and r
   const { tab, state, local } = await signedBrowser(t, { readings: shareReading });
   for (const reason of ["node", "stream", "reload"]) {
     if (reason === "stream") await local.relaunch();
-    const { page, errors, visit } = await tab();
+    const { page, errors, visit, paths } = await tab();
+    await page.setViewportSize({width:390,height:844});
     await visit();
     await waitForText(page, "#connect-trial-reading", "Node identity verified");
     const prior = state.status;
+    await page.keyboard.press("Escape");
+    await page.locator("#my-hive-tab").click();
+    if (reason === "node") await checkApprovedPopovers(page, paths);
+    assert.deepEqual(await page.locator("#my-pins-tab strong:visible").allTextContents(), ["1"]);
+    assert.ok(await page.evaluate(() => document.querySelector("#my-pins-tab").scrollWidth <=
+      document.querySelector("#my-pins-tab").clientWidth + 1));
+    await page.locator("#connect-trial-website").click();
     assert.equal(await page.evaluate(([token, id]) => {
       const storage = JSON.stringify([localStorage, sessionStorage, document.cookie, document.body.textContent, location.href]);
       return storage.includes(token) || storage.includes(id);
@@ -5481,6 +5540,8 @@ test("signed website access clears readings after stream loss, node change and r
     }
     await checkDisconnected(page);
     assert.equal((await local.post("/status", prior)).code, 401);
+    assert.equal(await page.locator("#connect-trial-pins-count").isVisible(), false);
+    assert.equal(await page.locator(".connect-icon[data-confirmed=true]").count(), 0);
     assert.deepEqual(errors, []);
   }
 });
@@ -5534,6 +5595,9 @@ async function measureTheme(page, label, findings) {
     const wallet = document.querySelector("#connect-wallet-button");
     if (wallet?.checkVisibility() && ![".wallet-icon", "#wallet-button-label"].some(selector =>
       wallet.querySelector(selector)?.getBoundingClientRect().width > 1)) issues.push("blank wallet control");
+    const group = document.querySelector(".connect-icons")?.getBoundingClientRect();
+    const header = document.querySelector(".app-header").getBoundingClientRect();
+    if (group && Math.abs(group.right + group.left - header.left - header.right) > 1) issues.push("status centering");
     const controls = [...document.querySelectorAll(".brand,.connect-icons,.preview-palettes,.app-header-actions")]
       .map(el => el.getBoundingClientRect()).filter(box => box.width && box.height);
     for (const [index, box] of controls.entries()) {
@@ -5608,11 +5672,13 @@ test("embedded Pin header keeps the tagline clear of Connect controls without pr
       const box = selector => document.querySelector(selector).getBoundingClientRect();
       const title = box(".brand-name"), tagline = box(".brand-tagline");
       const icons = box(".connect-icons"), actions = box(".app-header-actions");
+      const header = box(".app-header");
       const separated = innerWidth <= 429
-        ? tagline.bottom <= Math.min(icons.top, actions.top) && Math.max(icons.bottom, actions.bottom) <= box(".app-status").top
-        : Math.max(title.right, tagline.right) <= icons.left;
+        ? Math.max(tagline.bottom, actions.bottom) <= icons.top && Math.max(title.right, tagline.right) <= actions.left &&
+          icons.bottom <= box(".app-status").top
+        : Math.max(title.right, tagline.right) <= icons.left && icons.right <= actions.left;
       return title.bottom <= tagline.top && tagline.bottom <= box(".app-status").top &&
-        separated && icons.right <= actions.left &&
+        separated && Math.abs(icons.left + icons.right - header.left - header.right) <= 1 &&
         actions.right <= innerWidth && box("#cid-input").top - box("main").top < 40;
     });
     assert.ok(fits, "Embedded interface at " + width);

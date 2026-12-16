@@ -179,6 +179,85 @@ body {
 }
 .icon-button { width: 44px; min-height: 44px; padding: 4px; font-size: 1.25rem; }
 
+/* Shared status glyphs from the original Connect header. */
+:root :is(.connect-icon, .connection-dot, .connect-state) {
+  --inactive: #82999c;
+  --accent: #a8e578;
+  --historical: #79bdb8;
+  --warning: #ffc778;
+}
+.connect-icons {
+  display: flex;
+  padding: 1px 3px;
+}
+.connect-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(32px, 10vw, 44px);
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--inactive);
+}
+.connect-icon svg { width: 19px; height: 19px; }
+.connect-icon[aria-expanded="true"], .connect-icon:hover { background: var(--surface-raised); }
+.connect-icon[data-confirmed="true"], .connect-state[data-confirmed="true"] { color: var(--accent); }
+.connect-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.connect-tip {
+  position: absolute;
+  top: 94%;
+  left: 50%;
+  z-index: 4;
+  transform: translateX(-50%);
+  visibility: hidden;
+  width: max-content;
+  max-width: 13rem;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--background);
+  color: var(--text);
+  font-size: 0.68rem;
+  font-weight: 400;
+  pointer-events: none;
+}
+.connect-icon:focus-visible .connect-tip { visibility: visible; }
+@media (hover: hover) {
+  .connect-icon:hover .connect-tip { visibility: visible; transition: visibility 0s 350ms; }
+}
+.connect-icon[aria-expanded="true"] .connect-tip { visibility: hidden; }
+.connect-icon[data-confirmed="true"] svg { filter: drop-shadow(0 0 4px var(--accent)); }
+.connect-tip { text-wrap: balance; line-height: 1.4; }
+[data-release-paused] #status-website { color: var(--warning); }
+[data-release-paused] .connect-icon:focus .connect-tip { visibility: visible; }
+body:has(> p[role="alert"]) { display: grid; place-content: center; padding: 24px; }
+body > .brand-name { color: var(--info); font-size: 1.4rem; }
+.connect-status-panel {
+  inset: 58px 0 auto;
+  width: min(calc(100% - 24px), 370px);
+  margin: 0 auto;
+  padding: 14px;
+  max-height: calc(100dvh - 72px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 12px 32px #0008;
+}
+.connect-status-panel p { margin-block: 8px; }
+.connect-status-panel p:empty { display: none; }
+.connect-status-panel ol { padding-left: 20px; margin-bottom: 0; }
+.connect-status-panel li + li { margin-top: 6px; }
+.connect-status-panel summary { padding-block: 9px; font-size: .84rem; }
+.connect-state { display: block; color: var(--inactive); font-size: .82rem; font-weight: 650; }
+.connect-state::before { content: "●"; margin-right: 6px; }
+.connect-status-panel .form-message { font-size: .84rem; color: var(--text); }
+.connect-status-panel .action-row > button { min-height: 42px; flex: auto; }
+.connect-status-panel .action-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .app-status {
   grid-column: 1 / -1;
   display: grid;
@@ -673,6 +752,48 @@ body {
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.hive-caption { display: none; }
+#hive-welcome {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: clamp(16px, 4vh, 42px) 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: radial-gradient(ellipse at top, var(--glint), transparent 75%), var(--surface);
+}
+#hive-welcome h1 { margin: 0; font-size: clamp(1.35rem, 4vw, 1.9rem); letter-spacing: -.035em; }
+#hive-welcome p { margin: 0; color: var(--muted); line-height: 1.45; text-wrap: balance; }
+#hive-welcome .button { margin-top: 6px; }
+#hive-access-note { font-size: .85rem; }
+#my-hive-workspace:has(#hive-welcome:not([hidden])) .hive-heading,
+#hive-welcome:not([hidden]) ~ #my-pins #my-pins-guest > span,
+#hive-welcome:not([hidden]) + .hive-dashboard button > strong:not([data-node-reading]),
+#hive-welcome:not([hidden]) ~ #my-pins .pin-secondary-section:has(#personal-pins-list:empty),
+[data-node-reading]:not([hidden]) + #hive-pins-count { display: none; }
+#hive-welcome:not([hidden]) + .hive-dashboard { gap: 12px; }
+#hive-welcome:not([hidden]) + .hive-dashboard button {
+  gap: 7px; padding: 16px; color: var(--text); font-size: 1rem;
+}
+#hive-welcome:not([hidden]) + .hive-dashboard svg { width: 23px; height: 23px; color: var(--info); }
+#hive-welcome:not([hidden]) + .hive-dashboard .hive-caption {
+  display: block; color: var(--muted); font-weight: 400; font-size: .85rem; line-height: 1.4;
+}
+#hive-welcome:not([hidden]) ~ #my-pins #my-pins-guest a { margin-inline: auto; }
+@media (max-width:639px) {
+  #hive-welcome { gap: 6px; margin-bottom: 8px; padding: 14px 10px; font-size: .88rem; }
+  #hive-welcome img { width: 44px; height: 44px; }
+  #hive-welcome:not([hidden]) + .hive-dashboard { grid-template-columns: 1fr; gap: 7px; margin-bottom: 0; }
+  #hive-welcome:not([hidden]) + .hive-dashboard button {
+    grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 3px 12px;
+    padding: 9px 12px; min-height: 64px; font-size: .92rem;
+  }
+  #hive-welcome:not([hidden]) + .hive-dashboard svg { grid-row: span 2; align-self: center; }
+  #hive-welcome:not([hidden]) + .hive-dashboard [data-node-reading] { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+  #hive-welcome:not([hidden]) + .hive-dashboard .hive-caption { grid-column: 2; }
 }
 /* END: My Hive dashboard */
 
@@ -2471,6 +2592,10 @@ html[data-public-site] .setup-card {
   background: var(--background);
   border-style: dashed;
 }
+[data-settings-section="connection"] > .guide-link { display: flex; width: fit-content; align-items: center; }
+[data-settings-section="connection"] > p { font-size: .9rem; line-height: 1.55; }
+[data-settings-section="connection"] > p .guide-link { display: inline-flex; align-items: center; }
+html[data-public-site] #settings-connection-mount { display: none; }
 #settings-downloads summary, [data-settings-section="connection"] > .guide-link {
   min-height: 44px;
   align-content: center;
@@ -2610,7 +2735,7 @@ html:is([data-local-pin-interface="guest"],[data-local-pin-interface="native"]) 
   gap:10px;
   background:linear-gradient(var(--mesh),var(--wash),transparent 70%);
 }
-:root .app-header:has(.connect-icons) {grid-template-columns:auto auto minmax(0,1fr)}
+:root .app-header:has(.connect-icons) {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
 :root .app-header-actions {justify-self:end}
 :root .brand {min-height:44px; font-size:1.25rem; letter-spacing:-.045em}
 :root .app-status {
@@ -2676,6 +2801,15 @@ html:is([data-local-pin-interface="guest"],[data-local-pin-interface="native"]) 
   overflow:auto; overscroll-behavior:contain;
 }
 :root #wallet-dropdown {max-height:calc(100dvh - var(--wallet-top,48px) - 12px - env(safe-area-inset-bottom))}
+:root .connect-status-panel {
+  --status-top:max(58px, calc(52px + env(safe-area-inset-top)));
+  top:var(--status-top);
+  max-height:calc(100dvh - var(--status-top) - 14px - env(safe-area-inset-bottom));
+}
+@media (min-width:760px) and (min-height:541px) {
+  /* A top-layer popover is positioned against the viewport, not the centered frame. */
+  :root .connect-status-panel {--status-top:calc(max(20px, 50dvh - 450px) + 62px)}
+}
 :root dialog::backdrop {background:rgb(3 9 14 / .76)}
 @media (hover:hover) {
   :root :is(.button-outline,.app-tabs button):hover {border-color:var(--info);color:var(--text)}
@@ -2698,7 +2832,7 @@ html:is([data-local-pin-interface="guest"],[data-local-pin-interface="native"]) 
 }
 @media (max-width:759px) {
   :root .app-header,:root .app-header:has(.connect-icons) {
-    grid-template-columns:minmax(0,1fr) auto auto;
+    grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
     padding:max(6px,env(safe-area-inset-top)) var(--gutter) 0;gap:5px;
   }
   :root .app-header-actions {grid-column:3;grid-row:1}
@@ -2737,8 +2871,9 @@ html:is([data-local-pin-interface="guest"],[data-local-pin-interface="native"]) 
 }
 @media (max-width:429px) {
   :root .app-header:has(.connect-icons) {grid-template-columns:minmax(0,1fr) auto}
-  :root .app-header:has(.connect-icons) .connect-icons {grid-column:1/-1;grid-row:2;justify-self:start}
-  :root .app-header:has(.connect-icons) .app-header-actions {grid-column:2;grid-row:2}
+  :root .app-header:has(.connect-icons) .connect-icons {grid-column:1/-1;grid-row:2;justify-self:center}
+  :root .app-header:has(.connect-icons) .app-header-actions {grid-column:2;grid-row:1}
+  :root .connect-status-panel {--status-top:calc(104px + env(safe-area-inset-top))}
 }
 @media (max-height:540px) {
   :root .app-header {padding-top:max(5px,env(safe-area-inset-top));row-gap:4px}

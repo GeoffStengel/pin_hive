@@ -76,7 +76,7 @@ test("all website inventories show only the official Desktop guide and an unavai
     }
     assert.equal(html.split('id="download-connect"').length, 2);
     assert.equal(policy.assembly, "0.9.38.49");
-    assert.ok(downloads.includes("Windows 11 x64 · Development version 0.9.37.49"));
+    assert.ok(downloads.includes("Windows 11 x64 · Private test build " + policy.assembly));
     assert.match(downloads, /Installer size pending verification/);
     assert.match(downloads, /<button type="button"[^>]*id="download-connect"[^>]* disabled>Download for Windows · Unavailable/);
     assert.deepEqual([...downloads.matchAll(/href="([^"]+)"/g)].map(match => match[1]),
@@ -102,7 +102,7 @@ test("embedded viewer keeps the explicit preservation review and excludes operat
 });
 
 test("distribution source review binds each archived path to the pinned inventory", async () => {
-  assert.equal(reviewLabel, "wallet-enabled-v0.9.38-website-development");
+  assert.equal(reviewLabel, "wallet-enabled-v0.9.39-website-development");
   const catalog = reviewCatalog(await readFile(new URL("../tools/release-source.txt", import.meta.url)));
   const { archive, files, sums } = await sourceReview();
   assert.equal(archive.readUInt32LE(0), 0x04034b50);
@@ -141,6 +141,23 @@ test("website development does not carry forward a historical manifest or advanc
   assert.equal(version, APP_VERSION);
   assert.equal(assembly, "0.9.38.49");
   await assert.rejects(websiteEvidence(), /No reviewed website manifest for this version/);
+});
+
+test("Windows development review reports both commitments without authorizing a new package", async () => {
+  const { windowsSourceReview } = await import("../tools/release-evidence.mjs");
+  const review = await windowsSourceReview();
+  assert.equal(review.websiteVersion, APP_VERSION);
+  assert.equal(review.inputs.length, 60);
+  assert.equal(review.workerInputs, 34);
+  assert.equal(review.assetCount, 49);
+  const hash = data => createHash("sha256").update(data).digest("hex");
+  assert.equal(review.sourceHash, hash(review.inputs.map(row =>
+    row.path + " " + row.sha256.toUpperCase()).join("\n")).toUpperCase());
+  const { localEntries } = await import("../connect/website/package-local.mjs");
+  const { verifiedAssets } = await import("../connect/observer/operations.mjs");
+  assert.equal(verifiedAssets(await localEntries(), review.assetDigest).size, 49);
+  assert.equal(review.buildAuthorized, false);
+  assert.equal(review.productionApproved, false);
 });
 
 test("distribution packet matches exact website, recovery inventory, notices and historical holds", async () => {

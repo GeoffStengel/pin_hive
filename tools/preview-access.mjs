@@ -202,12 +202,18 @@ export function themedStyles(original) {
   --surface-hover:#98dfea; --section-expanded:#b2f5f6;
   --card:linear-gradient(120deg,var(--aqua),var(--surface));
 }
+:root[data-palette="3"] :is(.connect-icon, .connection-dot, .connect-state) {
+  --inactive: var(--muted); --accent: inherit; --historical: var(--info); --warning: inherit;
+}
 :root[data-palette="3"] :is(.brand,.download-entry h3) img {background:var(--text);border-radius:8px;padding:2px}
 :root[data-palette="3"] .stat-tile-unknown .stat-icon {color:var(--muted)}
 :root[data-palette="3"] #hive-storage-meter,
 :root[data-palette="3"] #hive-storage-meter::-webkit-progress-bar {background:var(--border)}
-:root[data-palette] .app-header {grid-template-columns:auto minmax(0,1fr) auto}
-:root[data-palette] .app-header:has(.connect-icons) {grid-template-columns:auto auto minmax(0,1fr) auto}
+:root[data-palette] .app-header:not(:has(.connect-icons)) {grid-template-columns:auto minmax(0,1fr) auto}
+@media (min-width:820px) {
+  :root[data-palette] .app-header:has(.connect-icons) .brand {grid-area:1/1;max-width:calc(100% - 182px)}
+  :root[data-palette] .app-header:has(.connect-icons) .preview-palettes {grid-area:1/1;justify-self:end}
+}
 :root[data-palette="0"] .app-tabs button[aria-selected=true],
 :root[data-palette="1"] .app-tabs button[aria-selected=true] {color:var(--accent)}
 .preview-palettes {
@@ -251,8 +257,8 @@ export function themedStyles(original) {
 @media (prefers-reduced-motion:no-preference) {
   :root[data-palette] .preview-palettes button {transition:border-color .14s,box-shadow .14s}
 }
-@media (max-width:759px) {
-  :root[data-palette] .app-header,:root[data-palette] .app-header:has(.connect-icons) {grid-template-columns:minmax(0,1fr) auto auto}
+@media (max-width:819px) {
+  :root[data-palette] .app-header:not(:has(.connect-icons)) {grid-template-columns:minmax(0,1fr) auto auto}
   :root[data-palette] .preview-palettes {grid-column:1/-1;grid-row:2}
 }
 @media (min-width:390px) and (max-width:759px) {
@@ -261,8 +267,7 @@ export function themedStyles(original) {
 }
 @media (max-width:429px) {
   :root[data-palette] .app-header:has(.connect-icons) {grid-template-columns:minmax(0,1fr) auto}
-  :root[data-palette] .app-header:has(.connect-icons) .preview-palettes {grid-column:2;grid-row:1}
-  :root[data-palette] .app-header:has(.connect-icons) .preview-palettes button span {top:calc(100% + 50px)}
+  :root[data-palette] .app-header:has(.connect-icons) .preview-palettes {grid-column:1/-1;grid-row:3}
 }
 /* Bloom uses aqua for the workspace, lemon for selection and pink for actions. */
 :root[data-palette="3"] body {

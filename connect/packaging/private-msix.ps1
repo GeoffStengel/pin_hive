@@ -266,7 +266,7 @@ if ($InspectSigned) {
   if ([version]$Version -gt [version]'0.9.38.49') {
     $expected['operations.cjs'] = ''
     $expected['notices/Vendor-LICENSES.txt'] = 'C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D'
-  } elseif ([version]$Version -gt [version]'0.9.37.49') {
+  } elseif ([version]$Version -ge [version]'0.9.37.49') {
     throw 'No signed profile for this private version'
   } elseif ([version]$Version -ge [version]'0.9.37.41') {
     $expected['operations.cjs'] = ''
@@ -297,7 +297,8 @@ if ($InspectSigned) {
       @($Version.Split('.') | Where-Object { [int]$_ -gt 65535 }).Count) { throw 'Invalid release identity' }
   $candidate = (Resolve-Path -LiteralPath $InspectSigned).Path
   Assert-PlainPath $candidate
-  if ([IO.Path]::GetExtension($candidate) -cne '.msix' -or (Get-Item -LiteralPath $candidate).Length -gt 128MB) { throw 'Invalid package' }
+  if ([IO.Path]::GetFileName($candidate) -cne "PinHive-Connect-$Version-win-x64.msix" -or
+      (Get-Item -LiteralPath $candidate).Length -gt 128MB) { throw 'Invalid package' }
   $locked = [IO.File]::Open($candidate,'Open','Read','Read')
   try {
     if ($locked.Length -ne $PackageBytes) { throw 'Unexpected signed package length' }

@@ -5,10 +5,40 @@ import { join } from "node:path";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const edge = process.argv[2] === "--edge";
-if (process.argv.length !== (edge ? 3 : 2) || Object.keys(process.env).some(k =>
+const pages = process.argv[2] === "--pages-review";
+if (process.argv.length !== (edge || pages ? 3 : 2) || Object.keys(process.env).some(k =>
   /^(?:NODE_OPTIONS|NODE_PATH|PWDEBUG|PINHIVE_(?:PUBLICATION_FILE|BROWSER|LOOPBACK_FIXTURE|RETAINED_SIGNING|TEST_.*|CONNECT_TEST_BUILD))$/i.test(k) && process.env[k]))
   throw Error("Check arguments and runtime overrides");
 
+// Compare the primary release with the last pinned primary without writing either
+// tree. These values are review evidence only. The hooks decide what can ship.
+if (pages) {
+  const { createHash } = await import("node:crypto");
+  const { preparePagesReview } = await import("./pages-static.mjs");
+  const { readPagesCandidate } = await import("./pages-distribution.mjs");
+  const hash = data => createHash("sha256").update(data).digest("hex");
+  function describe({ manifest, files }) {
+    const { version, profile, revision, hosting } = JSON.parse(manifest);
+    const paths = [...files.keys()].sort();
+    const tree = new Map(files).set("CNAME", Buffer.from("pinhive.xyz")).set(".nojekyll", Buffer.alloc(0));
+    const sorted = [...tree.keys()].sort();
+    const inventory = sorted.map(path => hash(tree.get(path)) + "  " + path + "\n").join("");
+    const blobs = sorted.map(path => {
+      const data = tree.get(path);
+      return [path, createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex")];
+    });
+    return { version, profile, revision, hosting, assets: paths.length,
+      bytes: paths.reduce((total, path) => total + files.get(path).length, 0),
+      manifest: hash(manifest), tree: hash(inventory), layout: hash(JSON.stringify(blobs)) };
+  }
+  const retained = describe(await readPagesCandidate(undefined, "wallet-enabled", "0.9.38"));
+  const candidate = describe(await preparePagesReview("wallet-enabled"));
+  console.log(JSON.stringify({ publicationApproved: false, retained, candidate }, null, 2));
+} else {
+  qualify();
+}
+
+function qualify() {
 const total = { passed: 0, failed: 0, skipped: 0, blocked: 0 };
 function group(label, files, args = [], gate) {
   const result = spawnSync(process.execPath, ["--test", "--test-reporter=tap", "--test-concurrency=1",
@@ -81,3 +111,4 @@ group("Retained distribution packet", tests("distribution"), only("distribution 
 console.log("Excluded: native, listener, live, release generation and installation cases.");
 console.log("Offline totals", total);
 process.exitCode = total.failed ? 1 : total.blocked || total.skipped ? 2 : 0;
+}

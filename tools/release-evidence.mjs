@@ -9,7 +9,7 @@ import { localEntries } from "../connect/website/package-local.mjs";
 
 /* START: Pinned local release review inventory */
 const root = fileURLToPath(new URL("../", import.meta.url));
-export const version = "0.9.38";
+export const version = "0.9.39";
 // The website advances independently. No Windows revision is approved by this bump.
 export const assembly = "0.9.38.49";
 const profile = "wallet-enabled";
@@ -63,15 +63,23 @@ function checksums(rows) {
   return rows.map(({ path, sha256 }) => sha256 + "  " + path + "\n").join("");
 }
 
+// Only the known diagnostics fixture has a deliberately invalid test URL.
+// Keep the raw match visible in inventory counts for independent review.
+export function reviewedSourceText(path, source) {
+  return path === "tests/diagnostics.test.mjs" ? source.split("\n").filter(line =>
+    digest(line.trim()) !== "766b177da2f4bc4f853a611e5d4fd07bac8d84b109ad1e17b3416b9544a1525c").join("\n") : source;
+}
+
 export async function inspectSources() {
   const paths = reviewCatalog(await readPublicFile(root, catalog));
-  const counts = {}, rows = [];
+  const counts = {}, rows = [], findings = [];
   const checked = new Set(paths);
   for (const path of paths) {
     const bytes = await readPublicFile(root, path);
     if (!path.endsWith(".png")) {
       const source = text(bytes);
       for (const category of riskCategories(source)) counts[category] = (counts[category] ?? 0) + 1;
+      if (riskCategories(reviewedSourceText(path, source)).length) findings.push(path);
       if (/\.(?:m?js|cjs)$/.test(path) && !path.startsWith("js/vendor/")) {
         for (const [, relative] of source.matchAll(/(?:^|\n)import\s+(?:[^;"']{1,800}\s+from\s+)?["'](\.{1,2}\/[^"']+)["']/g)) {
           const target = join(dirname(path), relative).replaceAll("\\", "/");
@@ -81,7 +89,7 @@ export async function inspectSources() {
     }
     rows.push({ path, bytes: bytes.length, sha256: digest(bytes) });
   }
-  return { rows, counts, catalogPin };
+  return { rows, counts, findings, catalogPin };
 }
 
 export async function dependencyEvidence() {
@@ -229,7 +237,7 @@ async function operationalInputs(rows) {
     inputs: [...files].sort().map(path => inventory.get(path)) };
 }
 
-export async function windowsPlan(rows) {
+async function inspectWindowsInputs(rows) {
   const build = text(await readPublicFile(root, "connect/build.ps1"));
   const graph = name => {
     const block = build.split("$" + name + " = @(")[1]?.split(")")[0];
@@ -287,7 +295,30 @@ export async function windowsPlan(rows) {
   const inventory = new Map(rows.map(row => [row.path, row.sha256]));
   const sourceHash = digest([...reviewed].sort().map(path =>
     path + " " + inventory.get(path).toUpperCase()).join("\n")).toUpperCase();
-  requireEvidence(reviewed.size === 60 && build.includes("$sourceHash -cne '" + sourceHash + "'"),
+  requireEvidence(reviewed.size === 60, "Reassess Windows input graph");
+  return { build, native, observer, website, operational, assets, source, sourceHash, policy, windowsX64,
+    paths:[...reviewed].sort() };
+}
+
+// Report only. This is intentionally separate from windowsPlan and cannot
+// approve, modify, compile or sign a candidate. Never trust supplied rows.
+export async function windowsSourceReview() {
+  const { rows, findings } = await inspectSources();
+  requireEvidence(!findings.length, "Review source findings before computing inputs");
+  const { assets, operational, sourceHash, paths, build } = await inspectWindowsInputs(rows);
+  const inputs = rows.filter(row => paths.includes(row.path));
+  const assetDigest = digest(JSON.stringify(assets));
+  return { websiteVersion:version, approvedPrivateAssembly:assembly, sourceHash, assetDigest,
+    inputs, assetCount:assets.length, workerInputs:operational.inputs.length,
+    matchesSourcePin:build.includes("$sourceHash -cne '" + sourceHash + "'"),
+    matchesAssetPin:assetDigest === operational.assetDigest,
+    buildAuthorized:false, productionApproved:false };
+}
+
+export async function windowsPlan(rows) {
+  const { build, native, observer, website, operational, assets, source, sourceHash, policy, windowsX64 } =
+    await inspectWindowsInputs(rows);
+  requireEvidence(build.includes("$sourceHash -cne '" + sourceHash + "'"),
     "Unreviewed Connect source inputs");
   requireEvidence(assembly.startsWith(version + "."), "Separate website and Connect checkpoints");
   requireEvidence(operational.assetDigest === digest(JSON.stringify(assets)), "Recheck embedded asset digest");

@@ -24,11 +24,25 @@
         </span>
         <small class="brand-tagline">Explore &amp; preserve IPFS content</small>
       </a>
+      <div class="connect-icons" id="status-icons" aria-label="Connection status" role="group">
+        <button class="connect-icon" id="status-drive" aria-expanded="false" aria-controls="status-panel" type="button" aria-label="IPFS Desktop · Not checked" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 14h18m-13 3h.01m4-.01h.01"/></svg>
+          <span class="connect-tip" aria-hidden="true">IPFS Desktop · Not checked</span>
+        </button>
+        <button class="connect-icon" id="status-identity" aria-expanded="false" aria-controls="status-panel" type="button" aria-label="Node identity · Unverified" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="m9 11 2 2 4-4"/></svg>
+          <span class="connect-tip" aria-hidden="true">Node identity · Unverified</span>
+        </button>
+        <button class="connect-icon" id="status-website" aria-expanded="false" aria-controls="status-panel" type="button" aria-label="Website access · Disconnected" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m2 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/></svg>
+          <span class="connect-tip" aria-hidden="true">Website access · Disconnected</span>
+        </button>
+      </div>
       <div class="app-header-actions">
         <!-- WALLET ONLY -->
         <button id="connect-wallet-button" class="button button-outline wallet-button" type="button" aria-label="Connect Wallet"
                 aria-describedby="wallet-tip" aria-haspopup="dialog" aria-expanded="false" popovertarget="wallet-dropdown">
-          <span class="wallet-icon" aria-hidden="true"></span><span id="wallet-button-label">Connect Wallet</span>
+          <span class="wallet-icon" aria-hidden="true"></span><span id="wallet-button-label">Connect</span>
           <span id="wallet-tip" class="control-tip" aria-hidden="true">Check MOOP Access. Browsing needs no wallet.</span>
         </button>
         <!-- END WALLET ONLY -->
@@ -49,6 +63,40 @@
         </a>
       </div>
     </header>
+    <section class="connect-status-panel" id="status-panel" popover role="dialog" aria-labelledby="status-heading">
+      <div class="dialog-header">
+        <h2 id="status-heading">Website access</h2>
+        <button class="button button-outline button-small" type="button" id="status-close" popovertarget="status-panel" popovertargetaction="hide">Close</button>
+      </div>
+      <span class="connect-state" id="status-state"></span>
+      <p id="status-detail" class="record-note muted-note">Read-only information from the last local node check.</p>
+      <!-- LOCAL ONLY -->
+      <p id="status-reading" class="record-note" role="status"></p>
+      <p id="status-expiration" class="record-note muted-note" hidden>Access expires <time id="status-expires-at"></time></p>
+      <!-- END LOCAL ONLY -->
+      <div id="status-management">
+        <p id="status-status" class="form-message" role="status">Guest browsing. Start a connection from PinHive Connect to share node status.</p>
+        <div class="action-row">
+          <!-- LOCAL ONLY -->
+          <button id="status-local" class="button button-outline button-small" type="button" data-connect-companion hidden>Connect IPFS Desktop</button>
+          <button id="status-refresh" class="button button-outline button-small" type="button" hidden>Refresh readings</button>
+          <button id="status-disconnect" class="button button-outline button-small" type="button" hidden>Disconnect</button>
+          <!-- END LOCAL ONLY -->
+          <details id="status-reconnect" hidden>
+            <summary>How to connect</summary>
+            <ol class="record-note">
+              <li>Start IPFS Desktop. Open PinHive Connect from the taskbar or system tray.</li>
+              <li>Verify your Peer ID, then choose <strong>Connect to PinHive</strong>.</li>
+              <li>Use the new tab. Only approve if its address and code match the app.</li>
+            </ol>
+            <div class="action-row">
+              <button type="button" class="guide-link" data-open-settings="downloads">Downloads</button>
+              <button type="button" class="guide-link" data-open-settings="help" data-help-section="guide-troubleshoot">Connection troubleshooting</button>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
     <div class="app-tabs" role="tablist" aria-label="Main navigation">
       <button id="pin-tab" type="button" role="tab" aria-controls="pin-workspace" aria-selected="true" aria-describedby="pin-tip" data-workspace="pin">
         <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3h8l-1 7 3 3v2H6v-2l3-3zM12 15v6"/></svg></span><span>Pin</span>
@@ -490,30 +538,37 @@
 
       <!-- START: My Hive workspace -->
       <section id="my-hive-workspace" class="workspace" role="tabpanel" aria-labelledby="my-hive-tab" hidden>
-        <h1>My Hive</h1>
+        <h1 class="hive-heading">My Hive</h1>
+        <section id="hive-welcome" aria-labelledby="hive-welcome-title">
+          <h1 id="hive-welcome-title">Welcome to your Hive</h1>
+          <p>Your personal space to explore, organize and preserve IPFS content.</p>
+        </section>
         <div class="hive-dashboard" role="tablist" aria-label="My Hive sections">
           <button id="my-pins-tab" type="button" role="tab" aria-labelledby="hive-pins-label" aria-describedby="hive-pins-count-description" aria-controls="my-pins" aria-selected="true" data-hive="pins">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.5L19.5 13 M12.6 6.1L8.4 10.3L4.8 10.6L13.4 19.2L13.7 15.6L17.9 11.4 M9.1 14.9L3 21"/></svg>
             <strong id="hive-pins-count" aria-hidden="true">—</strong>
             <span id="hive-pins-label">My Pins</span>
+            <span class="hive-caption" id="pins-caption">Manage your preserved IPFS content.</span>
             <span id="hive-pins-count-description" class="sr-only">Local pin count unavailable</span>
           </button>
           <button id="my-requests-tab" type="button" role="tab" aria-labelledby="hive-requests-label" aria-describedby="hive-requests-count-description" aria-controls="community" aria-selected="false" tabindex="-1" data-hive="requests">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5H14L19 8.5V20.5H5V3.5H7 M14 4V9H18 M8.5 12H15.5 M8.5 15.5H15.5"/></svg>
             <strong id="hive-requests-count" aria-hidden="true">—</strong>
             <span id="hive-requests-label">My Requests</span>
+            <span class="hive-caption" id="requests-caption">Track your preservation requests.</span>
             <span id="hive-requests-count-description" class="sr-only">Saved request count unavailable</span>
           </button>
           <button id="my-publications-tab" type="button" role="tab" aria-labelledby="hive-publications-label" aria-describedby="hive-publications-count-description" aria-controls="my-publications" aria-selected="false" tabindex="-1" data-hive="publications">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 7L12 2.75L21.5 7L12 11.25Z M2.5 12L12 16.25L21.5 12 M2.5 17L12 21.25L21.5 17"/></svg>
             <strong id="hive-publications-count" aria-hidden="true">—</strong>
             <span id="hive-publications-label">Publications</span>
+            <span class="hive-caption" id="publications-caption">Manage your published records.</span>
             <span id="hive-publications-count-description" class="sr-only">Confirmed publication count unavailable</span>
           </button>
         </div>
         <section id="my-pins" role="tabpanel" aria-labelledby="hive-pins-label">
           <h2 class="sr-only">My Pins</h2>
-          <p id="my-pins-guest" class="record-note guest-key" hidden>My Pins shows a dash until you share a local reading. Requests and publications count items saved in this browser. <a href="#explore">Browse public requests without a wallet</a></p>
+          <p id="my-pins-guest" class="record-note guest-key" hidden><span>Requests and publications count items saved in this browser.</span><a href="#explore">Browse public requests without a wallet</a></p>
           <!-- LOCAL ONLY -->
           <template id="node-setup-template">
             <details class="guest-setup">
@@ -1142,11 +1197,13 @@
     </div>
     <details class="request-import" name="settings-tools" data-settings-section="connection">
       <summary>IPFS Desktop</summary>
+      <h3>Your personal IPFS node</h3>
+      <p>IPFS Desktop allows you to run your own IPFS node, browse decentralized content, manage files and preserve content on your device.</p>
+      <p>To connect your node with PinHive, use <a class="guide-link" href="#settings-downloads" data-open-settings="downloads">PinHive Connect</a> and follow the secure connection steps.</p>
       <a class="guide-link desktop-install" href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer"
-         aria-label="IPFS Desktop installation guide (opens in a new tab)">IPFS Desktop<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2h5v5M14 2 7 9M7 3H2v11h11V9"/></svg></a>
-      <div id="settings-connection-mount"></div>
-      <button type="button" class="guide-link" data-open-settings="downloads">PinHive Connect downloads</button>
+         aria-label="IPFS Desktop Download (opens in a new tab)"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>IPFS Desktop Download</a>
       <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-troubleshoot">Connection troubleshooting</button>
+      <div id="settings-connection-mount"></div>
     </details>
     <details id="settings-downloads" class="request-import" name="settings-tools" data-settings-section="downloads">
       <summary>Downloads</summary>
@@ -1158,7 +1215,7 @@
       </section>
       <section class="download-entry" aria-labelledby="connect-download-name">
         <h3 id="connect-download-name"><img src="images/pin_hive_logo_128.png" alt="" width="24" height="24">PinHive Connect</h3>
-        <p>Windows 11 x64 · Development version 0.9.37.49 · Installer size pending verification.</p>
+        <p>Windows 11 x64 · Private test build 0.9.38.49 · Installer size pending verification.</p>
         <p id="connect-availability"><strong>No public installer yet.</strong> IPFS Desktop releases are available independently. No version is approved for public use with Connect yet.</p>
         <button type="button" class="button button-outline" id="download-connect" aria-describedby="connect-availability" disabled>Download for Windows · Unavailable</button>
         <details class="help-topic">

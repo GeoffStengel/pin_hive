@@ -3,6 +3,20 @@
 
 All notable project changes are documented here.
 
+## Proposed 0.9.39 · Digital Network and embedded Connect interface
+
+- Shortened the header wallet label to Connect, kept Connect Wallet in My Hive and restored the centered, compact status popovers. See [interface preservation](UI_UX_GUIDELINES.md) before editing shared controls.
+- Restored the three IPFS Desktop, node identity and website access indicators. Only approved local readings can light the node indicators. A MOOP ownership proof alone gives no device access.
+- Kept My Hive drafts and manual reports accessible, added the welcome and verification states, and linked IPFS Desktop settings to Downloads and troubleshooting.
+- Replaced the temporary version-check dialog with bounded automatic verification. Preserved form inputs, cleared protected access, and retained a non-interactive warning for a conflicting release. No automatic signing or submission.
+- Updated the Windows source inventory. The two .38.49 builds and live .38 website remain unchanged.
+
+## 2026-12-16 · Operational source and signed download review
+
+- Integrated cancellation and challenge cleanup in the corrected worker. Added distinct retrieval and pin decision checks and rejected mixed wallet and voluntary evidence. Reopened the retained synthetic journal for independent local readback of the first-pin fixture.
+- Implemented the approved GitHub installer and separate signed website record. Added strict offline replay of the two captured artifacts through publisher, version, integrity and Windows inspection checks. Public download remains disabled.
+- Recorded the one-laptop startup restrictions, source inventory and signing options. Existing wallet-enabled v0.9.38 stays online. No new Windows build or native execution.
+
 ## 2026-12-16 · Windows preparation and website recovery
 
 - Verified both previously built Connect 0.9.38.49 folders. Prepared the first witnessed pin fixture and linked the signed session to independent CAR and journal verification in offline tests. Isolated two worker fixes for the next approved source graph.

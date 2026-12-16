@@ -65,10 +65,12 @@ sealed partial class WebsiteConnection {
         authority!=null&&walletNonce!=null&&fields[7]!="-"&&fields[8]=="-"&&fields[10]=="8388608"&&fields[11]=="0"&&
         fields[9]==(fields[4]=="view-cache"?"cache":"retrieve");
     if(exchange!=null||!access.CanPreserve||!ProofCurrent||authority==null||fields[9]!="retrieve"||
+       fields[7]=="-"&&walletNonce!=null||
        fields[7]!="-"&&(walletNonce==null||!access.CanSample))return false;
     if(!write)return kind==null&&fields[10]=="8388608"&&
       (fields[4]=="personal-review"||fields[4]=="voluntary-review");
-    return ContinuesReview(fields)&&stage!=null&&PrivateStorage.Digest(stage)==stageHash&&UtcNowMs()<validUntil&&
+    return ContinuesReview(fields)&&decisionId==transferId&&fields[3]!=transferId&&
+      stage!=null&&PrivateStorage.Digest(stage)==stageHash&&UtcNowMs()<validUntil&&
       fields[10]==stageBytes.ToString(CultureInfo.InvariantCulture)&&fields[11]==stageBlocks.ToString(CultureInfo.InvariantCulture);
   }
 
@@ -296,7 +298,7 @@ sealed partial class WebsiteConnection {
     guard();
     if(fields.Length!=8||fields[6]!=root||(!capacityVerified&&kind!="view-cache"&&!Readback))throw new InvalidDataException();
     if(fields[4]=="import"){
-      if(!Preserving||!persisted||stage==null||pins!=0||exports!=0||fields[7]!=stageHash||
+      if(!Preserving||!persisted||stage==null||pins!=0||exports!=0||fields[7]!=stageHash||decisionId==transferId||
          fields[5]!=decisionId||!held.Capacity(stage.Length))throw new InvalidDataException();
       pins++; // Consume before dispatch. A missing acknowledgment stays unresolved.
       Action reserve=()=>{

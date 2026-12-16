@@ -78,7 +78,14 @@ export function runWebsiteWorker({ version, openSite, createController = website
   }
   const deadline = setTimeout(() => stop(1), 5000);
   function send(...fields) {
-    if (!closing) stdout.write([channel, ++sent, ...fields].join("|") + "\n");
+    if (closing) return;
+    const line = [channel, ++sent, ...fields].join("|") + "\n";
+    if (fields[0] === "data" || fields[0] === "broker") {
+      return new Promise((resolve, reject) => {
+        stdout.write(line, error => error ? reject(error) : resolve());
+      });
+    }
+    stdout.write(line);
   }
   async function start() {
     controller = createController({ version, integrated, send, stop });

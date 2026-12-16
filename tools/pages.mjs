@@ -366,8 +366,9 @@ export async function verifyWithdrawal(fetcher, cancellation) {
 /* START: Separate, default-deny static Pages policy */
 // Each grant binds the complete path from the reviewed legacy checkout. A
 // withdrawal cannot put the branch back into the initial launch state.
-const staticApprovals = Object.freeze(["withdraw-guest=d14eb648ac83211eb413f9c90af840453c9c4998f25af7a22a459d321644f8b2","enable-primary=b95904b31c73c6ad55640b60942f95e6c43dce28c7c08223541ed36b8295be93","restore-guest=59f8a031b7db69209966b2737b5ef335742dc5246607ff82c5b4d7377e8f8258","withdraw-primary-direct=35457836a403649649e3dca5afdefda0f7b6dbb36bcda53dd40b413304e32957","withdraw-restored-guest=bfb95909e8dbfe2235725c8836b895e8298ca92d6da97e1b3f9601075585cd75"]);
+const staticApprovals = Object.freeze(["publish-39=991a1e63cf4ff2b642c4b42156f836545b67ec1bcaede3ccf974cfd97c6dce91","rollback-38=a9c06d2e65a065df9fdbaa9ec64e80c11dd918a4aa7602dca466ba277cce0bcc"]);
 const anchor = "17adc9ee37ef4cd2ef1c9d6cc391cb62e99cc458";
+const published38 = "50e3cb0c54a4ca448b8174e873453e13f8a5c4b4";
 // SHA-256 of path-sorted [path, Git blob ID] pairs after strict 100644 parsing.
 // Target files also require the independently pinned SHA-256 asset inventory.
 const layouts = {
@@ -376,7 +377,10 @@ const layouts = {
   primary: "8642cb87104736f6633a786e0acc6499beae8da13f63041c4096d7680a7638a4",
   recovery: "91cae2c8ffccc37c51dac4c71373e13ddfb4d9c3b0fb66e2a0c42bd4bc00f5e0"
 };
+const directLayouts = { ...layouts, primary39: "1e513c44d56236f565b81dbc58a981598ff8b72a634405987fcdb16d1e0edac7" };
 const routes = {
+  "publish-39": ["maintenance","recovery","primary","primary39"],
+  "rollback-38": ["maintenance","recovery","primary","primary39","primary"],
   maintenance: ["maintenance"],
   "guest-recovery": ["maintenance", "recovery"],
   "withdraw-guest": ["maintenance", "recovery", "maintenance"],
@@ -398,14 +402,18 @@ function ensureStatic(ok) {
 }
 function layoutOf(tree) {
   const stamp = digest(JSON.stringify([...tree].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
-  const layout = Object.keys(layouts).find(key => layouts[key] === stamp);
+  const layout = Object.keys(directLayouts).find(key => directLayouts[key] === stamp);
   ensureStatic(layout);
   return layout;
 }
 export function staticGrant(action) {
   ensureStatic(Object.hasOwn(routes, action));
+  if (routes[action].includes("primary39"))
+    return action + "=" + digest(JSON.stringify(["github-pages-static-review-v1", siteUrl, primary,
+      anchor, published38, directLayouts, candidateIdentity(primary, "0.9.38").pin,
+      candidateIdentity(primary).pin, action, routes[action]]));
   return action + "=" + digest(JSON.stringify(["github-pages-static-review-v1", siteUrl, "0.9.38",
-    anchor, layouts, candidateIdentity(primary).pin, candidateIdentity(fallback).pin, action, routes[action]]));
+    anchor, layouts, candidateIdentity(primary, "0.9.38").pin, candidateIdentity(fallback, "0.9.38").pin, action, routes[action]]));
 }
 function approved(action) {
   const grant = staticGrant(action);
@@ -421,10 +429,21 @@ export async function staticSite(root, action) {
   let files;
   if (layout === "maintenance") {
     files = new Map([["index.html", Buffer.from(withdrawalDocument)]]);
+  } else if (routes[action].includes("primary39")) {
+    // Require both directions before touching either worktree. The rollback is
+    // the exact published tree, never a .38 rebuild from .39 working files.
+    const current = await readPagesCandidate(join(root, "release"), primary);
+    const prior = await readPagesCandidate(join(root, "release"), primary, "0.9.38");
+    await verifyCandidateSource(root, current.manifest, primary);
+    for (const [stored, expected] of [[current, "primary39"], [prior, "primary"]]) {
+      const complete = new Map(stored.files).set(marker, Buffer.alloc(0)).set(cname, Buffer.from(domain));
+      ensureStatic(layoutOf(candidateTree(complete, "sha1")) === expected);
+    }
+    files = layout === "primary39" ? current.files : prior.files;
   } else {
     const profile = layout === "primary" ? primary : fallback;
-    const stored = await readPagesCandidate(join(root, "release"), profile);
-    await verifyCandidateSource(root, stored.manifest, profile);
+    const stored = await readPagesCandidate(join(root, "release"), profile, "0.9.38");
+    await verifyCandidateSource(root, stored.manifest, profile, "0.9.38");
     files = stored.files;
   }
   files.set(marker, Buffer.alloc(0));
@@ -435,6 +454,7 @@ export async function staticSite(root, action) {
 
 export function staticTransition(target, base, output, staged, runGit = git) {
   const history = [layoutOf(parseTree(output, staged))];
+  const ancestry = [];
   let prior;
   for (let id = base; ; ) {
     ensureStatic(/^[a-f0-9]{40}$/.test(id) && history.length <= Math.max(...Object.values(routes).map(path => path.length)));
@@ -446,12 +466,14 @@ export function staticTransition(target, base, output, staged, runGit = git) {
       break;
     }
     history.unshift(layout);
+    ancestry.unshift(id);
     const row = runGit(target, ["rev-list", "--parents", "-n", "1", id]).trim().split(" ");
     ensureStatic(row.length === 2 && row[0] === id);
     id = row[1];
   }
   const action = Object.keys(routes).find(key => routes[key].join("/") === history.join("/"));
   ensureStatic(action);
+  if (history.includes("primary39")) ensureStatic(ancestry[2] === published38);
   return { action, prior };
 }
 
@@ -499,13 +521,16 @@ async function staticCommand([command, action, directory, ...extra]) {
     verifyGitSnapshot(index, files, format, true);
     await verifyWorktreeFiles(target, expected, format);
   }
-  if (live) {
+  if (live && routes[action].includes("primary39")) {
+    const { verifyDirectReview } = await import("./pages-static.mjs");
+    await verifyDirectReview(fetch, action === "rollback-38");
+  } else if (live) {
     const { preparePagesReview, verifyPagesReview } = await import("./pages-static.mjs");
     const layout = routes[action].at(-1);
     const [current, other] = layout === "recovery" ? [fallback, primary] : [primary, fallback];
     const review = await preparePagesReview(current);
     const previous = await preparePagesReview(other);
-    ensureStatic(review.sha256 === candidateIdentity(current).pin && previous.sha256 === candidateIdentity(other).pin);
+    ensureStatic(review.sha256 === candidateIdentity(current, "0.9.38").pin && previous.sha256 === candidateIdentity(other, "0.9.38").pin);
     await verifyPagesReview(review, fetch, { previous, withdrawal: layout === "maintenance" });
   }
   console.log("Static Pages " + action + " " + command + " verified at " + head);

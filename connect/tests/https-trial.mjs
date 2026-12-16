@@ -132,7 +132,10 @@ test("offline Edge refuses unsigned discovery and verifies the signed comparison
 }, async t => {
   const { chromium } = await import("playwright-core");
   const { createECDH, randomBytes } = await import("node:crypto");
-  const browser = await chromium.launch({ channel: "msedge" });
+  const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true, args: [
+    "--disable-background-networking", "--disable-component-update", "--disable-sync",
+    "--disable-extensions", "--host-resolver-rules=MAP * ~NOTFOUND"
+  ] });
   t.after(() => browser.close());
   const page = await browser.newPage({ offline: true, serviceWorkers: "block" });
   page.setDefaultTimeout(6000);

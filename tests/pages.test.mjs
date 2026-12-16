@@ -438,30 +438,93 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     for (const name of [...primaryFiles, guestSource, "js/vendor/verification.js", "package.json",
       "package-lock.json", "tools/pages-static.mjs", "tools/pages-start.js"])
       await writeSite(root, [[name, await readFile(new URL(name, source))]]);
-    const { qualifyPagesCandidate, verifyCandidateSource } = await import("../tools/pages-distribution.mjs");
+    const { qualifyPagesCandidate, verifyCandidateSource, readPagesCandidate } = await import("../tools/pages-distribution.mjs");
     const offline = new Map([["index.html", Buffer.from(withdrawalDocument)], [marker, Buffer.alloc(0)], [cname, domain]]);
     assert.deepEqual(await staticSite(root, "withdraw"), offline);
     await assert.rejects(staticSite(root, "rollback"), {code:"ENOENT"});
-    for (const [profile, action] of [[primary, "launch"], [recovery, "rollback"]]) {
-      await qualifyPagesCandidate("prepare", dir, profile);
-      const original = await review(profile);
-      const tree = new Map(original.files).set(marker, Buffer.alloc(0)).set(cname, domain);
-      assert.deepEqual(await staticSite(root, action), tree);
-      await assert.rejects(verifyCandidateSource(root, original.manifest, profile === primary ? recovery : primary));
-    }
+    await qualifyPagesCandidate("prepare", dir, primary);
+    const current = await readPagesCandidate(dir);
+    await verifyCandidateSource(root, current.manifest, primary);
+    await assert.rejects(verifyCandidateSource(root, current.manifest, recovery));
+    await assert.rejects(verifyCandidateSource(root, current.manifest, primary, "0.9.38"));
+    await assert.rejects(qualifyPagesCandidate("prepare", dir, recovery));
+    // Neither new grant may proceed without an independently pinned rollback.
+    for (const action of ["publish-39", "rollback-38"]) await assert.rejects(staticSite(root, action), {code:"ENOENT"});
     await writeFile(join(root, "tools/pages-start.js"), "// drift");
+    await assert.rejects(verifyCandidateSource(root, current.manifest, primary));
     for (const action of ["launch", "rollback", "restore", "reopen"]) await assert.rejects(staticSite(root, action));
     assert.deepEqual(await staticSite(root, "maintenance"), offline);
     assert.throws(() => staticGrant("__proto__"));
+  });
+
+  if (process.env.PINHIVE_STATIC_HISTORY === "1") test("direct wallet upgrade and rollback bind the exact published parent and reject mixed revisions", async t => {
+    const root = fileURLToPath(source);
+    const { verifyDirectReview } = await import("../tools/pages-static.mjs");
+    const base = "50e3cb0c54a4ca448b8174e873453e13f8a5c4b4";
+    const actions = ["publish-39", "rollback-38"];
+    const grants = actions.map(staticGrant);
+    const fixture = await scratch(t), dir = await scratch(t);
+    for (const name of ["pages.mjs", "pages-distribution.mjs", "release.mjs"]) {
+      const body = await readFile(new URL("tools/" + name, source), "utf8");
+      await writeFile(join(fixture, name), name === "pages.mjs" ? body.replace(
+        /const staticApprovals = Object.freeze\(.*\);/, "const staticApprovals = Object.freeze(" + JSON.stringify(grants) + ");"
+      ) + "\nexport { replacePages };\n" : body);
+    }
+    const policy = await import(pathToFileURL(join(fixture, "pages.mjs")));
+    const newer = await staticSite(root, actions[0]), prior = await staticSite(root, actions[1]);
+    const git = args => execFileSync("git", ["--no-optional-locks","--no-lazy-fetch","--no-replace-objects",...args], {cwd:root,encoding:"utf8"});
+    verifyGitSnapshot(git(["ls-tree","-rz",base]), prior, "sha1");
+    await writeSite(dir, prior);
+    const next = sha256(gitSnapshot(newer)).slice(0,40);
+    const history = (_, args) => args.at(-1) === next ?
+      (args[0] === "ls-tree" ? gitSnapshot(newer) : next + " " + base) : git(args);
+    for (const [i, action] of actions.entries()) {
+      const [from, to, parent] = i ? [newer, prior, next] : [prior, newer, base];
+      const step = staticTransition(dir, parent, gitSnapshot(to), false, history);
+      assert.equal(step.action, action);
+      await policy.replacePages(dir, to, step.prior, "sha1");
+      for (const staged of [true,false]) {
+        const verify = selections => policy.verifyStaticHook(root, dir, parent, gitSnapshot(to, staged), staged, selections, history);
+        await verify(grants);
+        await assert.rejects(verify([grants[1-i]]));
+        await assert.rejects(verify([staticGrant("enable-primary")]));
+      }
+      assert.throws(() => staticTransition(dir, parent, gitSnapshot(from), false, history));
+      const stale = [...from.keys()].find(name => name.endsWith("/app.js"));
+      const mixed = new Map(to).set(stale, from.get(stale));
+      assert.throws(() => staticTransition(dir, parent, gitSnapshot(mixed), false, history));
+      await verifyDirectReview(pagesSample(to), !!i);
+      await assert.rejects(verifyDirectReview(pagesSample(mixed), !!i));
+      await assert.rejects(verifyDirectReview(pagesSample(from), !!i));
+      await writeFile(join(dir,"index.html"),"changed");
+      await assert.rejects(policy.verifyStaticHook(root, dir, parent, gitSnapshot(to), false, grants, history), /modified/);
+      await writeFile(join(dir,"index.html"),to.get("index.html"));
+    }
+    const wrong = "a".repeat(40);
+    assert.throws(() => staticTransition(dir, wrong, gitSnapshot(newer), false,
+      (_,args) => git(args.map(arg => arg === wrong ? base : arg)).replace(base,wrong)), /refused/);
   });
 
   // Opt in only on the release checkout with both packages and the historical
   // tree. Read Git objects without staging, fetching or touching either branch.
   if (process.env.PINHIVE_STATIC_HISTORY === "1") test("exact legacy tree through maintenance, launch, withdrawal, rollback and restoration", async t => {
     const anchor = "17adc9ee37ef4cd2ef1c9d6cc391cb62e99cc458";
-    const root = fileURLToPath(source);
+    // Reproduce the archived source check with the original committed inputs.
+    const root = await scratch(t);
+    const original = "4102866c03ca424875f05e4b1fa7680b17ec279f";
+    for (const path of [...primaryFiles, guestSource, "js/vendor/verification.js", "package.json",
+      "package-lock.json","tools/pages-static.mjs","tools/pages-start.js"])
+      await writeSite(root, [[path, execFileSync("git", ["--no-optional-locks","--no-lazy-fetch","--no-replace-objects",
+        "show", original + ":" + path], {cwd:fileURLToPath(source)})]]);
+    const { readPagesCandidate, candidateIdentity } = await import("../tools/pages-distribution.mjs");
+    for (const profile of [primary,recovery]) {
+      const prior = await readPagesCandidate(undefined,profile,"0.9.38");
+      const dir = join(root,"release",candidateIdentity(profile,"0.9.38").folder);
+      await writeSite(dir,[["manifest.json",prior.manifest]]);
+      await writeSite(join(dir,"site"),prior.files);
+    }
     const legacy = execFileSync("git", ["--no-optional-locks", "--no-lazy-fetch", "--no-replace-objects",
-      "ls-tree", "-rz", anchor], {cwd:root, encoding:"utf8"});
+      "ls-tree", "-rz", anchor], {cwd:fileURLToPath(source), encoding:"utf8"});
     const fixture = await scratch(t);
     // Project the proposed grants only into an isolated non-Git unit fixture.
     // No CLI, real index, installed selector, or live publication operation.
@@ -533,6 +596,18 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
 
   test("Pages static review accepts equivalent document policies and only explicit encodings", async () => {
     const a = await review(primary);
+    const download = (path, item) => {
+      if (path === "LICENSE") item.headers["content-type"] = "application/octet-stream";
+    };
+    await verifyPagesReview(a, pagesSample(a.files, download));
+    for (const name of ["LICENSE", "index.html", "js/vendor/LICENSES.txt", "pinhive-current.txt", a.revision + "/app.js"]) {
+      await assert.rejects(verifyPagesReview(a, pagesSample(a.files, (path, item) => {
+        if (path === name) {
+          item.headers["content-type"] = "application/octet-stream";
+          if (path === "LICENSE") item.body = "changed license";
+        }
+      })), /refused/);
+    }
     await verifyPagesReview(a, pagesSample(a.files, (path, item) => {
       if (item.status === 200 && path.endsWith(".js")) item.headers["content-type"] = 'TEXT/JAVASCRIPT ; charset="UTF-8"';
       if (path === "index.html") {
@@ -570,8 +645,21 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await assert.rejects(preparePagesReview("guest"), /deployment target/);
   });
 
-  test("Pages static wallet rehearsal refuses alternate origins, files, frames and writes", async () => {
-    const { rehearsalHandler, rehearsalOrigin } = await import("../tools/wallet-rehearsal.mjs");
+  test("Pages static wallet rehearsal rejects the new graph and retains its .38 origin and write restrictions", async t => {
+    const current = await import("../tools/wallet-rehearsal.mjs");
+    await assert.rejects(current.rehearsalHandler(), /Rehearsal identity or scope changed/);
+    // Exercise the original handler with its actual archived input. No server or wallet.
+    const dir = await scratch(t);
+    for (const name of ["release.mjs","wallet-rehearsal.mjs","pages-distribution.mjs"])
+      await writeFile(join(dir,name), await readFile(new URL("tools/" + name, source)));
+    await writeFile(join(dir,"pages-static.mjs"), `
+      import { readPagesCandidate } from "./pages-distribution.mjs";
+      export async function preparePagesReview(profile) {
+        const stored = await readPagesCandidate(${JSON.stringify(fileURLToPath(new URL("release/", source)))}, profile, "0.9.38");
+        const {revision, files} = JSON.parse(stored.manifest);
+        return {...stored, revision, bytes:files.reduce((sum,item) => sum + item.bytes, 0)};
+      }`);
+    const { rehearsalHandler, rehearsalOrigin } = await import(pathToFileURL(join(dir,"wallet-rehearsal.mjs")));
     const handler = await rehearsalHandler();
     const { hostname, host } = new URL(rehearsalOrigin);
     const socket = { remoteAddress: hostname, localAddress: hostname };
@@ -602,9 +690,11 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     const markerPath = "/pinhive-current.txt?check=00000000-0000-4000-8000-000000000001";
     assert.equal(request(markerPath, resource).status, 200);
     assert.equal(request(markerPath, { ...resource, "sec-fetch-site": "cross-site" }).status, 403);
-    const live = await review(primary);
+    const { readPagesCandidate } = await import("../tools/pages-distribution.mjs");
+    const live = await readPagesCandidate(undefined, primary, "0.9.38");
+    live.revision = JSON.parse(live.manifest).revision;
     assert.equal(request("/" + live.revision + "/app.js", resource).status, 403);
-    assert.equal(live.sha256, "f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024");
+    assert.equal(sha256(live.manifest), "f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024");
     assert.match(live.files.get(live.revision + "/start.js").toString(), /window.origin === "https:\/\/pinhive\.xyz"/);
     assert.ok([...live.files.values()].every(bytes => !bytes.includes(rehearsalOrigin) && !bytes.includes("LOCAL TEST")));
   });

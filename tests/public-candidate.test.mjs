@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -132,7 +132,8 @@ for (const enabled of [false, true]) test("public guest navigation and community
   assert.equal(await el("publication-step-progress").getAttribute("max"), "3");
   await el("my-requests-tab").click();
   await el("settings-button").click();
-  assert.match(await el("local-companion-connection").innerText(), /cannot access your IPFS node.*Settings → Downloads/);
+  assert.ok(await el("settings-connection-mount").isHidden());
+  assert.match(await page.locator('[data-settings-section="connection"]').innerText(), /Your personal IPFS node/);
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.activeElement.id), "settings-button");
   await el("pin-tab").click();
@@ -244,7 +245,7 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
   assert.equal(page.url(), originalURL);
   assert.match(await availability.innerText(), /No public installer yet/);
   assert.match(await availability.innerText(), /Windows 11 x64/);
-  assert.match(await availability.innerText(), /Development version 0\.9\.37\.49.*Installer size pending verification/);
+  assert.match(await availability.innerText(), /Private test build 0\.9\.38\.49.*Installer size pending verification/);
   assert.equal(await el("download-connect").getAttribute("href"), null);
   assert.ok(await el("download-connect").isDisabled());
   assert.equal(await availability.locator("a").count(), 1);
@@ -264,7 +265,7 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
     await page.setViewportSize({ width, height: 880 });
     for (const [index, title] of titles.entries()) {
       assert.equal(await el("setup-title").innerText(), title);
-      assert.equal(await el("setup-state").innerText(), "No node access");
+      assert.equal(await el("setup-state").innerText(), "IPFS Desktop disconnected");
       assert.equal(await guide.locator(".setup-progress span").count(), 5);
       assert.equal(await guide.locator(".done").count(), index);
       assert.equal(await guide.locator(".current").count(), index < 5 ? 1 : 0);
@@ -451,8 +452,9 @@ async function exercisePublicInspection(page, origin = site) {
   await act("Connect Wallet");
   await message(page, ".viewer-guide h3", "Verify your access");
   await act("Verify Ownership");
-  await message(page, ".viewer-guide h3", "Connect your node");
-  await act("Connect My Node");
+  await message(page, ".viewer-guide h3", "Offline inspection available");
+  await message(page, ".viewer-guide", "cannot retrieve content or verify a pin");
+  await act("Review Connection");
   await page.locator('#app-settings[open] [data-settings-section="connection"][open]').waitFor();
   await page.keyboard.press("Escape");
   assert.equal(await input.inputValue(), target);
@@ -818,7 +820,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     const current = await get(enabled), alternate = await get(!enabled);
     const state = { files: current.files, paths: [], checks: new Set(), blocked: [] };
     const context = await browser.newContext({ serviceWorkers: "block", offline: true, reducedMotion: "reduce",
-      javaScriptEnabled: !mode.includes("disabled"), acceptDownloads: false });
+      javaScriptEnabled: !mode.includes("disabled"), acceptDownloads: mode === "save-fixture" });
     const page = await context.newPage();
     page.setDefaultTimeout(4500);
     // Record counts only. No live extension, real accounts or retained browser state.
@@ -850,6 +852,9 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       const name = url.pathname.slice(1) || "index.html";
       state.paths.push(name);
       if (name === "pinhive-current.txt") {
+        if (state.outage === "intermittent") { state.outage = null; return route.abort("failed"); }
+        if (state.outage === "offline") return route.abort("internetdisconnected");
+        if (state.outage === "busy") return route.fulfill({ status:503, body:"unavailable" });
         if (state.checks.has(url.search) || !/^\?check=[a-f0-9-]{36}$/.test(url.search) ||
             request.headers().referer || request.headers().cookie) state.blocked.push("release request");
         state.checks.add(url.search);
@@ -975,6 +980,290 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     });
   }
 
+  for (const enabled of [true, false]) test("Pages static Edge pauses on network loss and retries safely " + enabled, async t => {
+    const open = await offlineBrowser(t, (await get(enabled)).files);
+    const { browser } = await open();
+    const { page, context, state, alternate } = await sampleTab(browser, enabled);
+    t.after(() => context.close());
+    const paused = page.locator("html[data-release-paused]");
+    const ready = page.locator("html:not([data-release-paused]) body:not([inert]) #cid-input");
+    state.outage = "offline";
+    await page.goto(site);
+    await paused.waitFor({state:"attached"});
+    assert.equal(await page.locator("#cid-input").count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.fixtureActivity), {storage:0, provider:0});
+    state.outage = null;
+    await ready.waitFor();
+    for (const [width, outage] of [[320,"busy"],[1366,"offline"],[390,"intermittent"]]) {
+      await page.setViewportSize({width,height:768});
+      await page.locator("#cid-input").fill("retained during outage");
+      state.outage = outage;
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await paused.waitFor({state:"attached"});
+      assert.equal(await page.locator("#cid-input").inputValue(), "retained during outage");
+      assert.ok(await page.locator("#cid-input").evaluate(e => !!e.closest("[inert]")));
+      assert.equal(await page.locator("dialog[open],:popover-open").count(), 0);
+      await page.locator("#status-website").press("Enter");
+      assert.equal(await page.locator("#status-panel:popover-open").count(), 0);
+      assert.equal(await page.locator("#app-settings[open]").count(), 0);
+      assert.match(await page.locator("#status-website").getAttribute("aria-label"), /Actions paused/);
+      await page.keyboard.press("Escape");
+      assert.ok(await paused.count());
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      state.outage = null;
+      await ready.waitFor();
+      assert.equal(await ready.inputValue(), "retained during outage");
+      assert.equal(await ready.evaluate(e => !!e.closest("[inert]")), false);
+      await page.locator("#status-website").press("Enter");
+      await page.locator("#status-panel:popover-open").waitFor();
+      await page.keyboard.press("Escape");
+    }
+    await page.locator("#cid-input").waitFor();
+    state.files = alternate.files;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.locator('body > p[role="alert"]').waitFor();
+    assert.equal(await page.locator("form,input,button").count(), 0);
+  });
+
+  test("Pages static Edge bounds automatic attempts and never replays a paused wallet request", {timeout:30000}, async t => {
+    const open = await offlineBrowser(t, (await get(true)).files);
+    const { browser } = await open();
+    const { page, context, state } = await sampleTab(browser, true);
+    t.after(() => context.close());
+    const fixture = await syntheticProvider(page, 10n ** 18n, true);
+    await page.goto(site + "/#my-hive");
+    await message(page, "#hive-access-note", "Sign a message");
+    const attempts = () => state.paths.filter(p => p === "pinhive-current.txt").length;
+    const start = attempts();
+    state.outage = "offline";
+    await page.locator("#hive-welcome button").press("Enter");
+    await page.locator("html[data-release-paused]").waitFor({state:"attached"});
+    await page.waitForTimeout(14000);
+    assert.equal(attempts() - start, 8); // Original and three retries, each with one diagnostic.
+    assert.equal(await page.locator("dialog[open],:popover-open").count(), 0);
+    assert.equal(await page.locator("#hive-welcome button").innerText(), "Connect Wallet");
+    state.outage = null;
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await page.locator("html:not([data-release-paused]) #hive-welcome").waitFor();
+    assert.equal(attempts() - start, 9);
+    // A new offline event invalidates a check already in flight on tab return.
+    const delayed = Promise.withResolvers();
+    state.delay = delayed.promise;
+    await page.evaluate(() => {
+      dispatchEvent(new PageTransitionEvent("pageshow", {persisted:true}));
+      dispatchEvent(new Event("offline"));
+    });
+    delayed.resolve();
+    await page.locator("html[data-release-paused]").waitFor({state:"attached"});
+    await page.locator("html:not([data-release-paused]) #hive-welcome").waitFor();
+    assert.equal(attempts() - start, 11);
+    assert.deepEqual([fixture.connections ?? 0,fixture.proofs,fixture.attempts,fixture.unexpected,state.blocked], [0,0,0,0,[]]);
+  });
+
+  for (const width of [390, 1366]) test("Pages static Edge My Hive, status and Desktop settings at " + width, async t => {
+    const open = await offlineBrowser(t, (await get(true)).files);
+    const { browser } = await open();
+    const { page, context, state } = await sampleTab(browser, true);
+    t.after(() => context.close());
+    const fixture = await syntheticProvider(page, 10n ** 18n, true);
+    fixture.address = null;
+    const capture = async name => {
+      if (process.env.PINHIVE_UI_REVIEW !== "1") return;
+      const output = join(root, "../../PinHive-Review/Website-0.9.39-Header");
+      await mkdir(output, {recursive:true});
+      await writeFile(join(output, name + "-" + width + ".png"), await page.screenshot({animations:"disabled"}));
+    };
+    const welcome = page.locator("#hive-welcome");
+    const action = welcome.locator("button");
+    const cards = page.locator(".hive-dashboard button");
+    await page.setViewportSize({width, height:width === 390 ? 844 : 900});
+    await page.goto(site + "/#my-hive");
+    await welcome.waitFor();
+    await page.waitForFunction(() => [...document.images].every(i => i.complete));
+    assert.equal(await action.innerText(), "Connect Wallet");
+    assert.equal(await page.locator("#wallet-button-label").textContent(), "Connect");
+    const centered = () => page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const header = box(".app-header"), icons = box(".connect-icons"), actions = box(".app-header-actions");
+      return Math.abs(icons.left + icons.right - header.left - header.right) <= 1 &&
+        (icons.right <= actions.left || actions.bottom <= icons.top);
+    });
+    assert.equal(await cards.count(), 3);
+    assert.equal(await cards.locator("strong:visible").count(), 0);
+    assert.equal(await page.locator("#self-reported-pin-count").isVisible(), false);
+    assert.equal(await page.locator("#my-pins-guest a").getAttribute("href"), "#explore");
+    assert.equal(await page.locator(".connect-icon").count(), 3);
+    assert.deepEqual(await page.locator(".connect-icon").evaluateAll(items => items.map(item =>
+      getComputedStyle(item).color)), Array(3).fill("rgb(130, 153, 156)"));
+    assert.equal(await page.locator("#local-companion-summary").innerText(), "IPFS Desktop disconnected");
+    await capture("welcome");
+    for (const w of [320, 360, 375, 390, 414, 429, 430, 600, 768, 1024, 1280, 1440, 1920, width]) {
+      await page.setViewportSize({width:w, height:w === 390 ? 844 : 900});
+      assert.ok(await centered(), "status center at " + w);
+      const boxes = await cards.evaluateAll(items => items.map(item => item.getBoundingClientRect()));
+      assert.equal(boxes[0].y === boxes[2].y, w >= 640);
+      assert.ok(await page.evaluate(() => {
+        const header = document.querySelector(".app-header");
+        return [document.documentElement, header, document.querySelector("main")].every(node => node.scrollWidth <= node.clientWidth + 1) &&
+          [...document.querySelectorAll(".connect-icon, #hive-welcome button, [data-hive]")].every(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.height >= 44 && rect.width >= 44 && rect.right <= innerWidth;
+          });
+      }), "controls at " + w);
+    }
+    if (width === 390) await page.setViewportSize({width:320, height:640});
+    await cards.first().press(width === 390 ? "ArrowDown" : "ArrowRight");
+    await page.locator("#community").waitFor();
+    assert.ok(await page.evaluate(() => document.querySelector("#community h2").getBoundingClientRect().bottom <
+      document.querySelector("main").getBoundingClientRect().bottom));
+    await cards.nth(1).press("Home");
+    await page.setViewportSize({width,height:width === 390 ? 844 : 900});
+    for (const [key, label] of [["drive","Not checked"],["identity","Unverified"],["website","Disconnected"]]) {
+      const icon = page.locator("#status-" + key);
+      assert.match(await icon.getAttribute("aria-label"), new RegExp(label));
+      assert.notEqual(await icon.getAttribute("data-confirmed"), "true");
+      await icon.press("Enter");
+      const panel = page.locator("#status-panel:popover-open");
+      await panel.waitFor();
+      assert.equal(await page.locator("#app-settings").isVisible(), false);
+      assert.equal(await icon.getAttribute("aria-expanded"), "true");
+      assert.equal(await page.locator("#status-state").innerText(), label);
+      assert.equal(await panel.locator("#status-close:focus").count(), 1);
+      assert.equal(await panel.locator("#status-local,#status-refresh,#status-disconnect").count(), 0);
+      assert.equal((await panel.boundingBox()).width, Math.min(width - 24, 370));
+      const anchor = await icon.boundingBox();
+      assert.ok((await panel.boundingBox()).y >= anchor.y + anchor.height);
+      if (key === "website") {
+        assert.match(await panel.innerText(), /No public Connect installer/);
+        await capture("status");
+      }
+      if (key === "drive") await page.keyboard.press("Escape");
+      else await page.locator("#status-close").click();
+      await panel.waitFor({state:"hidden"});
+      assert.equal(await icon.evaluate(b => b === document.activeElement), true);
+      await icon.click();
+      await page.mouse.click(4, 4);
+      await panel.waitFor({state:"hidden"});
+      await icon.click();
+      await panel.locator("summary").click();
+      assert.match(await panel.innerText(), /address and code match/);
+      assert.equal(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+      await panel.getByRole("button", {name:key === "drive" ? "Downloads" : "Connection troubleshooting"}).click();
+      await panel.waitFor({state:"hidden"});
+      await page.locator(key === "drive" ? "#settings-downloads[open]" : "#guide-troubleshoot[open]").waitFor();
+      await page.keyboard.press("Escape");
+      assert.equal(await icon.evaluate(b => b === document.activeElement), true);
+      await page.locator("#settings-button").click();
+      const section = page.locator('#app-settings[open] [data-settings-section="connection"][open]');
+      await section.waitFor();
+      const desktop = section.locator(".desktop-install");
+      assert.equal(await desktop.getAttribute("href"), "https://docs.ipfs.tech/install/ipfs-desktop/");
+      assert.equal(await desktop.locator("svg").count(), 1);
+      assert.equal(await section.locator("a:visible").count(), 2);
+      if (key === "drive") {
+        await capture("settings");
+        await section.locator('a[href="#settings-downloads"]').press("Enter");
+        await page.locator("#settings-downloads[open]").waitFor();
+        assert.equal(await page.locator("#download-connect").isDisabled(), true);
+      } else {
+        await section.getByText("Connection troubleshooting").click();
+        await page.locator("#guide-troubleshoot[open]").waitFor();
+      }
+      await page.keyboard.press("Escape");
+    }
+    assert.deepEqual([fixture.connections ?? 0,fixture.proofs,fixture.attempts], [0,0,0]);
+    await action.press("Enter");
+    await message(page, "#hive-access-note", "Sign a message");
+    assert.ok(await centered());
+    assert.match(await page.locator("#wallet-button-label").textContent(), /^0x.{4}…/);
+    await page.locator("#status-identity").click();
+    await page.locator("#status-panel:popover-open").waitFor();
+    assert.equal(await page.locator("#status-state").textContent(), "Unverified");
+    assert.equal(fixture.proofs, 0);
+    await page.keyboard.press("Escape");
+    assert.equal(await cards.locator("strong:visible").count(), 0);
+    assert.equal(await action.innerText(), "Verify ownership");
+    await action.press("Enter");
+    await welcome.waitFor({state:"hidden"});
+    assert.equal(await cards.locator("strong:visible").count(), 3);
+    assert.equal(await page.locator(".connect-icon[data-confirmed=true]").count(), 0);
+    await page.locator("#connect-wallet-button").click();
+    await page.locator("#settings-wallet-button").click();
+    await welcome.waitFor();
+    assert.equal(await action.innerText(), "Connect Wallet");
+    await page.keyboard.press("Escape");
+    fixture.balance = 10n ** 18n - 1n;
+    await action.click();
+    await message(page, "#hive-access-note", "Insufficient balance");
+    assert.equal(await action.innerText(), "Check balance");
+    assert.equal(await cards.locator("strong:visible").count(), 0);
+    // Disconnect is tab-local. The fixture still returns the account from eth_accounts.
+    assert.deepEqual([fixture.connections,fixture.proofs,fixture.attempts,fixture.unexpected,state.blocked], [1,1,0,0,[]]);
+  });
+
+  test("Pages static Edge opens the first-pin fixture and saves only the verified file bytes", async t => {
+    const { block, parent, archive } = await import("./viewer-fixture.mjs");
+    const file = await block("untrusted file");
+    const folder = await parent([["sample.txt", file]]);
+    const car = archive(folder, file);
+    const sha = bytes => createHash("sha256").update(bytes).digest("hex");
+    assert.equal(sha(car), "ef697a04129b756c7263c97655e28ad86f6820ef31f2c7c6929a0741ccdc0493");
+    const open = await offlineBrowser(t, (await get(true)).files);
+    const { browser } = await open();
+    const { page, context, state } = await sampleTab(browser, true, "save-fixture");
+    t.after(() => context.close());
+    const fixture = await exercisePublicInspection(page);
+    await page.getByRole("button", {name:"Close viewer"}).click();
+    const input = page.locator("#cid-input");
+    await input.fill(folder.cid.toString());
+    const inspect = async buffer => {
+      await input.press("Enter");
+      await page.locator(".viewer-import input").setInputFiles({
+        name:"sample.car", mimeType:"application/octet-stream", buffer
+      });
+    };
+    const broken = Buffer.from(car);
+    broken[broken.length - 1] ^= 1;
+    await inspect(broken);
+    await message(page, "#offline-cid-status", "Cannot verify this content");
+    assert.equal(await page.locator("#viewer-save").count(), 0);
+    await inspect(car);
+    await page.getByRole("button", {name:/File . sample\.txt/}).click();
+    await message(page, ".viewer-content", "untrusted file");
+    const [saved] = await Promise.all([page.waitForEvent("download"), page.locator("#viewer-save").click()]);
+    assert.equal(saved.suggestedFilename(), "pinhive-" + file.cid + ".bin");
+    const bytes = await readFile(await saved.path());
+    assert.equal(bytes.length, 14);
+    assert.equal(sha(bytes), "5d5291825b2ad9bd65c806621d8908b5cc8b15d8b2c83c6bfe3b3abc836a224d");
+    await saved.delete();
+    await message(page, ".viewer-message", "original .bin file is untrusted");
+    assert.deepEqual([state.blocked, fixture.attempts, fixture.unexpected], [[],0,0]);
+  });
+
+  test("Pages static Edge hides protected data when a verified session loses its marker", async t => {
+    const open = await offlineBrowser(t, (await get(true)).files);
+    const { browser } = await open();
+    const { page, context, state } = await sampleTab(browser, true);
+    t.after(() => context.close());
+    const fixture = await syntheticProvider(page, 10n ** 18n, true);
+    await page.goto(site + "/#storage/personal");
+    const area = page.locator("#personal-access");
+    await message(page, "#personal-access [data-access-message]", "Sign a message");
+    await area.locator("button").click();
+    await page.locator("#storage-dashboard").waitFor();
+    state.outage = "offline";
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.locator("html[data-release-paused]").waitFor({state:"attached"});
+    assert.equal(await page.locator("#storage-dashboard").isVisible(), false);
+    assert.equal(await area.locator('[data-eligible="true"]').count(), 0);
+    assert.equal(await page.locator("#connect-wallet-button").getAttribute("aria-label"), "Connect Wallet");
+    state.outage = null;
+    await page.locator("html:not([data-release-paused]) #personal-access").waitFor();
+    assert.equal(await page.locator("#storage-dashboard").isVisible(), false);
+    assert.equal(fixture.proofs, 1);
+    assert.equal(fixture.attempts, 0);
+  });
+
   test("Pages static Edge simulates the 600-second boundary for update, rollback and withdrawal", async t => {
     const open = await offlineBrowser(t, (await get(true)).files);
     const { browser } = await open();
@@ -986,7 +1275,9 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       const original = window.fetch;
       window.fetch = function (url, options) {
         if (String(url).includes("/pinhive-current.txt?")) {
-          window.markerPolicy = [options.cache, options.credentials, options.redirect, options.mode];
+          const policy = [options.cache, options.credentials, options.redirect, options.mode];
+          if (options.integrity) window.markerPolicy = policy;
+          else window.diagnosticPolicy = policy;
         }
         return original.call(this, url, options);
       };
@@ -999,7 +1290,12 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       const checks = state.checks.size;
       await page.goto(site + "/index.html");
       await page.locator('body > p[role="alert"]').filter({ hasText: "could not confirm this version" }).waitFor();
-      assert.equal(state.checks.size, checks + 1);
+      // Edge rejects a wrong SRI marker as a network error. Only the first
+      // request can authorize. One diagnostic distinguishes transport loss.
+      const attempts = state.checks.size - checks;
+      assert.ok(attempts === 1 || attempts === 2);
+      if (attempts === 2) assert.deepEqual(await page.evaluate(() => window.diagnosticPolicy),
+        ["no-store", "omit", "manual", "same-origin"]);
       assert.deepEqual(await page.evaluate(() => window.markerPolicy), ["no-store", "omit", "error", "same-origin"]);
       assert.deepEqual(await page.evaluate(() => window.fixtureActivity), { storage: 0, provider: 0 });
       assert.equal(await page.locator("form,input,button").count(), 0);
@@ -1013,7 +1309,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
         await page.locator('html[data-local-pin-interface="guest"] body:not([inert]) #pin-tab').waitFor();
         assert.equal(await page.locator("#connect-wallet-button").count(), Number(next === current.files));
         assert.ok(state.paths.every(path => next.has(path)));
-        assert.equal(state.checks.size, checks + 2);
+        assert.equal(state.checks.size, checks + attempts + 1);
       }
     }
     assert.deepEqual([errors, state.blocked], [[], []]);
@@ -1122,7 +1418,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await closed();
     assert.equal(fixture.proofs, 1);
     await page.locator(".viewer-guide").getByRole("button", { name: "Verify Ownership" }).click();
-    await guide("Connect your node");
+    await guide("Offline inspection available");
     await page.locator("#cid-input").press("Enter");
     await page.locator(".viewer-import input").waitFor();
     fixture.address = "0x" + "b".repeat(40);
@@ -1211,7 +1507,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       const { page, context, state, alternate } = await sampleTab(browser, true);
       try {
         const errors = [];
-        page.on("pageerror", error => errors.push(error.name));
+        page.on("pageerror", error => errors.push([error.name, error.stack?.match(/app\.js:\d+:\d+/)?.[0]]));
         const fixture = await syntheticProvider(page, 10n ** 18n, true);
         if (!connected) fixture.address = null;
         await page.goto(site + "/#storage/personal");

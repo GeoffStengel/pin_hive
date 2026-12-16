@@ -1209,7 +1209,7 @@ function ownerVector(f, { phase = "commit", voluntary = false, reservation, tran
     ...reservation }, node, "0.43.1");
   const historical = phase.startsWith("history-");
   const history = historical || ["commit", "confirm"].includes(phase) ? JSON.stringify(intent) + "\n" : "";
-  const transferId = transfer ?? id;
+  const transferId = transfer ?? (["commit","confirm"].includes(phase) ? "6".repeat(64) : id);
   const pinned = phase === "confirm" || historical;
   const hex = value => "0x" + value.toString(16).padStart(64, "0");
   const rpc = result => JSON.stringify({ jsonrpc: "2.0", id: 1, result });
@@ -1255,6 +1255,21 @@ test("independent owner verifier rechecks identity, eligibility, staged bytes, b
     await assert.rejects(verify(changes));
   await assert.rejects(verify({}, 30000));
   await assert.rejects(verify({ phase: "stage" }, accessLifetime + 1));
+});
+
+test("owner refuses reuse of the retrieval decision for preservation and crossed volunteer challenges", async () => {
+  const f = await sessionFixture();
+  const message = f.host.issueChallenge("2".repeat(64));
+  f.proof = JSON.stringify({message, signature:await f.sign(message)});
+  for (const voluntary of [false, true]) for (const phase of ["commit", "confirm"]) {
+    const packet = ownerVector(f, {phase, voluntary, transfer:"1".repeat(64)});
+    await assert.rejects(verifyOwnerPacket(packet, f.state.now), /verification binding/);
+  }
+  const lines = ownerVector(f, {voluntary:true}).toString().split("\n");
+  const header = lines[0].split("|");
+  header[5] = "2".repeat(64);
+  lines[0] = header.join("|");
+  await assert.rejects(verifyOwnerPacket(Buffer.from(lines.join("\n")), f.state.now), /contribution/);
 });
 
 test("owner history binds prior intent, independent identity, authorization, cache and observation", async () => {
@@ -1334,7 +1349,7 @@ test("native allowance verifier ignores unrelated repository totals and rejects 
   const f = await sessionFixture();
   const check = changes => verifyOwnerPacket(ownerVector(f, { voluntary: true, ...changes }), f.state.now);
   const n = f.state.cached.length;
-  const id = "1".repeat(64);
+  const id = "6".repeat(64);
   const record = ["PH1", 1, 1, n, 1048576 - n, 0, id, n];
   const usage = record.join("|");
   assert.equal(await check({ usage }), await check({ usage, repo: '{"RepoSize":999999999,"StorageMax":10}' }));
@@ -1346,7 +1361,7 @@ test("native allowance verifier ignores unrelated repository totals and rejects 
   for (const usage of ["", "PH1|32|1024|0|0|8388608|" + id + "|0", "PH1|1|1|0|1048576|0|-|0",
     "PH1|1|1|00|0|0|-|0", "PH1|1|1|0|0|0|-|0|override", "PH1|1|0|0|0|0|-|0"])
     await assert.rejects(check({ phase: "prepare", usage }), /Connect allowance/);
-  await assert.rejects(check({ phase: "prepare", usage }), /Connect allowance/);
+  await assert.rejects(check({ phase: "prepare", usage, transfer:id }), /Connect allowance/);
   await assert.rejects(check({ phase: "stage", usage: "PH1|32|1024|0|0|0|-|0" }), /Connect allowance/);
 });
 
@@ -1492,6 +1507,11 @@ test("signed preservation uses owner-held imports, digest-only dispatch and no r
     const voluntary = scenario.endsWith("voluntary");
     const f = await windowsFixture(publication);
     const { state, windows, options, cid } = f;
+    if (!publication) {
+      assert.equal(cid, "bafybeif2uc42bl4utlcqs5e7xp4fcz5aa7l5n2qiqj4jkhlnswwfn3fn7y");
+      assert.equal(createHash("sha256").update(state.cached).digest("hex"),
+        "ef697a04129b756c7263c97655e28ad86f6820ef31f2c7c6929a0741ccdc0493");
+    }
     windows.desktop = preservationDesktop;
     if (voluntary || publication) windows.grants = "write local";
     const stop = new AbortController();
@@ -1548,6 +1568,8 @@ test("signed preservation uses owner-held imports, digest-only dispatch and no r
         assert.equal(target, cid);
         assert.equal(hash, createHash("sha256").update(state.cached).digest("hex"));
         assert.equal(decisions.length, 2);
+        assert.notEqual(approvals[0], approvals[1]);
+        assert.deepEqual(modes, ["retrieve", "cache"]);
         dispatched++;
         state.pinned = true;
         if (scenario === "cancel") return stop.abort();
@@ -1603,6 +1625,8 @@ test("signed preservation uses owner-held imports, digest-only dispatch and no r
     const uncertain = scenario.startsWith("lost") || scenario === "readback";
     assert.equal(result.status, uncertain ? "unresolved" : "verified-recursive");
     if (!uncertain) {
+      assert.deepEqual(modes, ["retrieve","cache","cache"]);
+      assert.equal(result.contributionCredit, false);
       // Feed the actual signed-page proof, the two distinct consent IDs and
       // persisted intent into the independent verifier used by the native owner.
       const [row] = windows.saved.journal.split("\n");
@@ -1622,6 +1646,19 @@ test("signed preservation uses owner-held imports, digest-only dispatch and no r
         await assert.rejects(verify(phase, {car:state.cached.subarray(1)}));
       }
       await assert.rejects(verify("confirm", {roots:'{"Keys":{}}'}));
+      // Relaunch with only local evidence. Readback cannot charge a new
+      // retrieval, issue another import or turn a receipt into contribution credit.
+      const retained = windows.saved.journal;
+      await page.worker.dispatch("revoke");
+      const reopened = await linkedPage(t, f);
+      const observed = voluntary ?
+        await reopened.send({action:"check-contribution", root:cid, volunteerRequest:f.volunteerRequest}) :
+        await reopened.personal({action:"verify", root:cid});
+      assert.equal(observed.status, "verified-recursive");
+      assert.equal(observed.contributionCredit, false);
+      assert.equal(windows.saved.journal, retained);
+      assert.deepEqual(modes, ["retrieve","cache","cache","cache"]);
+      assert.equal(dispatched, 1);
     }
     if (voluntary) {
       assert.equal(savedProof, f.volunteerRequest);
@@ -1701,6 +1738,102 @@ test("Windows owner pipe checks the pinned publication through cache-only Deskto
   assert.equal((await page.send(command)).status, "verified-publication");
   assert.deepEqual(f.windows.paths, ["/api/v0/dag/export?arg=" + checkpointCid + "&offline=true&timeout=25s"]);
   assert.equal(f.windows.calls.some(([action]) => action === "ethereum"), false);
+});
+
+test("cancelled owner challenge releases the nonce before reset or wallet-free publication", async t => {
+  for (const action of ["stop", "reset", "publication", "failed-challenge"]) {
+    const f = await windowsFixture(true);
+    const { windows, state } = f;
+    windows.desktop = preservationDesktop;
+    const prior = windows.exchange;
+    let nonce = false, released = 0;
+    windows.exchange = (fields, dispatch) => {
+      const [kind, id, operation] = fields;
+      const reply = value => {
+        dispatch("reply " + id + " part " + Buffer.from(value).toString("base64"));
+        dispatch("reply " + id + " done");
+      };
+      if (kind === "release") { nonce = false; released++; }
+      if (kind === "broker" && operation === "challenge") {
+        nonce = true;
+        return reply(action === "failed-challenge" ? "bad" : "2".repeat(64));
+      }
+      if (kind === "data") return;
+      if (kind === "broker" && operation === "publication") {
+        // OperationalHost refuses publication while walletNonce is set.
+        if (nonce) return dispatch("reply " + id + " deny");
+        return reply("bound");
+      }
+      if (kind === "broker" && operation === "read") {
+        const op = fields[3];
+        const json = JSON.stringify(op === "roots" || op === "direct" ?
+          { Keys: op === "roots" ? { [f.cid]:{ Type:"recursive" } } : {} } :
+          { ID:f.options.source.identity().ID, Version:"0.43.1" });
+        return reply("240 " + (json.length + 120) + "\n" + json);
+      }
+      if (kind === "broker" && operation === "export") return reply(f.car);
+      return prior(fields, dispatch);
+    };
+    const page = await linkedPage(t, f);
+    const pending = page.send({action:"challenge", address:state.wallet.address});
+    if (action === "failed-challenge") await assert.rejects(pending);
+    else {
+      await pending;
+      assert.ok(nonce);
+      if (action === "publication") {
+        const text = new TextDecoder().decode(checkpointBytes);
+        const response = await page.send({action, text, cid:f.cid, feedId:JSON.parse(text).feedId});
+        assert.equal(response.status, "verified-publication");
+      } else await page.send({action});
+    }
+    assert.equal(nonce, false, action);
+    assert.equal(released, action === "publication" ? 2 : 1);
+    assert.equal(state.writes, 0);
+  }
+});
+
+test("owner upload cancellation never dispatches a partial request or poisons the next exchange", async () => {
+  for (const mode of ["abort", "send-error", "release", "delayed-error", "delayed-cancel"]) {
+    const events = [], cancel = new AbortController();
+    const pipe = ownerPipe((type, id) => {
+      events.push([type, id]);
+      if (type === "data" && events.length === 1) {
+        if (mode === "send-error") throw Error("Interrupted pipe");
+        if (mode === "delayed-error") return Promise.reject(Error("Write failed"));
+        if (mode === "delayed-cancel") return new Promise(resolve => setImmediate(() => {
+          cancel.abort();
+          resolve();
+        }));
+        if (mode === "release") pipe.cancel();
+        else cancel.abort();
+      }
+    }, new AbortController().signal);
+    await assert.rejects(pipe.request("evidence", [], cancel.signal, "x".repeat(10000)));
+    assert.deepEqual(events.map(([type]) => type), ["data","abandon"], mode);
+    const next = pipe.request("load", ["journal"]);
+    assert.ok(pipe.accept("reply " + events[0][1] + " done"));
+    assert.ok(pipe.accept("reply " + events.at(-1)[1] + " done"));
+    assert.equal(await next, "");
+  }
+});
+
+test("declined or interrupted wallet prompts release the signed challenge without sending content", async () => {
+  const { requestOperation } = await import("../website/connect-actions.js");
+  for (const declined of [true, false]) {
+    const calls = [], cancel = new AbortController();
+    const send = async (command, signal) => {
+      signal.throwIfAborted();
+      calls.push(command.action);
+      return { message: {} };
+    };
+    const wallet = { async signHostChallenge() {
+      if (declined) throw Error("Rejected");
+      cancel.abort();
+      return "unused";
+    } };
+    await assert.rejects(requestOperation(send, wallet, { assert() {} }, {action:"personal"}, {}, cancel.signal));
+    assert.deepEqual(calls, ["challenge", "stop"]);
+  }
 });
 
 test("Windows owner pipe handles cancellation, late responses and rejects arbitrary chain requests", async () => {
@@ -1796,6 +1929,8 @@ test("Windows request filters and receipt grammar match a complete offline opera
   assert.ok((await native("WebsiteConnection")).includes("!CanReviewPreservation(fields,write)"));
   assert.match(await native("OperationalAccess"), /BuildIdentity\.Operational&&BuildIdentity\.OwnerImportQualified&&\s+BuildIdentity\.OwnerLocalExportQualified/);
   assert.ok(broker.includes('await InspectCar("commit",stage,held,token,reserve)'));
+  assert.ok(broker.includes("decisionId==transferId&&fields[3]!=transferId"));
+  assert.ok(broker.includes('fields[7]=="-"&&walletNonce!=null'));
   assert.match(broker, /parts\[index\+\+\]=held\.Store\.Exchange\("journal",null,null\);/);
   const credentials = await native("ReadAccess");
   assert.ok(credentials.includes("dag/import?pin-roots=true&offline=true"));

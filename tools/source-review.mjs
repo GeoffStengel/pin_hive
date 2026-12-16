@@ -4,7 +4,7 @@ import { crc32, deflateRawSync } from "node:zlib";
 import { lstat, realpath, writeFile } from "node:fs/promises";
 import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assembly, inspectSources, reviewLabel, riskCategories, version } from "./release-evidence.mjs";
+import { assembly, inspectSources, reviewedSourceText, reviewLabel, riskCategories, version } from "./release-evidence.mjs";
 import { readPublicFile } from "./release.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -63,8 +63,7 @@ export async function sourceReview() {
       const text = new TextDecoder("utf8", { fatal: true }).decode(bytes);
       ensure(!text.includes("\0"));
       // Allow only the reviewed synthetic diagnostics line. Scan all remaining bytes.
-      const reviewed = path === "tests/diagnostics.test.mjs" ? text.split("\n").filter(line =>
-        hash(line.trim()) !== "766b177da2f4bc4f853a611e5d4fd07bac8d84b109ad1e17b3416b9544a1525c").join("\n") : text;
+      const reviewed = reviewedSourceText(path, text);
       ensure(riskCategories(reviewed).length === 0);
       ensure(!/\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{28,}|xox[baprs]-[A-Za-z0-9-]{24,})\b|-----BEGIN PGP PRIVATE KEY B[L]OCK-----|(?:password|api[_-]?secret|private[_-]?key)\s*[:=]\s*["'][^"'\r\n]{18,}["']/i.test(reviewed));
     }

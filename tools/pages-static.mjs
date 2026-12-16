@@ -51,25 +51,36 @@ function walletEntry(source) {
   const pin = "preparation.checkedAt = currentUnixTime();";
   source = once(source, pin, "await requireCurrent();\n      " + pin);
   source = once(source, 'notify("MOOP Access could not be verified.",',
-    'if (!lifetime.aborted) notify("MOOP Access could not be verified.",');
+    'if (!lifetime.aborted && !document.documentElement.dataset.releasePaused) notify("MOOP Access could not be verified.",');
   // A visibility change also schedules a provider refresh. Retire that work
-  // and the local grant before replacing the UI on withdrawal or failure.
-  source = once(source, "  walletStatus = status;", "  if (lifetime.aborted) return;\n  walletStatus = status;");
+  // and the local grant. Keep the final disconnect render so the frozen
+  // guest view cannot retain an address, balance or protected dashboard.
+  source = once(source, "  walletStatus = status;",
+    "  if (lifetime.aborted && (status !== 'disconnected' || !connectWalletButton.isConnected)) return;\n  walletStatus = status;");
   source = once(source, "  walletProviders = providers;", "  if (lifetime.aborted) return;\n  walletProviders = providers;");
   source = once(source, "let walletReturnFrame = 0;", [
     "let walletReturnFrame = 0;",
+    "onPause(() => {",
+    "  cancelAnimationFrame(walletReturnFrame); walletReturnFrame = 0;",
+    "  wallet.disconnectLocally();",
+    "});",
     "lifetime.addEventListener('abort', () => {",
     "  cancelAnimationFrame(walletReturnFrame);",
     "  wallet.disconnectLocally();",
     "  wallet.setProvider(null, { activate: false });",
     "}, { once: true });"
   ].join("\n"));
-  return 'import { requireCurrent, lifetime } from "../tools/pages-start.js";\n' + source;
+  return 'import { requireCurrent, lifetime, onPause } from "../tools/pages-start.js";\n' + source;
 }
 
 function scopedSource(path, source, profile) {
   if (path === entry || path.startsWith("js/vendor/")) return source;
   if (path === "js/script.js" && profile === primary) source = walletEntry(source);
+  if (path === "js/viewer.js") {
+    source = once(source, '  window.addEventListener("pagehide", () => close());',
+      '  onPause(() => close());\n  lifetime.addEventListener("abort", () => close(), { once: true });\n  window.addEventListener("pagehide", () => close());');
+    source = 'import { lifetime, onPause } from "../tools/pages-start.js";\n' + source;
+  }
   if (path === "js/wallet.js" && profile === primary) {
     // Check after the asynchronous read-only preflight. Revalidate wallet
     // state after the marker round trip before issuing either prompt.
@@ -149,7 +160,7 @@ async function bundle(files, profile, revision, css, current) {
   return bytes;
 }
 
-export const version = "0.9.38";
+export const version = "0.9.39";
 
 // Keep the only pre-check script tiny. No application dependency runs, or
 // even gets requested, in a frame. Never select the next URL from page input.
@@ -263,7 +274,9 @@ const unexpected = ["location", "refresh", "link", "set-cookie", "clear-site-dat
   "content-disposition", "speculation-rules", "report-to", "reporting-endpoints", "nel", "accept-ch", "critical-ch",
   "content-encoding", "content-range"];
 
-function checkMime(type, path) {
+function checkMime(type, path, expected) {
+  if (path === "LICENSE" && type?.toLowerCase() === "application/octet-stream" && expected &&
+      digest(expected) === "2bda8cd6128f8c491a11ba8192e5820814036d5c491806362976e2421c957ac2") return;
   const parts = /^([^\s,;]+)(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.exec(type ?? "");
   const essence = parts?.[1].toLowerCase();
   const valid = path.endsWith(".js") ? ["application/javascript", "text/javascript"] :
@@ -282,11 +295,12 @@ function checkCache(value, optional) {
     (ages.length || tokens.includes("no-store") || tokens.includes("no-cache")), "cache policy");
 }
 
-function checkHeaders(response, url, path, missing) {
+function checkHeaders(response, url, path, expected) {
+  const missing = !expected;
   const h = response.headers;
   requireSafe(response.url === url && !response.redirected && response.status === (missing ? 404 : 200) &&
     !unexpected.some(name => h.has(name)), "response origin, status or side effect");
-  checkMime(h.get("content-type"), missing ? "index.html" : path);
+  checkMime(h.get("content-type"), missing ? "index.html" : path, expected);
   checkCache(h.get("cache-control"), missing);
   if (h.has("x-content-type-options"))
     requireSafe(h.get("x-content-type-options").toLowerCase() === "nosniff", "sniffing policy");
@@ -326,7 +340,7 @@ async function sample(fetcher, path, expected, trial, route = path === "index.ht
       redirect: "error", referrerPolicy: "no-referrer", cache: "no-store", headers: { "Accept-Encoding": "identity" }, signal }));
     try { response = await Promise.race([pending, stopped]); }
     catch (error) { void pending.then(r => r.body?.cancel(), () => {}).catch(() => {}); throw error; }
-    checkHeaders(response, url, path, !expected);
+    checkHeaders(response, url, path, expected);
     const limit = expected?.length ?? 32768;
     const length = response.headers.get("content-length");
     requireSafe(response.body && (length === null || (/^\d+$/.test(length) && Number(length) <= limit)), "size");
@@ -359,7 +373,20 @@ function checked(review) {
   return expected;
 }
 
-// Only accepts a caller-supplied fixture. No approval, rollback or deployment capability.
+// Direct upgrades and forward rollbacks compare two wallet-enabled releases.
+// Read both immutable inventories rather than rebuilding retired assets from new source.
+export async function verifyDirectReview(fetcher, rollback) {
+  requireSafe(typeof rollback === "boolean", "direction");
+  const { readPagesCandidate } = await import("./pages-distribution.mjs");
+  const current = await readPagesCandidate();
+  const retained = await readPagesCandidate(undefined, primary, "0.9.38");
+  for (const review of [current, retained]) {
+    snapshots.set(review, new Map([...review.files].map(([path, bytes]) => [path, Buffer.from(bytes)])));
+  }
+  return verifyPagesReview(rollback ? retained : current, fetcher, { previous: rollback ? current : retained });
+}
+
+// Only accepts a caller-supplied fetcher. No approval or deployment capability.
 // A transition checks that the old executable namespace has actually been retired.
 export async function verifyPagesReview(review, fetcher, { previous, withdrawal = false } = {}) {
   requireSafe(typeof fetcher === "function" && typeof withdrawal === "boolean", "explicit sample required");

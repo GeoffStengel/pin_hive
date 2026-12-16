@@ -591,6 +591,24 @@ const localPinning = initializeLocalPinning({
   }
 });
 const pinLibrary = initializePinLibrary(localPinning, inspectHealth);
+const welcome = document.getElementById("hive-welcome");
+const hiveLogo = document.querySelector(".brand img").cloneNode(false);
+hiveLogo.width = hiveLogo.height = 64;
+welcome.prepend(hiveLogo);
+function showHiveWelcome(show) {
+  welcome.hidden = !show;
+  for (const tab of document.querySelectorAll("[data-hive]")) {
+    // Connect owns the description while an explicitly shared reading is present.
+    if (tab.querySelector("[data-node-reading]:not([hidden])")) continue;
+    tab.setAttribute("aria-describedby", show ? tab.dataset.hive + "-caption" : "hive-" + tab.dataset.hive + "-count-description");
+  }
+}
+showHiveWelcome(true);
+if (document.documentElement.dataset.publicSite) {
+  document.getElementById("local-companion-summary").textContent = "IPFS Desktop disconnected";
+  document.getElementById("companion-indicator").title = "This tab is disconnected. IPFS Desktop may still be running.";
+  document.getElementById("setup-state").textContent = "IPFS Desktop disconnected";
+}
 const inspectOnly = document.documentElement.dataset.localPinInterface !== "terminal";
 let guideInspection;
 // Only the paired terminal companion can supply rolling samples and accounting.
@@ -1042,6 +1060,16 @@ recoveryActions.addEventListener("click", () => {
 /* WALLET ONLY */
 /* START: Wallet verification display */
 const connectWalletButton = document.querySelector("#connect-wallet-button");
+// The recovery build omits this entire wallet section.
+const hiveAction = document.createElement("button");
+hiveAction.type = "button";
+hiveAction.className = "button button-primary";
+hiveAction.dataset.verifyAccess = "";
+const hiveNote = document.createElement("p");
+hiveNote.id = "hive-access-note";
+hiveNote.setAttribute("role", "status");
+hiveAction.setAttribute("aria-describedby", hiveNote.id);
+welcome.append(hiveAction, hiveNote);
 const walletButtonLabel = document.querySelector("#wallet-button-label");
 const moopStatusBadge = document.querySelector("#moop-status-badge");
 const moopWalletAddress = document.querySelector("#moop-wallet-address");
@@ -1153,7 +1181,7 @@ function updateWalletDisplay({ status, connection, address, ens, balance, networ
   walletConnectionStatus.textContent = chooseWallet ? "Choose a wallet" : walletConnectionLabels[connection];
   walletConnectionStatus.dataset.tone = connected ? "success" :
     ["connectionFailed", "connectionDeclined"].includes(connection) ? "error" : "neutral";
-  walletButtonLabel.textContent = ens || shortAddress || "Connect Wallet";
+  walletButtonLabel.textContent = ens || shortAddress || "Connect";
   const walletTip = document.getElementById("wallet-tip");
   walletTip.hidden = Boolean(address);
   if (address) {
@@ -1204,6 +1232,12 @@ function updateAccess(status, connection, chooseWallet, refreshing) {
   const verified = status === "eligible" && wallet.hasAccess();
   const connected = connection === "connected";
   const message = chooseWallet ? "Choose a wallet to continue." : walletMessages[status][1];
+  const moveFocus = verified && welcome.contains(document.activeElement);
+  showHiveWelcome(!verified);
+  hiveNote.textContent = connected || chooseWallet || connection === "connecting" ||
+    ["connectionDeclined", "connectionFailed", "connectionPending", "wrongNetwork"].includes(status) ?
+    message : "MOOP Verification unlocks protected features.";
+  if (moveFocus) document.querySelector('[data-hive][aria-selected="true"]')?.focus();
   for (const copy of document.querySelectorAll("[data-access-copy]")) copy.hidden = verified;
   for (const text of document.querySelectorAll("[data-access-message]")) {
     text.textContent = message;
@@ -1214,7 +1248,7 @@ function updateAccess(status, connection, chooseWallet, refreshing) {
     button.hidden = verified || (button.id === "verify-access" && (!connected || status === "ineligible"));
     button.disabled = verifyingAccess || refreshing || connection === "connecting" || status === "wrongNetwork";
     button.textContent = verifyingAccess ? "Verifying…" : !connected ? "Connect Wallet" :
-      status === "ineligible" ? "Check balance" : "Verify ownership";
+      status === "ineligible" || (button.closest("#hive-welcome") && status === "checkFailed") ? "Check balance" : "Verify ownership";
   }
   guideInspection?.refresh?.(verifyingAccess);
   if (verified && accessDialog.open) accessDialog.close();
@@ -1249,7 +1283,7 @@ async function requestAccess(event) {
     return;
   }
   if (wallet.current().status === "ineligible" ||
-      (event.currentTarget.closest(".viewer-guide") && ["checkFailed", "wrongNetwork"].includes(wallet.current().status))) {
+      (event.currentTarget.closest(".viewer-guide, #hive-welcome") && ["checkFailed", "wrongNetwork"].includes(wallet.current().status))) {
     checkBalanceButton.click();
     return;
   }

@@ -73,7 +73,7 @@
       button.querySelector(".connect-tip").textContent = label;
     }
     const summary = document.getElementById("local-companion-summary");
-    summary.textContent = "IPFS Desktop\n" + (recent ? "Detected" : snapshotState ? "Historical" : "Not checked");
+    summary.textContent = "IPFS Desktop\n" + (recent ? "connected" : snapshotState ? "Historical" : id ? "Not checked" : "disconnected");
     const indicator = document.getElementById("companion-indicator");
     indicator.dataset.connected = String(recent);
     indicator.dataset.state = recent ? "connected" : snapshotState ? "expired" : "disconnected";
@@ -224,7 +224,7 @@
     description.textContent = metadata ? badge.textContent + (historical ? " historical" : "") +
       (metadata.recursive.records + metadata.direct.records === 1 ? " local pin record" : " local pin records") : "";
     document.getElementById("my-pins-tab").setAttribute("aria-describedby",
-      metadata ? description.id : "hive-pins-count-description");
+      metadata ? description.id : document.getElementById("hive-welcome")?.hidden ? "hive-pins-count-description" : "pins-caption");
   }
 
   function renderInventory() {
@@ -688,6 +688,12 @@
         if (opener?.id === "setup-access") opener.scrollIntoView({ block: "nearest" });
       }
       get("close").addEventListener("click", restoreOpener);
+      panel.addEventListener("click", event => {
+        if (event.target.closest("[data-open-settings]")) {
+          panel.hidePopover();
+          restoreOpener();
+        }
+      }, true);
       panel.addEventListener("keydown", event => {
         if (event.key === "Escape") restoreOpener();
       });

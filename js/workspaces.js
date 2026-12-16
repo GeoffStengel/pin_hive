@@ -72,6 +72,12 @@ export function initializeWorkspaces(onLegacyPin) {
       for (const listener of workspaceListeners) {
         listener(workspace, workspace === "storage" ? nextStorage : nextHive, previousWorkspace);
       }
+      // On a short screen keep the selected collection in view below its tabs.
+      if (workspace === "my-hive" && nextHive !== "pins" && !document.getElementById("hive-welcome").hidden) {
+        const tabs = hiveTabs[0].parentElement.getBoundingClientRect();
+        const viewport = main.getBoundingClientRect();
+        if (tabs.bottom + 120 > viewport.bottom) main.scrollTop = tabs.top - viewport.top;
+      }
     }
   }
 
@@ -114,6 +120,10 @@ export function initializeWorkspaces(onLegacyPin) {
       button.addEventListener("keydown", (event) => {
         const keys = { ArrowLeft: (index + tabs.length - 1) % tabs.length,
           ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+        if (tabs === hiveTabs && getComputedStyle(button.parentElement).gridTemplateColumns.split(" ").length === 1) {
+          keys.ArrowUp = keys.ArrowLeft;
+          keys.ArrowDown = keys.ArrowRight;
+        }
         if (!Object.hasOwn(keys, event.key)) return;
         event.preventDefault();
         const next = tabs[keys[event.key]];
@@ -253,9 +263,69 @@ export function initializeTour(previewStorage) {
 }
 /* END: Optional interface tour */
 
+// The packaged tab has its own signed status client. Other tabs can only
+// describe the state supplied by their existing local pinning adapter.
+function bindStatusPopover(get) {
+  const panel = get("status-panel");
+  if (!panel) return;
+  const icons = get("status-icons");
+  const close = get("status-close");
+  const guide = get("status-reconnect");
+  const terminal = document.documentElement.dataset.localPinInterface === "terminal";
+  // The terminal companion pairs via a phrase, not a native app launch.
+  if (terminal) guide.querySelector("ol").hidden = true;
+  const details = {
+    "status-drive": "Start IPFS Desktop, then open PinHive Connect.",
+    "status-identity": "Verify your public Peer ID in PinHive Connect before connecting.",
+    "status-website": "Your wallet is separate. Browse without connecting either."
+  };
+  let opener;
+  function paint() {
+    const [label, state] = opener.getAttribute("aria-label").split(" · ");
+    get("status-heading").textContent = label;
+    get("status-state").textContent = state;
+    get("status-state").dataset.confirmed = opener.dataset.confirmed ?? "false";
+    get("status-detail").textContent = terminal ? get("local-companion-connection").textContent : details[opener.id];
+    const status = get("status-status");
+    status.hidden = terminal;
+    status.textContent = opener.id === "status-drive" ? "This tab cannot check whether IPFS Desktop is running." :
+      opener.id === "status-identity" ? "Check your Peer ID in IPFS Desktop → Status." :
+      "No device access. No public Connect installer yet.";
+    guide.hidden = false;
+  }
+  function reflect() {
+    const visible = panel.matches(":popover-open");
+    for (const button of icons.children) button.setAttribute("aria-expanded", String(visible && button === opener));
+  }
+  icons.addEventListener("click", event => {
+    const button = event.target.closest(".connect-icon");
+    if (!button || button.getAttribute("aria-disabled") === "true") return;
+    opener = button;
+    guide.open = false;
+    paint();
+    if (!panel.matches(":popover-open")) panel.showPopover();
+    reflect();
+    if (!event.detail) close.focus();
+  });
+  icons.addEventListener("pinhive:status-change", () => {
+    if (panel.matches(":popover-open")) paint();
+  });
+  const restore = () => opener?.focus({preventScroll:true});
+  panel.addEventListener("toggle", reflect);
+  panel.addEventListener("keydown", event => { if (event.key === "Escape") restore(); });
+  close.addEventListener("click", restore);
+  panel.addEventListener("click", event => {
+    if (event.target.closest("[data-open-settings], [data-connect-companion]")) {
+      panel.hidePopover();
+      restore();
+    }
+  }, true);
+}
+
 /* START: Independent wallet controls and application settings */
 export function initializeSettings({ openPreferences }) {
   const get = (id) => document.getElementById(id);
+  bindStatusPopover(get);
   const dialog = get("app-settings");
   const connection = get("companion-connection");
   /* WALLET ONLY */

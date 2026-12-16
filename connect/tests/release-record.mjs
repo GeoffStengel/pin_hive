@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createCipheriv, createDecipheriv, createHash, createHmac, generateKeyPairSync, sign, timingSafeEqual } from "node:crypto";
 import { compareInspection, compareInstalledState, compareUnsignedBuilds, compareDownloadChannels,
   reviewPayloadInputs, verifyReleaseRecord, verifyInstallerFile, reviewDownloadPanel,
-  bindInstallerCheck, signedInspectionInputs, prepareReleaseRecord, operationalManifest,
+  bindInstallerCheck, signedInspectionInputs, prepareReleaseRecord, prepareWebsiteMetadata, verifyWebsiteInstaller, operationalManifest,
   signingInputPins } from "../packaging/release-record.mjs";
 import { readFile, readdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -327,18 +327,39 @@ test("saved installer check pins exact public key, filename, bytes and floor wit
   await assert.rejects(verifyInstallerFile(path, {...options, source:[source]}));
 });
 
-async function operationalFixture(pins = trust) {
+async function operationalFixture(pins = trust, version = valid.version) {
   const { rows, text } = await stagingFixture();
   rows.push(["operations.cjs", sha("synthetic operations")]);
   rows[4][1] = sha(await readFile(new URL("../../js/vendor/LICENSES.txt", import.meta.url)));
   const inspector = await readFile(new URL("../packaging/private-msix.ps1", import.meta.url), "utf8");
   for (const row of rows) {
     if (row[0].startsWith("Assets/")) row[1] = inspector.split("'" + row[0] + "' = '")[1].slice(0,64).toLowerCase();
-    if (row[0] === "AppxManifest.xml") row[1] = sha(operationalManifest({...pins, operationalVersion:valid.version}));
+    if (row[0] === "AppxManifest.xml") row[1] = sha(operationalManifest({...pins, operationalVersion:version}));
   }
   const staging = reviewPayloadInputs(rows, Buffer.from(text), sha(text), "operational-v1");
-  return { rows, text, staging, operationalVersion: valid.version, packageSha256: valid.sha256 };
+  return { rows, text, staging, operationalVersion: version, packageSha256: valid.sha256 };
 }
+
+test("the proposed 0.9.39 operational record requires matching inspection and rejects both private builds", async () => {
+  const previous = { version:"0.9.37.40", sequence:1 };
+  const metadata = version => ({version, url:valid.url.replaceAll(valid.version, version)});
+  for (const version of ["0.9.37.49", "0.9.38.49"])
+    await assert.rejects(check(metadata(version), { floor:previous }));
+  const version = "0.9.39.50";
+  let tick = now;
+  const record = await check(metadata(version), { floor:previous, clock:() => tick++ });
+  assert.ok(record.checkedAt > now && record.checkedAt <= tick);
+  const { staging, text } = await operationalFixture(trust, version);
+  const policy = { ...trust, operationalVersion:version, packageSha256:valid.sha256,
+    signerSha256:sha("fixture"), manifestSha256:staging.manifestSha256, payloadSha256:staging.payloadSha256,
+    projectLicenseSha256:staging.projectLicenseSha256, reviewedSumsSha256:sha(text) };
+  const report = { ...record, ...policy, stage:"signature-manifest-payload-only", installAuthorized:false };
+  assert.equal(signingInputPins(staging, policy).Version, version);
+  assert.throws(() => compareInspection(record, report, policy, previous, now, staging));
+  assert.ok(compareInspection(record, report, policy, previous, tick, staging));
+  assert.throws(() => compareInspection(record, {...report, version:"0.9.38.49"}, policy, previous, tick, staging));
+  assert.throws(() => compareInspection(record, report, {...policy, operationalVersion:"0.9.39.51"}, previous, tick, staging));
+});
 
 async function downloadFixture(time = now) {
   const repo = "GeoffStengel/pin_hive";
@@ -351,9 +372,8 @@ async function downloadFixture(time = now) {
     payloadSha256:staging.payloadSha256, projectLicenseSha256:staging.projectLicenseSha256, reviewedSumsSha256:sha(text)};
   const report = {...record, ...policy, stage:"signature-manifest-payload-only", installAuthorized:false};
   const review = compareInspection(record, report, policy, floor, time, staging);
-  const copies = [{location:url, bytes:Buffer.from(source)}, {
-    location:"https://pinhive.xyz/downloads/connect-v" + valid.version + "/" + url.split("/").at(-1),
-    bytes:Buffer.from(source)}];
+  const {location, bytes} = prepareWebsiteMetadata(review, policy, floor, time);
+  const copies = [{location:url, bytes:Buffer.from(source)}, {location, bytes}];
   const html = await readFile(new URL("../../index.html", import.meta.url),"utf8");
   return {html, review, copies, policy, url, staging, record, report};
 }
@@ -421,7 +441,37 @@ test("final metadata binds the measured file, full worker layout and independent
   await assert.rejects(prepareReleaseRecord(path, options));
 });
 
-test("offline download panel requires live review provenance and separate exact channel bytes", async () => {
+test("public proof and separately saved asset re-enter Windows inspection without trusting a website key", async t => {
+  const {review, policy, copies, staging, url, report} = await downloadFixture();
+  const dir = await mkdtemp(join(tmpdir(), "pinhive-public-record-"));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const path = join(dir, url.split("/").at(-1));
+  await writeFile(path, source);
+  const {pins} = prepareWebsiteMetadata(review, policy, floor, now);
+  const response = copies[1];
+  const options = { pins, publicKey, trust:policy, floor, now, clock:()=>now };
+  const verified = await verifyWebsiteInstaller(path, response, options);
+  assert.equal(verified.requiresWindowsVerification, true);
+  assert.equal(signedInspectionInputs(verified, staging, policy, floor, now).PackageSha256, sha(source));
+  const fresh = compareInspection(verified, report, policy, floor, now, staging);
+  assert.equal(compareDownloadChannels(fresh, copies, policy, floor, now).installAuthorized, false);
+  for (const change of [{now:verified.expires}, {trust:{...policy,withdrawn:new Set([verified.sha256])}},
+    {floor:{version:verified.version,sequence:verified.sequence}}, {pins:{...pins,sequence:pins.sequence+1}},
+    {pins:{...pins,root:sha("other")}}])
+    await assert.rejects(verifyWebsiteInstaller(path, response, {...options,...change}));
+  await assert.rejects(verifyWebsiteInstaller(path, {...response,location:url}, options));
+  const proof = JSON.parse(response.bytes);
+  for (const edited of [{...proof,signature:Buffer.alloc(64).toString("base64")},
+    {...proof,spki:"unknown"}, {...proof,unexpected:true}]) {
+    const bytes = Buffer.from(JSON.stringify(edited) + "\n");
+    await assert.rejects(verifyWebsiteInstaller(path, {...response,bytes},
+      {...options,pins:{...pins,metadataSha256:sha(bytes)}}));
+  }
+  await writeFile(path, Buffer.alloc(source.length));
+  await assert.rejects(verifyWebsiteInstaller(path, response, options));
+});
+
+test("download panel requires verified site metadata and the exact GitHub installer", async () => {
   const {html, review, copies, policy, url} = await downloadFixture();
   const render = (data = copies, proof = review, time = now) => reviewDownloadPanel(html, proof, data, policy, floor, time);
   const result = render();
@@ -431,8 +481,24 @@ test("offline download panel requires live review provenance and separate exact 
   assert.ok(result.panel.includes(valid.version) && result.panel.includes(source.length + " bytes") &&
     result.panel.replaceAll("<wbr>", "").includes(valid.sha256));
   assert.ok(result.panel.includes("&amp; &lt;offline&gt;") && !result.panel.includes("<offline>"));
+  assert.ok(result.panel.includes('href="https://github.com/GeoffStengel/pin_hive/releases/tag/connect-v' + valid.version + '"'));
   assert.throws(()=>render(copies, {...review}));
   assert.throws(()=>render(copies.slice(1)));
+  const [github, metadata] = copies;
+  assert.equal(result.metadata, "https://pinhive.xyz/downloads/connect-v" + valid.version + "/" + result.pins.recordSha256 + ".json");
+  assert.equal(sha(metadata.bytes), result.pins.metadataSha256);
+  assert.equal(result.pins.root, root);
+  assert.throws(()=>render([github, {...metadata, bytes:Buffer.from(source)}]));
+  assert.throws(()=>render([github, {...metadata, location:metadata.location + "?v=2"}]));
+  const proof = JSON.parse(metadata.bytes);
+  for (const key of ["record","signature","spki","recordSha256"]) {
+    const bytes = Buffer.from(JSON.stringify({...proof,[key]:"x"}) + "\n");
+    assert.throws(()=>render([github, {...metadata, bytes}]));
+  }
+  assert.throws(()=>prepareWebsiteMetadata({...review}, policy, floor, now));
+  assert.throws(()=>prepareWebsiteMetadata(review, {...policy,root:sha("foreign")}, floor, now));
+  assert.throws(()=>prepareWebsiteMetadata(review, policy, {...floor,sequence:valid.sequence}, now));
+  assert.throws(()=>prepareWebsiteMetadata(review, policy, floor, now + 60000));
   assert.throws(()=>render(copies, review, now + 60000));
   copies[0].bytes[0] ^= 1;
   assert.throws(()=>render());
@@ -442,39 +508,52 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the ex
   const {chromium} = await import("playwright-core");
   const time = Date.now();
   const {html, review, copies, policy, url} = await downloadFixture(time);
-  const {panel, proof} = reviewDownloadPanel(html, review, copies, policy, floor, time);
+  const {panel, pins, metadata} = reviewDownloadPanel(html, review, copies, policy, floor, time);
   const browser = await chromium.launch({channel:"msedge", chromiumSandbox:true, args:[
     "--disable-background-networking","--disable-component-update","--disable-sync","--disable-extensions",
     "--host-resolver-rules=MAP * ~NOTFOUND"]});
   t.after(()=>browser.close());
   const context = await browser.newContext({serviceWorkers:"block", offline:true, acceptDownloads:false});
-  const seen = [];
+  const seen = [], records = [];
+  let reply;
   await context.route("**/*", async route => {
     const request = route.request();
-    if (request.url() === "https://preview.invalid/") return route.fulfill({contentType:"text/html", body:"<!doctype html>"});
+    if (request.url() === "https://pinhive.xyz/") return route.fulfill({contentType:"text/html", body:"<!doctype html>"});
+    if (request.url() === metadata && request.method() === "GET") {
+      records.push(request.headers().referer);
+      return route.fulfill(reply);
+    }
     if (request.url() !== url || request.method() !== "GET") return route.abort();
     seen.push([request.url(),request.headers().referer]);
     await route.fulfill({status:200, contentType:"text/plain", body:source});
   });
   const page = await context.newPage();
   const css = await readFile(new URL("../../css/style.css",import.meta.url),"utf8");
-  await page.goto("https://preview.invalid/");
-  const setup = async evidence => {
+  await page.goto("https://pinhive.xyz/");
+  const setup = async (change = {}, override = {}) => {
+    reply = { contentType:"application/json", body:copies[1].bytes, ...change };
     await page.setContent('<!doctype html><style>' + css + '</style><main>' + panel + '</main>');
-    await page.evaluate(bindInstallerCheck, {proof:evidence, root, recordSha256:proof.recordSha256});
+    await page.evaluate(bindInstallerCheck, {...pins, ...override});
   };
   const choose = async buffer => page.locator("#installer-file").setInputFiles({
     name:url.split("/").at(-1), mimeType:"application/octet-stream", buffer});
   const wait = async prefix => page.waitForFunction(value =>
     document.getElementById("installer-check").textContent.startsWith(value), prefix, {timeout:4000});
-  await setup({...proof, signature:Buffer.alloc(64).toString("base64")});
-  await wait("Unable");
-  assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
-  assert.ok(await page.locator("#installer-file").isDisabled());
-  await setup(proof);
+  const forged = Buffer.from(JSON.stringify({...JSON.parse(copies[1].bytes), signature:Buffer.alloc(64).toString("base64")}) + "\n");
+  for (const args of [[{body:forged}, {metadataSha256:sha(forged)}], [{body:Buffer.alloc(6145)}],
+    [{status:404}], [{contentType:"text/html"}], [{status:302,headers:{location:url}}],
+    [{},{root:sha("other")}], [{},{sequence:pins.sequence+1}], [{},{publisher:"CN=Other"}]]) {
+    await setup(...args);
+    await wait("Unable");
+    assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
+    assert.ok(await page.locator("#installer-file").isDisabled());
+  }
+  await setup();
+  assert.deepEqual(records,Array(9).fill(undefined));
+  assert.deepEqual(seen,[]);
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
-  await setup(proof);
+  await setup();
   await page.evaluate(() => {
     const original = Date.now;
     Date.now = () => original() + 61000;
@@ -483,7 +562,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the ex
   });
   assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
   assert.equal(seen.length, 0);
-  await setup(proof);
+  await setup();
   await choose(source);
   await wait("Publisher signature");
   await choose(Buffer.alloc(source.length));
@@ -511,8 +590,7 @@ test("manual update rehearsal binds both reports and rechecks rollback and withd
   const compare = (changes, minimum = floor, time = now, pins = policy) =>
     compareInspection(record, { ...report, ...changes }, pins, minimum, time, staging);
   assert.equal(compare({}).installAuthorized, false);
-  const direct = { location: "https://pinhive.xyz/downloads/connect-v1.0.0.10/PinHive-Connect-1.0.0.10-win-x64.msix",
-    bytes: Buffer.from(source) };
+  const direct = prepareWebsiteMetadata(compare({}), policy, floor, now);
   const github = { location: valid.url, bytes: Buffer.from(source) };
   const channels = (copies, evidence = compare({}), timestamp = now, pins = policy) =>
     compareDownloadChannels(evidence, copies, pins, floor, timestamp);
@@ -531,9 +609,11 @@ test("manual update rehearsal binds both reports and rechecks rollback and withd
   const mirrored = await check({ mirror }, { clock: () => now });
   const reviewed = compareInspection(mirrored, report, policy, floor, now, staging);
   const replica = { location: "ipfs://" + mirror, bytes: Buffer.from(source) };
-  assert.throws(() => channels([direct, github], reviewed));
-  assert.throws(() => channels([direct, github, { ...replica, location: replica.location + "/file" }], reviewed));
-  assert.equal(channels([direct, github, replica], reviewed).mirror, mirror);
+  const mirroredMetadata = prepareWebsiteMetadata(reviewed, policy, floor, now);
+  assert.throws(() => channels([direct, github, replica], reviewed));
+  assert.throws(() => channels([mirroredMetadata, github], reviewed));
+  assert.throws(() => channels([mirroredMetadata, github, { ...replica, location: replica.location + "/file" }], reviewed));
+  assert.equal(channels([mirroredMetadata, github, replica], reviewed).mirror, mirror);
   for (const copies of [[github], [github, github], [direct, { ...github, bytes: direct.bytes.subarray() }],
     [direct, { ...github, location: valid.url + "?redirect" }], [direct, { ...github, bytes: Buffer.alloc(source.length) }],
     [direct, github, { location: "ipfs://extra", bytes: Buffer.from(source) }]]) assert.throws(() => channels(copies));

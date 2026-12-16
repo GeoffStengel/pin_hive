@@ -555,7 +555,11 @@ test("normal package inputs keep the private worker inactive and exclude fixture
   assert.match(await read("native/Bundles.cs"), /if\(BuildIdentity\.Operational\)\{\s+file="operations\.cjs"/);
   const msix = await read("packaging/private-msix.ps1");
   assert.match(msix, /PinHive\.Connect\.Operations\.Lab/);
-  assert.match(msix, /\$PrepareReview -and \$Repeat/);
+  // The separate signing-input route must also require two passes. The
+  // private route cannot borrow its flag to avoid explicit preparation.
+  assert.ok(msix.includes("(!$VerifyOnly -and !(($PrepareReview -or $SigningInput) -and $Repeat))"));
+  assert.ok(msix.includes("if ($OperationalCandidate -or $LicensedCandidate -or $ResourceCandidate -or $PrepareReview -or $InspectSigned -or"));
+  assert.ok(msix.includes("$passes = if ($Repeat) { 2 } else { 1 }"));
   assert.match(msix, /\$expected\['operations\.cjs'\] = \$CandidateOperationsSha256\.ToUpperInvariant\(\)/);
 });
 

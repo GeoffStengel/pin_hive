@@ -10,10 +10,20 @@ export async function requestOperation(send, wallet, access, command, ticket, si
   if (!ticket) return send(command, signal);
   access.assert(ticket);
   const { message } = await send({ action: "challenge", address: ticket.address }, signal);
-  access.assert(ticket);
-  const signature = await wallet.signHostChallenge(message, ticket, signal);
-  signal.throwIfAborted();
-  access.assert(ticket);
+  let signature;
+  try {
+    signal.throwIfAborted();
+    access.assert(ticket);
+    signature = await wallet.signHostChallenge(message, ticket, signal);
+    signal.throwIfAborted();
+    access.assert(ticket);
+  } catch (error) {
+    // A rejected wallet prompt never reaches the consuming operation. Use
+    // this signed session and a fresh deadline even if the caller cancelled.
+    try { await send({ action: "stop" }, AbortSignal.timeout(5000)); }
+    catch { /* A closed session releases its lease independently. */ }
+    throw error;
+  }
   const result = await send({ ...command, signature }, signal);
   signal.throwIfAborted();
   access.assert(ticket);

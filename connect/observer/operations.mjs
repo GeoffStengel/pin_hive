@@ -214,11 +214,21 @@ export function operationHost(options) {
         old.controller.abort();
       }
     }
-    function reset() {
-      pause();
-      selection?.controller.abort();
+    function discardChallenge() {
+      const old = selection;
       selection = null;
+      old?.controller.abort();
+      if (old?.message && options.ownerPolicy) options.release?.();
+    }
+    function reset() {
+      const activeMonitor = !!monitor;
+      pause();
       busy?.abort();
+      if (!busy && !activeMonitor) discardChallenge();
+      else {
+        selection?.controller.abort();
+        selection = null;
+      }
     }
     binding.signal.addEventListener("abort", reset, { once: true });
     async function sample(entry) {
@@ -328,16 +338,21 @@ export function operationHost(options) {
         return monitor.view;
       }
       check(!busy && !monitor && (action === "challenge" || capabilities.includes(action)), "Unavailable");
+      // A declined wallet prompt may leave an unused owner nonce. It must
+      // never accompany a public readback, voluntary action or new challenge.
+      if (["challenge", "publication", "contribute", "check-contribution"].includes(action)) discardChallenge();
       const task = busy = new AbortController();
+      let keepChallenge = false;
       const active = AbortSignal.any([signal, binding.signal, task.signal]);
       try {
         const result = await perform(command, active);
         active.throwIfAborted();
         check(binding.current(), "Expired lease");
+        keepChallenge = action === "challenge";
         return result;
       } finally {
         if (busy === task) busy = null;
-        if (action !== "challenge" && !monitor) {
+        if (!keepChallenge && !monitor) {
           options.release?.();
           selection?.controller.abort();
           selection = null;

@@ -2,7 +2,36 @@
 
 ## Ongoing website service
 
-16 December 2026. This section supersedes the timed trial and routine maintenance sequence below. Preserve that history. Keep guest service available during development. Do not use the maintenance path for routine changes.
+16 December 2026. The owner published wallet-enabled Digital Network v0.9.38 at `50e3cb0c54a4ca448b8174e873453e13f8a5c4b4`. Leave it online. Recorded observation in PinHive-Review/Pages-0.9.38-trial-4102866/PRIMARY-LIVE.md covers 73/73 HTTPS checks from one edge, exact responses for eight assets, startup and reload in desktop and mobile Edge. Local ownership success, rejection and sign-out stand. Provider switching, expiry, threshold and RPC recovery have incomplete real HTTPS coverage, accepted for .38. No new signing is requested.
+
+### Development review and direct replacement
+
+**Connect distribution decision.** The owner approved [GitHub-hosted MSIX and independently authenticated metadata on pinhive.xyz](../connect/packaging/WINDOWS.md#publisher-and-download-handoff). Keep executables out of Pages. The current eight-asset candidate and active hooks remain unchanged. After verified signed installation and release approval, include only the exact reviewed metadata path and pinned browser check in a new distribution. Verify the JSON content type, digest and signature, deny redirects and mismatches, inspect the final GitHub file and test expiry, withdrawal and rollback before enabling the offer. Renew signed metadata before the seven-day maximum lifetime. A failed or expired offer must leave the rest of the site available. No publishing grant is implied.
+
+From master in Git Bash, this comparison reads the pinned primary and prepares the proposed wallet-enabled graph in memory. It produces no release or publication permission. Use the reviewed runtime only.
+
+```bash
+./connect/.build/67307f9192097c41/runtime/node.exe tools/qualify-offline.mjs --pages-review
+```
+
+| Offline comparison | 0.9.38 retained | 0.9.39 approved for direct replacement |
+|---|---|---|
+| Eight application assets, bytes | 778,054 | 795,502 |
+| Manifest SHA-256 | `f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024` | `f9c8968e470ee633bcbaf2960c6d189d43b9de768788e2a0c180a0b74ee7f03b` |
+| Ten-path tree, including CNAME and .nojekyll | `729850481ad0df31adb8a40cc133596c60beb84ab0bea00a1ad0ec74cae49473` | `c43d8d3369d062a784959cc1f7d480561c9582bead53f558e24ec8352a341ca1` |
+| Git layout fingerprint | `8642cb87104736f6633a786e0acc6499beae8da13f63041c4096d7680a7638a4` | `1e513c44d56236f565b81dbc58a981598ff8b72a634405987fcdb16d1e0edac7` |
+
+The revised .39 graph uses `r-80b057d1a9a9694e10f0efdaf8c40bfab82c79aa2cc5a3fc81a4d0ffc09311a1`. A marker outage during startup keeps the inert shell. An outage after startup preserves the displayed guest page and unsent inputs, closes protected views, disconnects the tab's wallet session and leaves the three status tooltips available. While visible, the tab retries after 1, 3 and 8 seconds. After exhaustion it waits for an online or return event. A bounded diagnostic can identify a failed transport but can never authorize use. Recovery requires another same-origin SRI check of the exact revision. It never replays an action or renews MOOP eligibility. An already displayed provider prompt may still be visible outside the site. Reject stale prompts.
+
+A confirmed changed, malformed, redirected or missing marker stops the application and leaves only the PinHive warning. The approved LICENSE exception is unchanged. The two direct grants require matching source and installed hooks. Test an actual update, tab suspension and recovery on the approved origin after owner publication. Offline tests model the network and browser lifecycle events.
+
+1. The owner approved direct replacement and rollback from gh-pages commit 50e3cb0c54a4ca448b8174e873453e13f8a5c4b4. Only the owner stages, commits and pushes. Commit reviewed source and guidelines on master. Push master separately. No public content changes on a master push.
+2. After the owner’s clean master commit, verify both inventories, reproduce .39, compare the prior installed set and refresh only the matching shared hook files. Check both worktrees and the remote tip. Require tools/publication-hooks.mjs check and tools/pages-distribution.mjs verify to pass. Review the exact output before a Pages commit.
+3. From master with the reviewed runtime, run tools/pages.mjs static check publish-39 ../pinhive-pages followed by static prepare with the same arguments. This preserves CNAME and .nojekyll. Owner stages the exact Pages files, runs static verify-staged, commits, runs static verify-commit and pushes the single commit. Run static verify-live after propagation, then check mobile and desktop behavior without a wallet. Never force push or bypass hooks.
+
+For a genuine failure use rollback-38 in place of publish-39 in the same sequence. Restore the pinned wallet-enabled bytes as a forward commit. Both directions require the two exact distributions and approved ancestry. Repeating the upgrade after rollback requires a fresh decision. No scheduled withdrawal. Earlier trial, guest and rehearsal instructions below are historical only.
+
+### Historical guest-to-primary sequence, completed
 
 The owner pushed Digital Network guest recovery at `b75eaa8c47e1ba1cd6c4c0c4c83a1c097aaacad5`. The observed top-level LICENSE response used application/octet-stream. The owner accepted this only for that exact path and MIT SHA-256 `2bda8cd6128f8c491a11ba8192e5820814036d5c491806362976e2421c957ac2`. Record the separate exception when checking the live site. The original MIME verifier still rejects it. Do not extend it to scripts, other documents, or changed bytes.
 

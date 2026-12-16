@@ -160,14 +160,15 @@ function viewerGuide({ mount, disclosure, access, walletState, requestAccess, op
     if (verified) {
       if (retrieve && !retrieve.hidden && !retrieve.disabled) {
         show("ready", "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5", "Ready to explore",
-          "Review network retrieval in Connect. Viewing content does not pin it.");
+          "Node connected. Approve retrieval in Connect to verify the content. Viewing does not pin it.");
       } else {
         const linked = node?.dataset.connected === "true";
         show("node", "M9 7H7a5 5 0 0 0 0 10h2m6 0h2a5 5 0 0 0 0-10h-2M7 12h10",
-          linked ? "Retrieval unavailable" : "Connect your node",
-          linked ? "Node detected. This session does not currently offer network retrieval." :
-            "See connection settings for IPFS Desktop and PinHive Connect. Retrieval needs separate approval.",
-          linked ? "Review Connection" : "Connect My Node");
+          !retrieve ? "Offline inspection available" : linked ? "Retrieval unavailable" : "Connect your node",
+          !retrieve ? "Choose a local archive or block below. This public page cannot retrieve content or verify a pin on your node." :
+            linked ? "Node detected. This session does not currently offer network retrieval." :
+            "Live retrieval needs an approved Connect session. You can inspect an offline archive here without a node.",
+          !retrieve || linked ? "Review Connection" : "Connect My Node");
       }
     } else if (connection !== "connected") {
       show("wallet", wallet, "Connect your wallet", "Check a CID for free. Viewing files requires MOOP Access.", "Connect Wallet");
@@ -304,14 +305,15 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
             return;
           }
           status.textContent = remote ? "Check your wallet, then review the request in Connect…" : "Reading the selected file…";
-          failure = remote ? "Content unavailable. Check Connect and MOOP Access, then try again." :
+          failure = remote === "cache" ? "Content unavailable in the local check. Check node access and cached blocks. No network retrieval was requested." :
+            remote ? "Content unavailable. Check Connect, MOOP Access and your retrieval allowance. The archive limit is 8 MiB." :
             "File unavailable. Select the local file again.";
           const data = remote ? await native.read(remote, cid, ticket, signal) :
             await readFile(selected, signal);
           try {
             check();
             status.textContent = "Verifying the root CID and linked blocks…";
-            failure = "Cannot verify this content. Check the CID, path and format. Use a complete single-root CARv1 or the exact raw block.";
+            failure = "Cannot verify this content. Check the CID and path. Use a complete single-root CARv1 up to 8 MiB with supported blocks up to 2 MiB, or the exact raw block.";
             archive = await inspectViewerBytes(target, data, signal, remote ? "car" : format.value);
             path = archive.path;
           } finally { data.fill(0); }
@@ -475,7 +477,8 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
           fact.append(element("dt", key), element("dd", value));
           facts.append(fact);
         }
-        details.append(summary, identity, facts, element("p", provenance + " Pin status unverified.", "muted-note"));
+        details.append(summary, identity, facts, element("p", provenance + " Pin status unverified. " +
+          "A matching CID confirms integrity. Preservation requires a separate recursive pin check.", "muted-note"));
         navigation.append(info);
         const actions = element("div", "", "viewer-options viewer-actions");
         const preserve = action("Preserve", async event => {

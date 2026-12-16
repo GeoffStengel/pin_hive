@@ -70,7 +70,7 @@ export async function linkedPage(t, fixture, restricted = false) {
   const io = { version: APP_VERSION, stdin, stdout, now: options.monotonic, wall: options.now,
     intercept: handle => { route = handle; }, exit: code => assert.equal(code, 0),
     openSite: async integrated => { assert.ok(integrated); return { close() {} }; } };
-  stdout.write = line => {
+  stdout.write = (line, flushed) => {
     const [nonce, serial, ...message] = line.trimEnd().split("|");
     assert.equal(nonce, channel);
     assert.equal(serial, String(++received));
@@ -79,6 +79,7 @@ export async function linkedPage(t, fixture, restricted = false) {
       const details = fixture.refresh();
       void dispatch(details ? "reading " + message[1] + " " + details : "skip " + message[1]);
     }
+    if (flushed) setImmediate(flushed);
     if (fixture.windows && ["broker", "data", "release", "abandon"].includes(message[0]))
       return fixture.windows.exchange(message, dispatch);
     if (message[0] === "operation-review") {
