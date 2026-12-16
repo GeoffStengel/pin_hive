@@ -8,23 +8,30 @@
   <meta name="theme-color" content="#0d1020">
   <meta name="description" content="Prepare signed IPFS pin requests, share community feeds, and volunteer storage.">
   <title>PinHive</title>
-  <script type="module" src="/r-d61c28238bd23401927ac70e5dd3436d916b50464ea970ce66b5fb3af3560184/start.js" integrity="sha256-wPpdPw+EOGoh3Njp1WryF3q6k3OCISYAB054Q7z4ez4=" crossorigin="anonymous"></script>
+  <script type="module" src="/r-bc51efc14108832c1658173208e8d846d91de4fb082e791d78e73843959fda63/start.js" integrity="sha256-mQb/meRZicd7+H8EKYjCpXoNbSev+1ga68rJttjh5vk=" crossorigin="anonymous"></script>
 </head>
 <body>
   <p role="status">Opening PinHive… If this screen remains, open pinhive.xyz directly with JavaScript enabled and reload. Do not sign anything until the app opens.</p>
-  <template id="pinhive-shell" data-revision="r-d61c28238bd23401927ac70e5dd3436d916b50464ea970ce66b5fb3af3560184">
+  <template id="pinhive-shell" data-revision="r-bc51efc14108832c1658173208e8d846d91de4fb082e791d78e73843959fda63">
   <div class="app-frame">
     <a class="button button-primary skip-link" href="#main-content">Skip to content</a>
     <!-- START: Persistent application frame -->
     <header class="app-header">
       <a class="brand" href="#pin" aria-label="PinHive home">
         <span class="brand-name">
-          <img src="/r-d61c28238bd23401927ac70e5dd3436d916b50464ea970ce66b5fb3af3560184/logo.png" alt="" width="30" height="30">
+          <img src="/r-bc51efc14108832c1658173208e8d846d91de4fb082e791d78e73843959fda63/logo.png" alt="" width="30" height="30">
           <span>Pin<span class="brand-accent">Hive</span></span>
         </span>
         <small class="brand-tagline">Explore &amp; preserve IPFS content</small>
       </a>
       <div class="app-header-actions">
+        <!-- WALLET ONLY -->
+        <button id="connect-wallet-button" class="button button-outline wallet-button" type="button" aria-label="Connect Wallet"
+                aria-describedby="wallet-tip" aria-haspopup="dialog" aria-expanded="false" popovertarget="wallet-dropdown">
+          <span class="wallet-icon" aria-hidden="true"></span><span id="wallet-button-label">Connect Wallet</span>
+          <span id="wallet-tip" class="control-tip" aria-hidden="true">Check MOOP Access. Browsing needs no wallet.</span>
+        </button>
+        <!-- END WALLET ONLY -->
         <button id="settings-button" class="button button-outline icon-button" type="button" aria-label="Settings" aria-describedby="settings-tip" data-open-settings="connection">
           <span aria-hidden="true">⚙</span>
           <span id="settings-tip" class="control-tip" aria-hidden="true">Settings</span>
@@ -117,7 +124,7 @@
             </div>
             <div class="pin-choice">
               <button id="request-preservation" class="button button-outline" type="button" aria-controls="request-panel" aria-expanded="false" aria-describedby="request-hive-description"><svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5.5 3H13.5L18.5 8V21H5.5Z M13.5 3V8H18.5 M9 14H15 M12 11V17"/></svg>Request Pin to Hive</button>
-              <p id="request-hive-description" class="muted-note">Save a draft in this browser. Signing and submission are unavailable here.</p>
+              <p id="request-hive-description" class="muted-note" data-public-copy="Save a draft in this browser. Signing and submission are unavailable here.">Ask volunteers to help. Requires a wallet holding at least 1 MOOP.</p>
             </div>
             <button id="open-cid-health" class="button button-outline button-small" type="button" aria-controls="cid-health" aria-expanded="false">Check CID health</button>
         </fieldset>
@@ -165,7 +172,10 @@
           <form id="cid-form" aria-describedby="request-wallet-status request-requirement" novalidate>
             <div class="request-eligibility moop-access">
               <div data-access-copy><h3>MOOP Access</h3><p>Hold at least 1 MOOP to unlock this feature.</p></div>
-              <p id="request-wallet-status" class="record-note muted-note" role="status">Wallet connections and signing are temporarily unavailable.</p>
+              <p id="request-wallet-status" class="record-note muted-note" role="status" data-public-copy="Wallet connections and signing are temporarily unavailable.">Connect a wallet to sign.</p>
+              <!-- WALLET ONLY -->
+              <button id="request-wallet-action" class="button button-outline" type="button" data-verify-access>Connect Wallet</button>
+              <!-- END WALLET ONLY -->
             </div>
             <div class="form-field">
               <label for="cid-title">Content title</label>
@@ -180,6 +190,10 @@
 
             <!-- START: Pin request preparation -->
             <div class="request-actions">
+              <!-- WALLET ONLY -->
+              <button id="prepare-pin-request-button" class="button button-primary"
+                      type="submit" disabled>Review request</button>
+              <!-- END WALLET ONLY -->
               <button id="save-draft-button" class="button button-outline"
                       type="submit" disabled>Save draft</button>
             </div>
@@ -193,6 +207,21 @@
 
           <section id="request-review" class="request-review" aria-labelledby="review-heading" hidden>
             <h3 id="review-heading" tabindex="-1">Review your pin request</h3>
+            <!-- WALLET ONLY -->
+            <p id="review-description">Your wallet signs an EIP-712 message with these details. Signing is gasless and leaves your token balance unchanged.</p>
+            <dl id="review-details" class="request-metadata"></dl>
+            <p id="hive-review-allowance" class="record-note muted-note" role="status" hidden></p>
+            <details id="review-technical" class="request-import">
+              <summary>Signing details</summary>
+              <dl id="review-technical-metadata" class="request-metadata"></dl>
+            </details>
+            <div class="request-actions">
+              <button id="sign-request-button" class="button button-primary" type="button"
+                      aria-describedby="review-description">Sign and save</button>
+              <button id="edit-request-button" class="button button-outline" type="button">Edit details</button>
+            </div>
+            <button id="request-recovery" class="button button-outline button-small" type="button" hidden>Recover signed JSON</button>
+            <!-- END WALLET ONLY -->
           </section>
 
           <section id="request-saved" class="request-review" aria-labelledby="request-saved-heading" hidden>
@@ -539,7 +568,10 @@
                   <label for="feed-publisher">Publisher name (optional)</label>
                   <input id="feed-publisher" type="text" maxlength="80" autocomplete="off">
                 </div>
-                <p id="feed-sign-help" class="record-note muted-note">You can preview and export an unsigned feed. Publisher signing is temporarily unavailable.</p>
+                <!-- WALLET ONLY -->
+                <label class="feed-choice"><input id="sign-feed-publisher" type="checkbox" aria-describedby="feed-sign-help"> Sign as Pin Request Publisher</label>
+                <!-- END WALLET ONLY -->
+                <p id="feed-sign-help" class="record-note muted-note" data-public-copy="You can preview and export an unsigned feed. Publisher signing is temporarily unavailable.">A gasless wallet signature identifies the publisher. Publishing requires a separate confirmation.</p>
                 <p id="feed-version-summary" class="record-note muted-note" role="status" hidden></p>
                 <button id="open-publisher-tools" class="button button-outline button-small" type="button" data-open-settings="advanced" data-advanced-section="feed-advanced">Advanced Publishing Details</button>
 
@@ -645,13 +677,13 @@
             <a href="#explore">Check publications in Explore</a>
           </section>
           <section class="community-preserve" aria-labelledby="community-preserve-heading">
-            <img src="/r-d61c28238bd23401927ac70e5dd3436d916b50464ea970ce66b5fb3af3560184/logo.png" alt="" width="32" height="32">
+            <img src="/r-bc51efc14108832c1658173208e8d846d91de4fb082e791d78e73843959fda63/logo.png" alt="" width="32" height="32">
             <div>
               <h2 id="community-preserve-heading">Preserve PinHive</h2>
               <p class="record-note muted-note">Keep a copy of PinHive on your IPFS node to help others find it. Volunteering is wallet-free.</p>
               <dl class="preserve-facts">
                 <div><dt>Release</dt><dd id="preserve-version"></dd></div>
-                <div><dt>App size</dt><dd id="preserve-size" data-release-bytes="0000000000513642">—</dd></div>
+                <div><dt>App size</dt><dd id="preserve-size" data-release-bytes="0000000000778054">—</dd></div>
                 <div><dt>Independent copies</dt><dd aria-label="Unavailable">—</dd></div>
               </dl>
               <p id="preserve-status" class="record-note muted-note">Verified release CID pending. Copying and pinning become available after the CID is approved.</p>
@@ -684,6 +716,9 @@
         <section id="personal-access" class="moop-access" aria-labelledby="personal-access-heading">
           <div data-access-copy><h2 id="personal-access-heading">MOOP Access</h2><p>Hold at least 1 MOOP to unlock this feature.</p></div>
           <p class="record-note" role="status" data-access-message>Wallet verification is unavailable here. You can still plan a contribution.</p>
+          <!-- WALLET ONLY -->
+          <button type="button" class="button button-outline" data-verify-access>Connect Wallet</button>
+          <!-- END WALLET ONLY -->
         </section>
         <details id="storage-dashboard" hidden inert>
         <summary>Personal dashboard</summary>
@@ -899,6 +934,9 @@
     <dialog id="moop-dialog" aria-labelledby="moop-dialog-heading" class="moop-access">
       <div data-access-copy><h2 id="moop-dialog-heading">MOOP Access</h2><p>Hold at least 1 MOOP to unlock this feature.</p></div>
       <p class="record-note" role="status" data-access-message>Wallet verification is unavailable here.</p>
+      <!-- WALLET ONLY -->
+      <button type="button" class="button button-primary" data-verify-access>Connect Wallet</button>
+      <!-- END WALLET ONLY -->
       <form method="dialog"><button class="button button-outline" type="submit">Close</button></form>
     </dialog>
     <!-- START: Footer -->
@@ -923,6 +961,65 @@
   </dialog>
 
   <!-- START: Settings -->
+  <!-- WALLET ONLY -->
+  <section id="wallet-dropdown" popover="auto" role="dialog" aria-labelledby="wallet-dropdown-heading">
+    <div class="dialog-header">
+      <h2 id="wallet-dropdown-heading">Wallet</h2>
+      <button class="button button-outline icon-button" type="button" aria-label="Close wallet"
+              popovertarget="wallet-dropdown" popovertargetaction="hide" autofocus>×</button>
+    </div>
+    <div id="wallet-controls">
+      <p class="wallet-connection" role="status">Wallet · <strong id="wallet-connection-status">Not connected</strong></p>
+      <div id="wallet-provider-field" class="form-field" hidden>
+        <label for="wallet-provider-select">Browser wallet</label>
+        <select id="wallet-provider-select"></select>
+      </div>
+      <!-- START: MOOP wallet eligibility -->
+      <div class="moop-eligibility" id="moop-eligibility">
+        <div class="moop-eligibility-header">
+          <h3>MOOP Access</h3>
+          <span id="moop-status-badge" class="moop-status-badge">Not connected</span>
+        </div>
+
+        <div class="moop-eligibility-details">
+          <div>
+            <span>Wallet</span>
+            <div class="wallet-identity">
+              <strong id="moop-wallet-address">Not connected</strong>
+              <span id="moop-wallet-ens" class="wallet-ens-address" hidden></span>
+            </div>
+          </div>
+          <div>
+            <span>Your MOOP Balance</span>
+            <strong id="moop-token-balance">—</strong>
+          </div>
+          <div>
+            <span>Current network</span>
+            <strong id="wallet-network">Unavailable</strong>
+          </div>
+        </div>
+
+        <p id="moop-verification-message" class="moop-verification-message" role="status" aria-live="polite">
+          Connect an Ethereum wallet to check your MOOP balance.
+        </p>
+
+        <div class="wallet-verification-actions">
+          <button class="button button-primary" type="button" data-verify-access id="verify-access" hidden>Verify ownership</button>
+          <button id="check-moop-balance" class="button button-outline" type="button" disabled>Check MOOP balance</button>
+          <button id="copy-wallet-address" class="button button-outline" type="button" hidden>Copy address</button>
+          <a class="button button-outline" href="https://etherscan.io/token/0x75965be2a4c8ba0e9003a512c1914b71e4101ef0"
+             target="_blank" rel="noopener noreferrer">View MOOP on Etherscan</a>
+          <a id="wallet-etherscan" class="button button-outline" target="_blank" rel="noopener noreferrer" hidden>View wallet on Etherscan</a>
+        </div>
+      </div>
+      <!-- END: MOOP wallet eligibility -->
+      <div class="wallet-session-action">
+        <button id="settings-wallet-button" class="button button-outline" type="button">Connect Wallet</button>
+      </div>
+      <p id="wallet-action-message" class="form-message" role="status"></p>
+    </div>
+  </section>
+  <!-- END WALLET ONLY -->
   <dialog id="app-settings" aria-labelledby="settings-heading">
     <div class="dialog-header">
       <h2 id="settings-heading">Settings</h2>
@@ -945,7 +1042,7 @@
            aria-label="Download IPFS Desktop (opens in a new tab)">Download IPFS Desktop<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2h5v5M14 2 7 9M7 3H2v11h11V9"/></svg></a>
       </section>
       <section class="download-entry" aria-labelledby="connect-download-name">
-        <h3 id="connect-download-name"><img src="/r-d61c28238bd23401927ac70e5dd3436d916b50464ea970ce66b5fb3af3560184/logo.png" alt="" width="24" height="24">PinHive Connect</h3>
+        <h3 id="connect-download-name"><img src="/r-bc51efc14108832c1658173208e8d846d91de4fb082e791d78e73843959fda63/logo.png" alt="" width="24" height="24">PinHive Connect</h3>
         <p>Windows 11 x64 · Development version 0.9.37.49 · Installer size pending verification.</p>
         <p id="connect-availability"><strong>No public installer yet.</strong> IPFS Desktop releases are available independently. No version is approved for public use with Connect yet.</p>
         <button type="button" class="button button-outline" id="download-connect" aria-describedby="connect-availability" disabled>Download for Windows · Unavailable</button>
@@ -983,6 +1080,19 @@
         <p>Public IPFS gateways may receive your IP address and requested content identifiers when retrieving content or checking availability.</p>
         <p>Public IPFS content and published metadata can be copied by other network participants.</p>
       </details>
+<!-- WALLET ONLY -->
+
+      <details class="request-import help-topic">
+        <summary>Ethereum and RPC providers</summary>
+        <p>Blockchain queries may be sent to Ethereum RPC providers. These providers may receive your IP address, wallet addresses and requested blockchain information.</p>
+      </details>
+
+      <details class="request-import help-topic">
+        <summary>Wallet connections</summary>
+        <p>Connecting a wallet allows PinHive to read the selected public wallet address. Signatures and transactions require separate wallet approval.</p>
+        <p>Never share your private keys or recovery phrase.</p>
+      </details>
+<!-- END WALLET ONLY -->
 
       <details class="request-import help-topic">
         <summary>Browser storage</summary>
@@ -1131,6 +1241,9 @@
         <p>IPFS is a network that finds content by its fingerprint, called a CID. Nodes can keep copies and share them with other nodes.</p>
         <p>Keep content on your own node with IPFS Desktop. Holding at least 1 MOOP on Ethereum mainnet lets you request community preservation. PinHive charges no fee for submissions or ongoing use. Requests leave your MOOP balance unchanged. Volunteers choose what to preserve, and preservation is never guaranteed.</p>
         <p>Browsing and volunteering are wallet-free. Personal pinning through PinHive, advanced CID tools and the personal dashboard require MOOP Access. Acquiring MOOP may cost money. You cover your own internet, electricity and equipment expenses.</p>
+        <!-- WALLET ONLY -->
+        <p>Start with <strong>Explore</strong> or <strong>Storage → Community</strong>. Connect a wallet only when you want to verify MOOP Access or sign a message. Verification never grants access to your device.</p>
+        <!-- END WALLET ONLY -->
         <ol>
           <li><a href="https://docs.ipfs.tech/install/ipfs-desktop/" target="_blank" rel="noopener noreferrer">Download and install IPFS Desktop</a>, then open it.</li>
           <li>Check <button class="guide-link" type="button" data-open-settings="downloads">PinHive Connect availability</button> before setting up node access.</li>
