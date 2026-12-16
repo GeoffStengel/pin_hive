@@ -113,7 +113,7 @@ $noticeFiles = [ordered]@{
   'notices/ATTRIBUTION.txt' = (Join-Path $PSScriptRoot 'packaging/ATTRIBUTION.txt')
 }
 $noticeHashes = [ordered]@{
-  'notices/Vendor-LICENSES.txt' = '6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D'
+  'notices/Vendor-LICENSES.txt' = 'C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D'
   'notices/PinHive-LICENSE.txt' = '2BDA8CD6128F8C491A11BA8192E5820814036D5C491806362976E2421C957AC2'
   'notices/ATTRIBUTION.txt' = '546A8726C4D254A62367ED806DE76A3152082642C6B44DA5FCF7282A547E841A'
 }
@@ -153,7 +153,7 @@ if ($IncludeWebsiteTrial) {
   Assert-Digest (Join-Path $PSScriptRoot 'observer/operations.mjs') '76961F759FBEF268455A3E3EF1A75A6A7C8E148F15F1F0D28BEEFB090DE6578A'
   Assert-Digest (Join-Path $PSScriptRoot 'observer/review.mjs') 'A4562284FFB60DD04CA6264B2EF0CD62640A56FE9EE052BE65917DA1EA3508AB'
   $definition = Join-Path $PSScriptRoot 'packaging/operational.json'
-  Assert-Digest $definition '43E93CA17912FCEF26FF5294FDAC495F7E2CAE643FED5EB3951C729B66778949'
+  Assert-Digest $definition 'FD0FA6049FBBFD9F53D8220AEC6B37ABBB7265E0035B11E73BC4C3C51138B210'
   $operational = Get-Content -LiteralPath $definition -Raw | ConvertFrom-Json
   # Bind script imports and both compiler graphs before executing either bundler or packer.
   $inputs = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
@@ -168,7 +168,7 @@ if ($IncludeWebsiteTrial) {
     "$file $(File-Hash $path)"
   }
   $sourceHash = Bytes-Hash ([Text.Encoding]::UTF8.GetBytes(($rows -join "`n")))
-  if ($sourceHash -cne '6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614') {
+  if ($sourceHash -cne '8FB49164C2431F555F9631A513F4A1026833413A07614950537997928B7FBCD1') {
     throw 'Unreviewed Connect source inputs.'
   }
 }

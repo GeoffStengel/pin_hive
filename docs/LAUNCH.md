@@ -28,6 +28,8 @@ The primary profile includes MOOP Access, ownership verification, protected view
 
 ## Candidate and integrity
 
+**Historical table.** The 15 December [website-only review](RELEASE.md#website-only-decision-at-cd642ad) supersedes this selection for development. The retained .37 packet is valid historical evidence but differs from the committed adaptive viewer. The [Windows proposal](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal) targets .49. No website or Windows distribution is authorized.
+
 | Target | Exact selection | State |
 | --- | --- | --- |
 | Website | 0.9.37 wallet-enabled, 47 assets, 964,155 bytes | Internal candidate, current browser acceptance pending |

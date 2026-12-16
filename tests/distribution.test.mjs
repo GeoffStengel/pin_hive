@@ -28,6 +28,7 @@ test("clean Windows and Linux checkouts bind LF release sources and leave the lo
     ...graph("nativeSources").map(n => "connect/native/" + n), "connect/native/OperationalHost.cs",
     "connect/native/WebsiteConnection.cs", "connect/native/PrivateStorage.cs", "connect/native/StorageBinding.cs",
     "connect/native/OperationalAccess.cs", "package.json", "package-lock.json", "tools/release.mjs",
+    "tools/pages.mjs", "tools/pages-distribution.mjs", "tools/publication-hooks.mjs",
     "connect/build.ps1", "connect/packaging/private-msix.ps1", "connect/packaging/normalize.mjs",
     "connect/packaging/operational.json", "connect/packaging/verify-runtime.ps1", "connect/packaging/ATTRIBUTION.txt",
     "connect/website/package-local.mjs", "connect/website/development.mjs", "connect/website/connect-actions.js",
@@ -74,7 +75,8 @@ test("all website inventories show only the official Desktop guide and an unavai
       for (const id of ids.split(/\s+/)) assert.equal(html.split('id="' + id + '"').length, 2, profile + " " + id);
     }
     assert.equal(html.split('id="download-connect"').length, 2);
-    assert.ok(downloads.includes("Windows 11 x64 · Development version " + policy.assembly));
+    assert.equal(policy.assembly, "0.9.38.49");
+    assert.ok(downloads.includes("Windows 11 x64 · Development version 0.9.37.49"));
     assert.match(downloads, /Installer size pending verification/);
     assert.match(downloads, /<button type="button"[^>]*id="download-connect"[^>]* disabled>Download for Windows · Unavailable/);
     assert.deepEqual([...downloads.matchAll(/href="([^"]+)"/g)].map(match => match[1]),
@@ -100,7 +102,7 @@ test("embedded viewer keeps the explicit preservation review and excludes operat
 });
 
 test("distribution source review binds each archived path to the pinned inventory", async () => {
-  assert.equal(reviewLabel, "wallet-enabled-v0.9.37-connect49-development");
+  assert.equal(reviewLabel, "wallet-enabled-v0.9.38-website-development");
   const catalog = reviewCatalog(await readFile(new URL("../tools/release-source.txt", import.meta.url)));
   const { archive, files, sums } = await sourceReview();
   assert.equal(archive.readUInt32LE(0), 0x04034b50);
@@ -132,6 +134,13 @@ test("distribution scan reports only categories for synthetic private material",
   ];
   for (const [category, data] of samples) assert.deepEqual(riskCategories(data), [category]);
   assert.deepEqual(riskCategories("No credentials here."), []);
+});
+
+test("website development does not carry forward a historical manifest or advance Connect", async () => {
+  const { assembly, websiteEvidence, version } = await import("../tools/release-evidence.mjs");
+  assert.equal(version, APP_VERSION);
+  assert.equal(assembly, "0.9.38.49");
+  await assert.rejects(websiteEvidence(), /No reviewed website manifest for this version/);
 });
 
 test("distribution packet matches exact website, recovery inventory, notices and historical holds", async () => {

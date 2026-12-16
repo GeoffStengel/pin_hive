@@ -8,9 +8,19 @@
 
 ### Final interface and Windows proposal
 
-**Adaptive viewer · 15 December 2026 · After master `5d85f61d631bc6a13ab5262365b85f284f9bb704`.** Applies only to the next reviewed source checkpoint. Both historical folders `114522d8e74855a7` are retained. The old launcher prefix is rejected for new private staging. An independent new launcher digest must determine the next folder ID. No package or installer was generated.
+**Reconciled · 15 December 2026 · master `cd642ad29c41638d92684d341bff7265ef107d1d`.** Tree `a94ebebc81caf94d411a28f558d5cfcf75d93da8`. The locally recorded origin/master matched. All 21 changed blobs since `5d85f61` match the retained LF checklist (SHA-256 `d29245970a4874f16c1829dc0e07af480d825379f0ca7c416d5c96e80d6aa320`). The index and commit gave identical results. Both historical folders `114522d8e74855a7` are retained. A new launcher digest must determine the next folder ID. No Windows package or installer was generated.
 
-**Single owner decision requested after checkpoint.** Authorize only the eight substitutions below across four files and revalidation against identical LF inputs. Preserve case conventions, including lowercase SHA-256 in the JavaScript report. A different byte, version or route inventory requires new review. No build, signing, installation, native execution, daemon test, production activation or distribution is covered.
+**Owner decision pending.** Approve only the eight digest substitutions below against the reviewed source and revalidation. An unrelated documentation change is outside these four inputs. Any different input byte, version or route inventory requires new review. No build, signing, installation, native execution, daemon test, publication, production activation or distribution is covered.
+
+| Replacement | Exact destinations at cd642ad | Occurrences |
+|---|---|---:|
+| 1 | `connect/build.ps1:171` source comparison | 1 |
+| 2 | `connect/packaging/operational.json:6` assetDigest | 1 |
+| 3 | `connect/build.ps1:156` policy digest after replacement 2 | 1 |
+| 4 | `connect/build.ps1:116`, `connect/packaging/private-msix.ps1:85`, `connect/packaging/release-record.mjs:62` (private49Inputs, lowercase both sides) | 3 |
+| 5 | `connect/packaging/private-msix.ps1:307,353` normalizer checks before use and under lock | 2 |
+
+All eight locations were compared in memory, with identical line lengths and unchanged surrounding text. The proposed four files passed the installed content guard. Preserve the signed inspection pin at private-msix.ps1:227 and the earlier release-record.mjs:56 entry. Never replace all notice occurrences. Keep the previous binary inventories, historical hashes and Gate A evidence separately identifiable.
 
 | Owner decision | Currently enforced SHA-256 | Proposed SHA-256 |
 |---|---|---|
@@ -31,7 +41,7 @@ Apply the notice change to the unsigned operational branch only in PowerShell an
 
 HEAD and the index reproduced the preceding 60-input, 49-route and wallet-enabled commitments. Two temporary LF reconstructions agreed with the pending five inputs below. Independent PowerShell calculations reproduced the primary website manifest, the source ledger, the 49-route ledger using retained entries plus thirteen updated rows, the policy, notice, normalizer and four proposed file hashes. Fourteen fixed project checks matched. The 60-input aggregate excludes the four changed embedded routes and the packer. Review each independently.
 
-| Pending input relative to 5d85f61 | LF SHA-256 |
+| Confirmed input committed since 5d85f61 | LF SHA-256 |
 |---|---|
 | `connect/packaging/private-msix.ps1` | `e16a43f05561d9c8957a07cd2aee3e230eef60d07efd8de2b7242a029348b7ce` |
 | `css/style.css` | `ed7942be747c494a7a9e81af030e274cea08d66e25f7f467da3a9e1ac0a762b6` |

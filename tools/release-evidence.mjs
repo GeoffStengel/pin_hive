@@ -9,13 +9,17 @@ import { localEntries } from "../connect/website/package-local.mjs";
 
 /* START: Pinned local release review inventory */
 const root = fileURLToPath(new URL("../", import.meta.url));
-export const version = "0.9.37";
-const revision = "49";
-export const assembly = version + "." + revision;
+export const version = "0.9.38";
+// The website advances independently. No Windows revision is approved by this bump.
+export const assembly = "0.9.38.49";
 const profile = "wallet-enabled";
-export const reviewLabel = profile + "-v" + version + "-connect" + revision + "-development";
+export const reviewLabel = profile + "-v" + version + "-website-development";
 const catalog = "tools/release-source.txt";
-const catalogPin = "8517114d6c22bc32961da6b31b4652d3163c377e03221d1a288f6e7fe93e5e53";
+// Source review inventory only. Keep the previous 190 paths pinned independently.
+const originalCatalog = "8517114d6c22bc32961da6b31b4652d3163c377e03221d1a288f6e7fe93e5e53";
+const pagesCatalog = "1e40200de2e75f591fbc8298dee996fb68e2c34d20d05bce39bebdc859cfdbcd";
+const rehearsalCatalog = "9ac059d7dd6bda14d79156473d0cb3de415cb39aec336db6623758194d181f7f";
+const catalogPin = "cbe2131819c0d4cee6a99692554bcafdb48688e6cf491a41310c24cdff4ae334";
 const digest = data => createHash("sha256").update(data).digest("hex");
 const text = data => new TextDecoder("utf8", { fatal: true }).decode(data).replaceAll("\r\n", "\n");
 const json = value => JSON.stringify(value, null, 2) + "\n";
@@ -28,7 +32,12 @@ export function reviewCatalog(bytes) {
   requireEvidence(digest(list) === catalogPin, "Source catalog needs independent review");
   const paths = list.trimEnd().split("\n");
   assertNoPrivateReleasePaths(paths);
-  requireEvidence(paths.length === 190 && paths.every((path, i) =>
+  const rehearsal = list.replace("tools/pages-distribution.mjs\n", "");
+  requireEvidence(digest(rehearsal) === rehearsalCatalog, "Unexpected rehearsal source catalog");
+  const pages = rehearsal.replace("tools/wallet-rehearsal.mjs\n", "");
+  requireEvidence(digest(pages) === pagesCatalog, "Unexpected Pages source catalog");
+  const prior = pages.replace("tools/pages-start.js\ntools/pages-static.mjs\n", "");
+  requireEvidence(digest(prior) === originalCatalog && paths.length === 194 && paths.every((path, i) =>
     /^[a-zA-Z0-9._/-]+$/.test(path) && (!i || paths[i - 1] < path) &&
     path.split("/").every(name => name && name !== "." && name !== "..")) &&
     new Set(paths.map(path => path.toLowerCase())).size === paths.length, "Invalid review paths");
@@ -153,10 +162,14 @@ export async function historicalWindows() {
 /* END: Historical Windows evidence. Never run, copy or sign the payload. */
 
 /* START: Reproducible private review packet */
-const manifestPin = "9ae18e8e4b11259a3d619de1ed6bd8207f858933d7cfc7e9bb475a5a625e073b";
+const reviewedManifests = new Map([
+  ["0.9.37", "9ae18e8e4b11259a3d619de1ed6bd8207f858933d7cfc7e9bb475a5a625e073b"]
+]);
 const previousPin = "bcd4f12a37f23eb3fc835326b87b835bc2bfc5fcfe0c900f6042c8fc854abe3e";
 const output = join(root, "release", "review-" + reviewLabel);
 export async function websiteEvidence() {
+  const manifestPin = reviewedManifests.get(version);
+  requireEvidence(manifestPin, "No reviewed website manifest for this version");
   const folder = join(root, "release", "pinhive-" + profile + "-v" + version);
   await directory(join(root, "release"));
   const record = await verifyRelease(folder, version, profile);
@@ -276,6 +289,7 @@ export async function windowsPlan(rows) {
     path + " " + inventory.get(path).toUpperCase()).join("\n")).toUpperCase();
   requireEvidence(reviewed.size === 60 && build.includes("$sourceHash -cne '" + sourceHash + "'"),
     "Unreviewed Connect source inputs");
+  requireEvidence(assembly.startsWith(version + "."), "Separate website and Connect checkpoints");
   requireEvidence(operational.assetDigest === digest(JSON.stringify(assets)), "Recheck embedded asset digest");
   const policyRow = source.find(row => row.path === "connect/packaging/operational.json");
   for (const name of ["native/OperationalAccess.cs", "native/StorageBinding.cs",

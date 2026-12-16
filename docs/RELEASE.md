@@ -1,8 +1,288 @@
 # PinHive release and rollback
 
-Current development review names are `release/review-wallet-enabled-v0.9.37-connect49-development` and the external `PinHive-wallet-enabled-v0.9.37-connect49-development-source-review.zip`. These names describe source following the 0.9.37.49 builds. No new packet or executable is approved. Preserve earlier .41 and .44 evidence and both verified .49 builds. Reconcile the website manifest, source and embedded asset commitments before a separately approved [Windows build](../connect/packaging/WINDOWS.md). Neither a private launcher nor its unsigned private MSIX is a distribution artifact.
+Historical development review names were `release/review-wallet-enabled-v0.9.37-connect49-development` and the external `PinHive-wallet-enabled-v0.9.37-connect49-development-source-review.zip`. These names describe source following the 0.9.37.49 builds. No new packet or executable is approved. Preserve earlier .41 and .44 evidence and both verified .49 builds. Reconcile the website manifest, source and embedded asset commitments before a separately approved [Windows build](../connect/packaging/WINDOWS.md). Neither a private launcher nor its unsigned private MSIX is a distribution artifact.
 
 **Primary product: wallet-enabled.** A guest uses this same build without connecting a wallet. MOOP Verified unlocks eligible features for the session. Local node authority remains separate. The restricted-wallet-free profile is for security recovery only. Both use the same source and retain the privileged local interface boundary. No deployment is authorized.
+
+## Website 0.9.38 and hosting check
+
+**16 December 2026. Design and static host baseline PASS for qualification. Owner confirmed real-wallet ownership and MOOP Verified display. Broader acceptance incomplete. Publication BLOCKED.** The owner selected Digital Network. The public source has one palette, no swatches, simulated provider, example picker or operator notice. All four choices remain available with `bash tools/preview.sh themes viewer`. Windows Connect is unavailable for download and the public tab has no node authority.
+
+The wallet-enabled in-memory preview contains 47 application assets totaling 1,006,526 bytes. A path-sorted checksum list (lowercase SHA-256, two spaces, relative path and LF per asset) hashes to `5bdc7d78e5de179b5cffc5cef387aca22de4c4d604fb65a8e7e0da6ab498e110`. This identifies the preview only. Two offline distributions now exist. Deployment and hook selections remain empty. The private review label is `wallet-enabled-v0.9.38-website-development`.
+
+The existing Windows proposal remains valid for review only at `cd642ad29c41638d92684d341bff7265ef107d1d`. All 99 committed inputs matched that inventory. Six shared inputs changed here after LF normalization (`css/style.css`, `index.html`, `js/config.js`, `js/script.js`, `package.json`, `package-lock.json`). Three pre-existing mixed-ending files differ only before normalization. Keep Connect at 0.9.37.49. Never substitute that proposal into this website tree. A Windows candidate embedding this design needs fresh commitments and approval. The Windows plan and reviewed manifest checks both refused the current tree as intended.
+
+### Observed hosting
+
+Anonymous Windows TLS and curl checks around 06:13 UTC on 16 December. No redirects followed, wallet interactions or execution of hosted scripts. The live version declaration was **0.9.31**. The sample covers the current host, not every CDN location or a future artifact.
+
+| Check | Observation |
+|---|---|
+| DNS, HTTPS | All four [Pages apex addresses](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) and www CNAME to geoffstengel.github.io. Windows validated TLS 1.3, AES-128, Let's Encrypt YR2, both hostnames, valid 11 December 2026 to 11 March 2027 UTC. Leaf SHA-256 `5A6F2D9BD331D4B37E6E49DD62A9716374F8DBC1216E30D4A2A47DAD57CC53FB`. |
+| Routing | HTTP apex, HTTP and HTTPS www and HTTPS project Pages URL each returned 301 to https://pinhive.xyz/. The canonical root returned 200 for GET and HEAD. |
+| Response policy | Root, stylesheet and sampled JS successes lacked the six required response headers. Cache-Control was max-age=600. Config, entry and checkpoint modules used application/javascript with UTF-8. The verifier requires text/javascript with UTF-8. One checkpoint HEAD timed out then returned 200 on retry. |
+| Document | The HTML meta CSP matched the expected document policy and referrer meta was no-referrer. A synthetic offline Edge replay of that policy loaded a same-origin stylesheet and blocked an inline style. [Frame restrictions require HTTP headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors). |
+| Errors | HEAD for /README.md, /manifest.json, /headers.json and /api/hive returned 404. GET /headers.json returned the Pages error document. The error CSP allows inline styles and data images, omits frame-ancestors and differs from policy. No required cache revalidation or remaining five headers. /LICENSE was absent on the older site and is required in the new inventory. |
+| Resources and provider | The landing markup referenced the local logo, stylesheet and module. Document connections are limited to self and the listed gateway origins. Provider discovery and requests run through the injected wallet interface in 0.9.38. No page RPC endpoint or CSP relaxation is needed for that design. Gateway availability, extension compatibility and real balances were not tested. |
+
+**Original strict-host option, retained for comparison.** Choose a controllable HTTPS serving layer for the same origin, or demonstrate equivalent controls on the existing host. Preserve the reviewed Pages tree as the source if possible. Do not serve an unprotected alternate wallet site. First rehearse privately with inert content. Apply `productionHeaders` from `tools/release.mjs` to successes and errors, set `Cache-Control: no-store`, exact MIME types and identity bytes, and use a script-free 404 without inline styles or SPA fallback. Disable response injection. Verify atomic replacement and same-origin withdrawal. Recheck the actual canonical responses against `tools/pages.mjs`. Committing headers.json to Pages cannot supply HTTP headers. No DNS or host change is authorized.
+
+### Website qualification · 16 December 2026
+
+**Owner decision.** The requirements and documented residual risks for `github-pages-static-review-v1` are approved for continued website qualification only. GitHub Pages and pinhive.xyz remain selected. The subsequent approval covered one local rehearsal with owner-controlled ownership proofs. Deployment and hook refresh remain unapproved. The strict policy remains in force outside this review. The installer and Gate B are independent of this website decision.
+
+**Observed host.** Anonymous Windows TLS and curl samples around 13:46 UTC on 16 December confirmed TLS 1.3 and the same leaf fingerprint and validity as above. The HTTP apex, HTTPS www and project alias each redirected by 301 to the canonical HTTPS root. Both document URLs returned 200, 94,188 bytes, HTML UTF-8, the expected early CSP and no-referrer metadata. The live config still declared 0.9.31. JS used application/javascript, CSS text/css and the vendor notices text/plain, with UTF-8. Identity responses and gzip negotiation on script HEAD worked. A matching root ETag returned 304. Successful cache headers were max-age=600. The release marker, LICENSE, headers.json and README.md returned 404 with a restrictive error CSP and no active pattern in the sampled bodies. The former two paths must become 200 on the candidate. No live JS was executed.
+
+**Interpretation.** No new material host defect appeared in this sample. The approved scope accepts absent hardening headers with the controls and limitations below. The live unversioned site lacks the new startup and currency checks. Do not connect a wallet there. PH-H01, PH-H02 and PH-H03 remain resolved in both review snapshots. In Edge, an old document and graph at simulated age 599 with a changed or missing marker refused initialization. At age 600 the fixture supplied the revalidated update, restored primary or inert withdrawal document. This models the [freshness boundary](https://www.rfc-editor.org/rfc/rfc9111.html#section-4.2). A live 304 demonstrates conditional validation only. Real cache reuse, expiry, multiple edge locations, back-forward cache restoration, complete withdrawal and recovery need a separately approved hosted exercise. The old release cannot acquire a marker retroactively.
+
+**Artifacts and transition plan.** Both 8-file review manifests matched the prior hashes below, independently compared with the saved JSON and every asset. Local gh-pages and the last locally stored origin/gh-pages ref matched `17adc9ee37ef4cd2ef1c9d6cc391cb62e99cc458`. Verify the remote tip again at the authorized release window. The read-only plan checked all 45 existing paths. The primary tree would retain 4 paths, retire 41 and add 6. Include unchanged CNAME and empty .nojekyll, never the manifest. Proposed tree fingerprints use SHA-256 of path-sorted lines, each consisting of the lowercase file SHA-256, two spaces, the relative path and LF.
+
+| Purpose | Path count | Tree fingerprint |
+|---|---:|---|
+| Primary | 10 | `729850481ad0df31adb8a40cc133596c60beb84ab0bea00a1ad0ec74cae49473` |
+| Recovery | 10 | `0d0c68c71f819d9b97ad66c1c24169b1001a5d383a4ac380d50fb20bce634c28` |
+| Inert maintenance | 3 | `a1ca522193ae6033682ce4f1b7c2cae126e57d8224d1074a3df9ace5a179258d` |
+
+Final combined offline run on 16 December passed 32 selected tests, zero failures or skips. Both runtime and service preflights passed. The temporary strict allowlist/reproducibility and verified rollback tests now pass. The historical combined packet test requires a 0.9.37 website, 49 Pages paths and a matching Windows version. Preserve it for that checkpoint. It cannot attest this website. The development review catalog now includes the rehearsal tool, checks both predecessor inventories and binds 193 paths under `9ac059d7dd6bda14d79156473d0cb3de415cb39aec336db6623758194d181f7f`.
+
+### Owner wallet rehearsal · approval required
+
+**16 December · witnessed local start.** The owner authorized one session of up to 20 minutes. At 06:01 Pacific the reviewed runtime, script hashes, free port and Bitdefender service checks passed. No Connect, IPFS Desktop or Kubo process was present. The reviewed Node executable owned the sole listener on 127.0.0.1:8038. All eight served responses matched their approved lengths, hashes and policies. The owner reported completing the exercise. This server keeps no interaction log. Record specific owner observations separately from the synthetic checks. No automatic repeat is authorized.
+
+**Result · incomplete.** The owner confirmed using the local site and closing the tab. They did not observe verification expiry and were unsure which other checks were completed. The first completion report preceded the five-minute window. No wallet failure was reported. The rehearsal was stopped by Ctrl+C. At 06:08 Pacific the port had zero listeners, the process was gone and the two Bitdefender services were running. Closing a tab does not establish revocation. Confirm wallet-side cleanup and record remembered outcomes before retesting gaps. No live provider outage or recovery was reported. The synthetic result stands separately. No distribution generated.
+
+**Second authorized session · stopped.** The owner confirmed removing the first local connection in the wallet. The repeat run began at 06:16 Pacific and passed the listener and eight response checks. The owner observed connection and MOOP display, reported an apparent login and an unexpected hardware-wallet prompt, and confirmed rejecting the signature. PinHive remained unverified while connected after rejection and showed unverified immediately on sign-out. Both display checks passed by owner observation. No authorization bypass was reported. The server was stopped and port 8038 was clear at 06:25. The owner confirmed removing the second local site connection in the wallet. No isolated signing account is available. Keep primary wallets outside this rehearsal. No hardware-wallet interaction is authorized.
+
+**Owner-confirmed acceptance correction · PASS for real ownership verification and MOOP Verified display.** The owner confirmed successful verification with a real wallet and seeing MOOP Verified during local testing. This supersedes the earlier uncertainty. Rejection and sign-out were separate observations. Preserve these results without requesting another signature to prove the same point. The rehearsal intentionally retains no wallet logs. This evidence does not establish five-minute expiry, protected dashboard access, below-threshold denial, account and network changes, RPC failure recovery, adaptive viewer transitions or final HTTPS-origin behavior with a real provider.
+
+The production guard accepts only https://pinhive.xyz. The ordinary preview is wallet-free or synthetic. Never point a real wallet at an intercepted production origin.
+
+- **Origin** — `http://127.0.0.1:8038` only. No DNS, certificate override, extension installation or real site impersonation. Keep the isolated software-wallet profile separate from personal data and other wallets. The extension can use its own configured Ethereum provider. No page RPC proxy.
+- **Identity** — `tools/wallet-rehearsal.mjs` LF SHA-256 `096d53e1b95a01639d7fdbdf57a87752220ede0502c954dddc59e2ff53738978`. Parent inventory `f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024`. The local inventory binds the origin, eight exact assets, 778,031 bytes and response policies under `5b1eb41b7fb7f4da01841c93996f1ca1cd1e90395ba8a8d143ddc8bf1c70b176`. This is never a distribution. The two SHA-256 chains differ by design.
+- **Scope** — in memory only, fixed loopback binding, one process with a 20-minute maximum, strict Host, socket addresses and fetch metadata, GET only, no redirects, cookies, uploads, external page connections or RPC forwarding. Test-only labels, restrictive headers, inert request and publisher UI and a separate revision and integrity chain. No change to production scripts, grant lifetime or signing logic. UI restrictions cannot authorize a signature. Loopback has no public TLS identity. A different local process could claim the port after shutdown. Never open a stale bookmark or continue if the verified process stops.
+- **Evidence** — intercepted Edge uses synthetic account events and an in-memory HTTP handler with simulated socket and fetch metadata. This does not demonstrate actual listener binding, real browser request metadata, provider compatibility, balance reads or signatures. Stop if the wallet refuses local origins. Never relax a wallet or browser safeguard.
+
+**After separate owner authorization only**, from Git Bash at the development root. Keep Bitdefender on, hardware wallets disconnected and IPFS Desktop, Kubo and Connect closed normally. Verify that the local port is free and the test profile has no existing grants or service worker for this origin. Stop on any mismatch or unexpected prompt. The final command starts the local process. No automatic browser launch.
+
+```bash
+bash tools/preview.sh check &&
+printf '%s  %s\n' 096d53e1b95a01639d7fdbdf57a87752220ede0502c954dddc59e2ff53738978 tools/wallet-rehearsal.mjs | sha256sum -c - &&
+./connect/.build/67307f9192097c41/runtime/node.exe tools/wallet-rehearsal.mjs serve 5b1eb41b7fb7f4da01841c93996f1ca1cd1e90395ba8a8d143ddc8bf1c70b176
+```
+
+1. Wait for the exact local address and checksum. Verify the listener is only 127.0.0.1:8038 and belongs to that runtime. Type the address directly into the isolated profile. Confirm LOCAL TEST and disabled Connect download. Start as guest. Inspect a CID and expect wallet guidance, without a pin or permission request.
+2. In Storage → Personal connect only the isolated below-threshold test account. Deny once, retry and check the insufficient state on Ethereum mainnet. No ownership proof or dashboard. Switch to the already eligible account. A balance of at least 1 MOOP permits requesting proof. It never grants local authority.
+3. Decline ownership once and confirm protected views remain closed. For an explicitly authorized proof inspect the typed data yourself. Require domain `PinHive MOOP Access`, version 1, chain 1, type `MoopAccess`, this exact local origin, your chosen test account, token `0x75965be2a4c8ba0e9003a512c1914b71e4101ef0`, fresh nonce and expiry within five minutes. Require “Verify wallet ownership for PinHive only. No transfer or device access.” Reject unreadable data, any different signature, spending permission, token approval, fee, transfer, transaction or key request. Only the owner signs.
+4. Confirm MOOP Verified, the dashboard and adaptive viewer guidance. The published viewer can offer local archive inspection. It cannot perform live retrieval or pinning. Wait five minutes, confirm expiry and loss of access. Test changing accounts and switching away from and back to mainnet using existing test networks. Require fresh verification. No funds need to move. Limit any new ownership proof to the approved scope.
+5. Confirm an unavailable provider fails closed and recovers on a fresh check. Use only an existing safe provider failure control if available. Otherwise record the real outage case as untested and retain the synthetic failure evidence. Do not change system networking, RPC settings or wallet security to force a fault.
+6. Disconnect in the site and revoke the exact local connection in the wallet. Close all rehearsal tabs, then stop the process with Ctrl+C and verify the port is clear. If the process stopped early, close the tab and revoke directly in the wallet. Record only result categories and timing, never addresses, signatures, private logs or credentials.
+
+### Website candidate · 16 December 2026
+
+**Prepared for local review only.** The owner requested distribution preparation while the remaining tests continue. The working tree is uncommitted. The ignored folder `release/pinhive-wallet-enabled-v0.9.38-pages-candidate/` contains the pinned review manifest outside `site/` and exactly eight Digital Network assets inside it. No rehearsal, wallet fixture, Connect transport, experimental theme or installer is included. The disabled download remains visible. There is no release grant.
+
+- The candidate contains 778,054 bytes of site files. The 1,820-byte external manifest has SHA-256 `f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024`. A second process reproduced the source graph in memory and compared every byte. An independent PowerShell check matched every file against the earlier review record. The proposed ten-path hosting fingerprint above still matches, including CNAME and .nojekyll. The deployment selector refused this exact digest.
+- `tools/pages-distribution.mjs` defaults to this pinned candidate. An explicit restricted profile selects only its own pinned recovery copy. It refuses replacement, unexpected paths, wrong file lengths and digest differences. The 194-path source review catalog pins `cbe2131819c0d4cee6a99692554bcafdb48688e6cf491a41310c24cdff4ae334` while rechecking all earlier inventories. No Windows commitment or strict release selector changed.
+- **9 selected tests passed** across three runs, zero failed or skipped. Five distribution checks included scratch preparation, independent verification, modified assets and manifest, extra files and incomplete output. Three offline Edge checks used the saved primary snapshot, including responsive layouts, returning sessions, mainnet and account changes, exact 1 MOOP and one base unit below, RPC failure/recovery and protected viewer closure. An open archive closed on network change. Returning to mainnet after RPC failure required fresh verification. The viewer closed again after switching to an insufficient account.
+- **Elapsed expiry PASS with a synthetic provider.** On the matching in-memory inventory, the idle Edge page used normal wall and monotonic clocks. The expiry display appeared 299,209 ms after the test started, 49 ms after the signed whole-second deadline. The dashboard was hidden and the viewer required verification again. No forced focus or clock jump. These offline checks do not change the owner-confirmed result or provide new real-wallet observations.
+
+Under the existing offline controls, verify the saved folder from Git Bash. Only use `prepare` in place of `verify` in a clean reproduction with an existing real release directory and no folder at the candidate path. Never overwrite the saved copy. For the stored Edge cases set `PINHIVE_STORED_PAGES=1` in addition to the two static-review flags below. The optional elapsed test uses `PINHIVE_ELAPSED_EXPIRY=1` and the name filter `^Pages static Edge expires idle`.
+
+```bash
+bash tools/preview.sh check &&
+./connect/.build/67307f9192097c41/runtime/node.exe tools/pages-distribution.mjs verify
+```
+
+**Update.** The [controlled Pages procedure](#controlled-pages-procedure) below supersedes earlier preparation notes for this layout. The strict CLI and older release instructions remain separate.
+
+### Controlled Pages procedure
+
+**16 December 2026 · offline preparation PASS. Public deployment HOLD.** Use this section for the v0.9.38 Digital Network candidate. Older commands below target different inventories. Neither selection array is populated. The shared installed hooks still refuse Pages. No account, website bytes, Git state or live origin changed in this step.
+
+**Release inputs.** The two manifest hashes below match both earlier review records, fresh in-memory builds and the exact disk copies. Each release directory is `release/pinhive-<profile>-v0.9.38-pages-candidate/`. Only its eight site files plus the two hosting controls belong on Pages. Maintenance retains only the existing CNAME, empty .nojekyll and a 598-byte inert index. See the three path-sorted SHA-256 fingerprints above.
+
+| Profile | Site bytes | Manifest SHA-256 | Input count and input SHA-256 | Source revision |
+|---|---:|---|---|---|
+| wallet-enabled | 778,054 | `f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024` | 48 · `d89c00a757eeaed31cbbdb0d683311efa05d15a192aa9e522c530525808f5614` | `r-bc51efc14108832c1658173208e8d846d91de4fb082e791d78e73843959fda63` |
+| restricted-wallet-free | 513,642 | `d0aba83ee566a608792569d36ebca9c52e768be8bac480362d3f726210c6ee22` | 45 · `4b67e942be7b4242a82f2b8c87470d186046aca5417710eb25c1ba58211de1a4` | `r-d61c28238bd23401927ac70e5dd3436d916b50464ea970ce66b5fb3af3560184` |
+
+Input SHA-256 covers compact UTF-8 JSON of sorted path, bytes and sha256 records for the transformed public graph including the LF startup module. Revision hashes the compact array of hosting profile, version, public profile, LF builder SHA-256 `4647475b688ee3652818246f4168c4f31869b47a3b01a73a7b86fdb2b34f192c` and that inventory. The reader rederives the revision without running the bundler inside Git. The manifest stays outside site and always says `publicationApproved: false`. Authorization comes only from the two independent decisions below. Recovery must never silently substitute for primary.
+
+**Evidence.** 44 selected offline checks passed, zero failures or skips. The scope covered pages, publication-hooks, release and distribution tests with `PINHIVE_PREVIEW_ONLY=1 PINHIVE_STATIC_REVIEW=1 PINHIVE_STATIC_HISTORY=1`. Only the retained combined .37 Windows packet comparison was excluded by name. With the retained runtime, run `--test --test-concurrency=1 --test-skip-pattern='^distribution packet matches' tests/pages.test.mjs tests/publication-hooks.test.mjs tests/release.test.mjs tests/distribution.test.mjs` after the normal offline preflight. The opt-in history case requires the local anchor and both saved packages. Two initial fixture mistakes (placeholder CNAME, missing history stub) were corrected without changing acceptance criteria.
+
+Read-only checks matched the 45-file anchor, clean Pages tree and index, local tracking ref and Git byte conversion for all three proposed trees. The remote was not refreshed. Offline tests used synthetic parent chains and temporary folders. They checked all nine action paths, obsolete directory cleanup, source drift, changed disk bytes, unwanted files, modes, extra parents and grant reuse. A projected trial selection admitted only the three intended transitions with both decisions. Disposable hooks rejected a changed reader. Both real installed and proposed guards refused unapproved Pages work. All nine real CLI check requests were denied. HTTP fixtures verified stale/mixed content rejection and both restore directions. This does not exercise a real Git push, CDN or wallet.
+
+**Two separate approvals to request, neither granted.** First have the owner record a clean development checkpoint including the four new tools and review the reproductions from it. Record the commit ID. Require a fresh, matching remote tip at the release window. Ensure an isolated non-primary wallet and test accounts are available before considering public exposure. The approval request is conditional on those checks.
+
+1. **Deployment scope.** Approve one owner-operated public qualification window at `https://pinhive.xyz/` using `github-pages-static-review-v1` and its documented residual risks. Use the existing independent `gh-pages` history from `17adc9ee37ef4cd2ef1c9d6cc391cb62e99cc458` only. Authorize the exact maintenance tree, then the exact primary manifest and tree above only after maintenance verification and an explicit owner go-ahead, then withdrawal to the inert tree. Keep a person ready to withdraw throughout. Launch is publicly reachable. This is no private staging environment. Set the window end before launch. Withdraw immediately on failure or by that deadline unless separately approved for continued service. The window and human checkpoints are procedural. The guards enforce order and bytes. No implicit consent to signatures, recovery deployment or general availability.
+2. **Safeguard refresh.** Approve changing only the empty arrays `staticApprovals` in tools/pages.mjs and `staticSelections` in tools/publication-hooks.mjs to the identical literal below, plus the exact six local hook artifacts in the trial column. Preserve the strict selectors. Do not install from uncommitted or changed inputs. Reproduce all projected bytes and check the clean owner-recorded approval commit before applying the local refresh. Stop on any mismatch.
+
+```json
+["maintenance=05b7a5ae23830acade3c70a0a704bb0fde5f986a1758fd3508c6f40c8d7159f9","launch=4022479041512df7b238f951c6dc48f187e69c5a830ae72d115a4c8aa9acf823","withdraw=3b990b42fd82ba16bf07edc87da38b63325b80a32c02889a27e28ca6aed34b3f"]
+```
+
+| File | Installed SHA-256 | New closed SHA-256 | Proposed trial SHA-256 |
+|---|---|---|---|
+| `publication-hooks.mjs` | `3e204b0a430ba90c28492c35740a25d678753081453826c3fa27c9e3ec791f6b` | `074764b64b12071e878d795a6b2679a1a9e501cb9d3043ab631059242d118245` | `ddcffb97c9592b4cbd208cfd795d33e4291461e1adfb6a7bec1a7cee40e031f0` |
+| `release.mjs` | `89677c80530fec10608685cd9964b6c03b0783fa6fe26ea749009ed5ceb726d6` | `89677c80530fec10608685cd9964b6c03b0783fa6fe26ea749009ed5ceb726d6` | `89677c80530fec10608685cd9964b6c03b0783fa6fe26ea749009ed5ceb726d6` |
+| `pages.mjs` | `e1a96c94c76965f140b6d8911ea1a1799ada5ca6f00568b18eead1eea328ce36` | `2898e779e4cdecc16ea292e376317f3b6f7df71e33608b7a092eef9cced0d711` | `1cf2d563498290bb13ee335a783e2fce347f250e5872e98756f8e42366c6262d` |
+| `pages-distribution.mjs` | absent | `7701b00a550f0bbf7cad0513d0782ad864453c00b8008fbc236e000d6c486a1f` | `7701b00a550f0bbf7cad0513d0782ad864453c00b8008fbc236e000d6c486a1f` |
+| `pre-commit` | `395879ec3a6fe55376f55875b2af4882a398ece61bc5e1116a27edaf03ad820b` | `6417ab188d6b004ad3b03f0e7c573301cbfe945b8443acedd9a25fd9f39c5f11` | `9d82b5b969a9d60669da8a44ef971ee742eab91c44b6cdcedf4813620817d6b7` |
+| `pre-push` | `a1466dc0254f6d01e1d16e6da207e180bb027d9353e0d887b633aab909e315fd` | `5cdaf933f1151aa0a640acec76addef929b24ca2233edef3e2866fc5083f82ce` | `3cf558d6a6cc1924b49983a6b1e43e16ee21db9d4f82be7921091d2b3dadabb3` |
+
+The two shell wrappers live directly in the common hooks directory. The other four files belong in its pinhive-v1 subdirectory. The closed column gives the current proposed tool bytes and projected wrappers with empty arrays. The trial column uses the one-line JSON above with no spaces. Generate wrappers with `hookArtifacts` using the retained runtime in its present location. During a separately approved refresh, verify paths, real single-link files, existing hashes, retained runtime and unset hooks overrides. Preserve verified old files for reversion. Prepare all replacements before switching. Keep Git activity stopped. Replace reviewed modules before wrappers so a partial switch fails closed. Never remove a guard or overwrite unrelated hooks. The ordinary install command refuses replacements. Check both branches, negative controls and installed hashes after refresh. Require a matching closed refresh when the trial authority is retired. Neither a printed digest nor an environment variable grants permission.
+
+**Recovery outside the trial.** Rollback here means a new fast-forward change from primary to the reviewed restricted .38 tree. No older wallet-enabled .38 is qualified. Never republish .31 or force-reset history. The only preplanned emergency response during the proposed window is `withdraw`. These additional transitions each require separate owner decisions, matching new hook hashes and requalification before use. Pair every restored application with its withdrawal grant.
+
+```text
+rollback=00bcaae28b826b915561bf6e960ab0e342580ff0eb050dbbab31478ceeafa2a4
+withdraw-recovery=b0fd4efb6e7626fc54ab894e24e79afcf56a1c5866dbbc2cf7de143053b8ccf2
+restore=ad1475f779c534e3641aecac3843c9f1fdcc9cfed9c9690b89537fe29020e9ab
+reopen=8e2c910cc714b174993cddd4de80e29170d84d39476ee05030167e02eb1dc580
+withdraw-restored=2cb80039304e3217c39c7cc6bc97045bc753bebddd7114bab377d4fb765caa05
+withdraw-reopened=7f1f1cca655436324d27ac6bede6b29055ab0e53108e7e4bc6f521147d4ec449
+```
+
+Use `withdraw-recovery` from recovery, `restore` from recovery to primary, or `reopen` from withdrawn primary to primary. The last two actions have distinct emergency withdrawal routes. A new sequence beyond these bounded histories needs fresh review. Withdrawal can prepare the inert tree even when the local application package is missing. A damaged or divergent publishing checkout must be reconciled to the exact verified tip before proceeding.
+
+**Owner Git Bash runbook after both approvals.** Start in master. In each round set only the separately approved action. Stop on any error, unreviewed difference or unexpected remote tip. Never skip hooks. The first round is maintenance. Move to launch only after live maintenance passes. Reserve withdraw for the published primary. If no app was published, keep maintenance in place. If a local step fails, determine the actual remote tip before any retry.
+
+```bash
+N=./connect/.build/67307f9192097c41/runtime/node.exe
+P=../pinhive-pages
+A=maintenance
+"$N" tools/publication-hooks.mjs check &&
+"$N" tools/pages-distribution.mjs verify wallet-enabled &&
+"$N" tools/pages-distribution.mjs verify restricted-wallet-free
+```
+
+The two source reproductions above are pre-window checks. Do not delay emergency withdrawal to rerun them. Repeat the following blocks per approved round, using `A=launch` or `A=withdraw` only at the appropriate stop point.
+
+```bash
+git -C "$P" fetch --no-tags origin refs/heads/gh-pages:refs/remotes/origin/gh-pages &&
+"$N" tools/pages.mjs static check "$A" "$P" &&
+"$N" tools/pages.mjs static prepare "$A" "$P" &&
+git -C "$P" status --short --untracked-files=all
+```
+
+Review the exact list, including removals. Only the owner stages from the dedicated worktree.
+
+```bash
+git -C "$P" add -A -- . &&
+"$N" tools/pages.mjs static verify-staged "$A" "$P" &&
+git -C "$P" diff --cached --stat
+```
+
+After review, create a single direct child and record its printed ID.
+
+```bash
+git -C "$P" commit -m "PinHive 0.9.38 Pages $A" &&
+"$N" tools/pages.mjs static verify-commit "$A" "$P"
+```
+
+Only the owner pushes the verified branch. Recheck immediately before pushing.
+
+```bash
+"$N" tools/pages.mjs static verify-commit "$A" "$P" &&
+git -C "$P" push origin refs/heads/gh-pages:refs/heads/gh-pages
+```
+
+Wait for Pages to finish the exact revision. Verify the remote tip matches the printed ID, then run the admitted live check.
+
+```bash
+"$N" tools/pages.mjs static verify-live "$A" "$P"
+```
+
+**Hosted stop points.** Recheck TLS hostname and validity, HTTP and www canonical redirects, GET and HEAD, both documents, exact identity and decoded negotiated assets, marker with and without query, MIME, CSP, referrer, expected missing private and retired paths and inert errors. The CLI checks identity GETs and negative paths. Check redirects, HEAD, negotiated compression, fresh and returning mobile/desktop sessions and other edge locations separately. Confirm withdrawal removes the marker and both revision graphs and that an open .38 view loses access. Wait at least the observed 600-second lifetime after verified maintenance propagation and recheck before launch. Repeat after withdrawal. CDN lag, offline caches, already-open .31 tabs and wallet-side grants can outlive that interval. Do not promise immediate recall. A mixed or unexpected response blocks further acceptance. Close tabs, revoke wallet access, retain redacted evidence and withdraw a published primary if safety cannot be established.
+
+**Wallet boundary.** Preserve the local owner-confirmed connection, MOOP display, successful ownership and Verified status, rejection, sign-out and site removal. No repetition for those results. The offline provider covered account and network changes, exact and below-threshold balances, RPC failure and recovery, viewer closure and elapsed expiry. No isolated wallet is currently confirmed. No personal wallet may be used. Only the actual canonical origin can qualify the production origin-bound prompt and session. With separate wallet approval, after all hosted checks, use an isolated profile and existing below-threshold and eligible test accounts. Verify below-threshold denial, mainnet-only access and account/network invalidation. For a fresh origin-bound session, require the reviewed ownership message with the exact HTTPS origin under owner control. Check protected dashboard and viewer behavior and idle expiry. Exercise a real provider fault only with an existing safe control, otherwise retain the synthetic evidence and record the gap for explicit disposition. No approval, transaction, transfer or key request. Disconnect, revoke the site and close tabs. Anything unreadable or unexpected ends the trial. Continued service needs its own decision. Windows Connect qualification remains independent.
+
+### Static Pages qualification · offline only
+
+**Qualification only.** The owner approved the requirements and residual risks below for continued testing. `github-pages-static-review-v1` in `tools/pages-static.mjs` only accepts the two existing public application profiles. It has no publication selector, CLI, live fetch default, authorization grant or distribution writer. A successful fixture result always has `publicationApproved: false`. Neither the original strict release nor the live site receives these changes. Keep the strict verifier, both publication denials and all Connect and Windows commitments unchanged. Never use a strict failure as a reason to switch policies automatically.
+
+| Finding | Correction in the review profile | Evidence |
+|---|---|---|
+| PH-H01 · imports before context check | The only initial module is a small integrity-bound guard. Require the top-level secure canonical origin and path, matching revision, browser integrity and inert support and no controlling service worker. Only then load the integrity-bound application resource. Its deferred graph waits for release and stylesheet checks. | Both profiles refused same-origin, cross-origin, nested, script-blocked, opaque script-enabled and JS-disabled frames. No application resource request in frames. No storage or provider calls in instrumented failures. |
+| PH-H02 · exposed controls | The HTML holds only neutral guidance and an inert template. No live links, forms or application fields until checks pass. Mount with the body inert and hidden until guest and version readiness. Failures leave neutral guidance or a close-and-reopen alert. | Fourteen startup failures per profile, including JS disabled, missing and substituted assets, conflicting versions, invalid media and redirected status. A delayed status response left the app inert. |
+| PH-H03 · mixed versions | The version, profile, normalized builder and public input inventory determine the revision namespace. One deferred SRI module includes every application import, including lazy paths. The guard, module, stylesheet and logo use revision URLs. The guard, module, stylesheet and 67-byte release marker have SHA-256 integrity checks. All eight outputs are byte-verified in the review. | Two independent in-memory preparations per profile matched. Simulated updates, retired assets, rollback, restoration and withdrawal covered both directions. A stale prompt cancels local access, removes listeners, aborts pending discovery and prevents late provider or return callbacks from reopening controls. |
+
+**Proposed host contract.** Require a dedicated trusted origin, canonical HTTPS, valid TLS, HTTP upgrade, no application redirects or response side effects, exact approved bytes, bounded checks and correct types. Verify both root spellings, the marker with and without a query, every asset and negative paths including former modules, previous revisions and private paths. Require the complete allowed inventory in the publishing tree, including separately verified CNAME and .nojekyll. Negative HTTP probes alone cannot establish that a directory is clean. Keep independent approval for each target, profile, hosting policy, origin, revision, manifest and action. Windows artifacts, node access, loopback, private workers, wallet fixtures, preview choices and an active Connect download remain excluded.
+
+The offline verifier uses bounded identity GET responses. Require the early document meta CSP and no-referrer before the entry. Check CSP directives and source sets independent of ordering, reject duplicates, contradictory headers, invalid charsets and ambiguous types. Accept text/javascript or application/javascript with UTF-8 or no charset. Require the correct individual types on other assets. Accept up to 600 seconds of explicit freshness or mandatory revalidation/no-store. Require bounded, inert HTML 404s with the restrictive Pages error CSP or the supported stricter subset. Refuse active fallback content. The proposed exception allows missing HTTP frame denial, HSTS, nosniff, Permissions-Policy and document policy headers only within this reviewed static application. Recheck live identity and negotiated encodings, TLS, redirects, GET and HEAD behavior, license and marker MIME, error bodies, cache age and convergence before acceptance.
+
+**Recovery and residual risks.** The app requests the same-origin status with a unique query, no browser cache, no credentials or redirects and an eight-second deadline. Recheck on visible return, persisted pageshow and before account, ownership, request and publisher prompts. An outage can close an active session. Close the tab, reopen the canonical HTTPS site and review any unsaved work. No automatic retry or signature replay. This cannot recall a pending prompt, a signature or a tab that never rechecks. A coherent stale document, graph and marker can still agree. Unique queries do not prove CDN freshness. A stale cache may outlive a deployment, particularly during outages. The original unversioned site has no marker. For initial cutover use a separately approved maintenance interval and verify retirement before enabling the new site. For withdrawal serve only the approved maintenance document and hosting controls, remove marker and application files and require 404s. For rollback restore only a separately approved intact inventory and its matching marker. Measure from multiple cache locations beyond the last observed freshness window, retest returning clients and require closed old tabs. Do not promise instant withdrawal.
+
+The inert frame still permits embedding a neutral document. Meta policy cannot supply HTTP frame denial. Insecure first HTTP visits lack HSTS protection, MIME sniffing and feature policy defenses are reduced, and integrity depends on trusted initial HTML. Keep strict requirements if those risks are unacceptable. The proposal grants no device capability. Verify fresh owner-controlled wallet prompts and browser compatibility separately. The in-memory builder uses reviewed source substitutions for the wallet boundaries and scopes global application listeners to the release lifetime. Repeat source review when those call sites, the bundler, graph or headers change.
+
+**Review commitments.** Digital Network 0.9.38. Byte counts are uncompressed and exclude hosting controls and external review records. Each JSON inventory hashes the exact eight files including both license notices. These are proposals only.
+
+| Profile | Bytes | Revision | Review JSON SHA-256 |
+|---|---:|---|---|
+| Primary wallet-enabled | 778,054 | `r-bc51efc14108832c1658173208e8d846d91de4fb082e791d78e73843959fda63` | `f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024` |
+| Restricted wallet-free recovery | 513,642 | `r-d61c28238bd23401927ac70e5dd3436d916b50464ea970ce66b5fb3af3560184` | `d0aba83ee566a608792569d36ebca9c52e768be8bac480362d3f726210c6ee22` |
+
+LF SHA-256 values for the static builder, startup entry, source catalog and evidence tool respectively
+
+```text
+tools/pages-start.js 8bbd890d49abc009faf3b6f2e6a1c17a6d20911f90171c9e6602d82ca10d836f
+tools/pages-static.mjs 4647475b688ee3652818246f4168c4f31869b47a3b01a73a7b86fdb2b34f192c
+tools/release-source.txt 1e40200de2e75f591fbc8298dee996fb68e2c34d20d05bce39bebdc859cfdbcd
+tools/release-evidence.mjs d90467116236df5b2a8d851ff67e467d63235c01c1b25b355051d75e4099787d
+```
+
+The 192-path catalog additionally verifies the original 190-path commitment after removing only the two new tooling paths. Neither the source catalog nor the static inventory replaces a Windows, deployment or hook approval.
+
+**Reproduction under current offline approvals.** Use the reviewed Windows x64 Node runtime, existing pinned esbuild 0.28.2 and isolated Edge with extensions disabled and all requests intercepted. Keep antivirus active. From the development root in Git Bash, stop on any failed check.
+
+```bash
+bash tools/preview.sh check &&
+PINHIVE_PREVIEW_ONLY=1 PINHIVE_STATIC_REVIEW=1 ./connect/.build/67307f9192097c41/runtime/node.exe --test --test-concurrency=1 --test-name-pattern='^Pages static' tests/pages.test.mjs tests/public-candidate.test.mjs &&
+bash tools/preview.sh check
+```
+
+The broader run passed 56 selected tests, including 14 static-review tests. The two distribution-writing cases and the combined historical packet check were excluded. The four 390 and 1440 px Pin and Personal captures matched the pre-remediation Digital Network PNGs byte for byte. Edge 158 ran both profiles at 12 viewport sizes including landscape. Browser routing models stale responses by substitution. It does not measure actual cache persistence, back-forward cache admission, CDN latency or real wallet acceptance.
+
+### GitHub Pages reassessment
+
+**15 December 2026 · analysis only.** Keep Pages as the preferred candidate. The current site fails the existing gate. No policy exception, migration or deployment is approved. A separate static-host validation mode would have to be bound to the exact origin, revision, release profile, manifest and action in both approval mechanisms. Never fall back automatically after strict verification fails. Keep native, device and Connect requirements unchanged.
+
+| Proposed classification | Scope and evidence |
+|---|---|
+| 1 · Mandatory | Valid HTTPS, canonical final URLs, HTTP upgrade, dedicated trusted origin, document CSP, private functionality exclusion, noninteractive frames, release consistency and tested withdrawal. Keep exact path, byte, digest, approval, timeout, 404 and response side-effect checks. If the goal remains browser-enforced denial of embedding, require an HTTP frame policy. |
+| 2 · Defense in depth | HSTS protects subsequent visits against downgrade. A redirect cannot protect an intercepted HTTP request. Keep HSTS preferred, require HTTPS entry for wallet use and document the downgrade risk. Keep nosniff preferred, especially on navigable non-HTML resources. Permissions-Policy adds a browser boundary even though these public profiles request no device permissions. None of these omissions warrants direct node or device access. |
+| 3 · Addressed for the stated scope | Early meta CSP restricts scripts, styles, images, connections and forms. Early no-referrer metadata covers document requests. Neither supplies anti-framing. Observed no Referer on intercepted application subresources. Both builds loaded with the Pages JavaScript MIME type. |
+| 4 · Excess validation | Exact equality of six response fields on every path, rejecting equivalent CSP order, longer HSTS, or valid JavaScript aliases. Require document controls where applicable, validate asset MIME essence and encoding, and check actual error safety on representative GET as well as HEAD. Never treat arbitrary text, HTML, duplicate or conflicting headers as JavaScript. |
+
+**Implementation evidence.** `tools/pages.mjs` checks all six values before MIME and bytes on GET and on excluded-path HEAD. MIME comparison lowercases the complete value. Its cache parser permits specified revalidation or no-store forms. The host check reads each path once and cannot attest which revision a returning browser uses. An inert 404 need not replicate the application CSP. Require an actual 404, no sensitive echo, scripts, redirect, recovery cookie or application fallback. Check the document if an error becomes interactive. Avoid changing the shared production defaults.
+
+**Frame boundary.** `js/script.js` lines 35–38 clear an embedded document after static imports. Across 41 primary and 38 recovery startup modules, `js/logger.js` restores session reports at import (lines 127–151), including cleanup, and `js/resource-protection.js` obtains local storage from budget initializers (lines 35–52). In ordinary frames each profile accessed the local storage getter six times, read a seeded empty diagnostic list and removed it. No wallet discovery, other storage method or non-site request was observed there. Same-origin, cross-origin and nested frames cleared when the graph completed. Script-disabled, script-blocking sandbox, missing entry, missing dependency and incorrect module type exposed editable CID controls with obsolete local-node guidance. Delaying the logger exposed controls before rejection. All six attempted synthetic submissions were blocked by form-action. This is not an observed privileged operation.
+
+**Smallest candidate for separate review.** Use an inert initial document with neutral instructions, no forms or wallet controls outside an inert template. An external self-hosted entry with no static app imports checks top-level HTTPS before dynamically importing any application dependency. Reveal the application only after successful initialization. Exercise both profiles with script and stylesheet failures, frames, storage canaries and explicit user gestures. This protects application interaction but still permits a browser to embed the initial document. Keep HTTP frame denial mandatory unless the owner explicitly accepts that difference.
+
+**Caching.** A ten-minute freshness lifetime is per response, not a synchronized deployment or emergency recall. Both profiles initialized with the retained 0.9.31 config alone substituted into the 0.9.38 graph and displayed v0.9.31. No authorization bypass was demonstrated. Prefer revision-specific URLs throughout the dependency graph (including lazy imports and CSS), a single consistent entry, and explicit fail-closed handling of missing or mixed assets. Check the initial transition off old URLs, updates, rollback to a separately approved record, open and restored tabs and withdrawal. Freshly served maintenance replaced all controls, while the open tab retained its UI. Require measured convergence and a trustworthy current-release check before sensitive actions if withdrawal must stop old sessions. A cached status file is insufficient. If immediate revocation or browser-enforced frame denial is non-negotiable, direct Pages has not demonstrated it.
+
+**Offline evidence.** Edge 158.0.4370.61, both 0.9.38 public profiles in memory, selected headers from the 0.9.31 check above. 34 browser observations, 12 repeats without storage instrumentation, eight form/withdrawal observations, 24 verifier cases and eight existing tests passed their test procedures. The observations include the identified gaps. The script-disabled wait was repeated with an external timer. Opaque sandboxes also raised a serviceWorker SecurityError from the Playwright blocking script. Protection stayed enabled. Routing disables the browser cache, so version mixing was injected deliberately. No CDN latency, old-tab signing, live wallet or withdrawal guarantee was measured.
+
+References include [WHATWG JavaScript types](https://mimesniff.spec.whatwg.org/#javascript-mime-type), [W3C meta policy](https://www.w3.org/TR/CSP3/#meta-element), [referrer policy](https://www.w3.org/TR/referrer-policy/#referrer-policy-delivery-meta), [OWASP framing](https://cheatsheetseries.owasp.org/cheatsheets/Clickjacking_Defense_Cheat_Sheet.html), [OWASP response headers](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html), [MDN import evaluation](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/import#hoisting), [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.html#section-4.2) and [Playwright routing](https://playwright.dev/docs/api/class-browsercontext#browser-context-route).
+
+After hosting passes, request a separate owner-controlled isolated wallet exercise on reviewed bytes. Use only a narrowly scoped ownership proof, no transactions, approvals or transfers. Verify mainnet, the 1 MOOP threshold, five-minute expiry, rejection, switching, disconnect, RPC failure and recovery and the corresponding viewer states. No local authorization follows from a wallet signature. Only after acceptance generate and independently verify a new primary distribution. Obtain distinct deployment and matching safeguard approvals before using the owner workflow below.
+
+## Website-only decision at cd642ad
+
+**Offline website review GO. Public testing and deployment HOLD.** The Windows installer is independent. A public test exposes the real wallet-capable site. Guest access does not disable its wallet code. Keep restricted-wallet-free for recovery. No publication authorization exists for either profile.
+
+The clean master and linked Pages worktrees were checked before the documentation update. Local gh-pages and its tracking ref both pointed to `17adc9ee37ef4cd2ef1c9d6cc391cb62e99cc458`. No remote or live site was queried. The offline plan accepted the 45 existing files and proposed 47 application assets plus the unchanged CNAME and empty .nojekyll. No obsolete paths. The new schema 2 review manifest is `dba360878dd61ec7b33091b30f7ead6b9f48467269b5a3fb8587b9741f250fe7` for 996,057 application bytes. Required headers SHA-256 `58c5499316ad4e4c915af6d8376f7ab1479152a3e931e6bb02186d248996b892`. Neither JSON file goes in the web root. The temporary static output verified against the committed source. The retained 0.9.37 artifact has nine mismatching paths and must remain historical.
+
+Verified the public adapter at the local-pinning import path, static imports, absent native controls and workers, disabled Windows download, synthetic fixture exclusion and separated wallet-free fallback. The public site can check addresses, browse, use configured public gateways, keep browser-local plans and requests, and offer wallet-gated offline file inspection. It cannot pair this tab with a local node, retrieve arbitrary content through Connect, reserve disk or pin. Connect My Node opens connection guidance. A saved request is not evidence of submission, pinning or preservation.
+
+### Owner procedure after separate approvals
+
+1. **Freeze Windows inputs first.** Keep cd642ad and its future approved pin revision identifiable. Choose a fresh website version and release record for public testing. Coordinate the shared package, lock, app version, release evidence and Connect assembly checks before edits. A version change requires new manifest and Windows calculations for that revision. Do not overwrite the retained .37 directory, silently change its review pin or use its manifest for the revised website.
+2. **Qualify the host and wallet.** Review production provider behavior, signing scope, expiry, failed checks and disconnect under a separate authorization. Obtain independent security and dependency review. Confirm the custom origin, TLS, MIME, no framing, cache and error response controls and a tested same-origin withdrawal or recovery path. Require the [host policy](#host-policy-and-origin) on final responses. The static site alone cannot impose HTTP framing policy. A script-free withdrawal rehearsal is not an approved public rollback. Stop if the host cannot demonstrate these controls.
+3. **Select one release.** From clean master use the reviewed runtime with `tools/release.mjs build wallet-enabled` and `tools/release.mjs verify wallet-enabled` only for the new revision. Independently reproduce the inventory, compare it with the exact source, review the manifest, test the exact bytes in intercepted Edge and bind the separate website evidence to them. Record the version, SHA-256, master revision, target production, profile wallet-enabled, origin https://pinhive.xyz/ and rollback false. The review manifest above grants no permission.
+4. **Obtain explicit approval** for that exact deployment and the matching two selector edits in tools/pages.mjs and tools/publication-hooks.mjs. Separately authorize the matching installed module and wrapper digest refresh. Installation only fills missing files and refuses differing ones. Preserve unrelated hooks. Confirm both worktrees continue to enforce the reviewed policy and reject a mismatching selection. Withdraw that approval after the run. Never bypass a hook or repurpose the fallback to publish a test.
+5. **Owner only.** Use the existing linked branch, not the initial setup. Set `TARGET=production`, `PROFILE=wallet-enabled`, `PAGES=../pinhive-pages`, `ROLLBACK=()` and the independently approved VERSION and SHA. Follow [the existing branch sequence](#publish-the-selected-release) one block at a time. Check, prepare, inspect the exact 49 paths, verify the staged bytes, commit and verify the single new parent and exact branch tip. Push only that named branch. Stop at any difference. After the managed run, [verify the site](#verify-the-test-site-after-each-deployment) and test fresh and returning browser sessions. On failure stop rollout and use only the separately reviewed withdrawal plan.
 
 ## Offline qualification and source inventory
 
@@ -79,7 +359,7 @@ The four circles in the header select Quantum Hive, Cyber Forest, Digital Networ
 
 The default opens Pin with a synthetic verified wallet. Append one option to `themes` for a different starting point, such as `themes opening` for guest setup, `themes insufficient` for the access restriction, `themes verified` for Personal or `themes directory` for a generated archive. The signed dashboard and preservation receipt are separate in-memory browser test fixtures. This command never grants local access.
 
-The shared header carries the tagline above the CID workspace. In the intercepted preview the connection strip also displays the offline restrictions. The four palettes stay in that preview. Bloom Hive uses aqua surfaces, lemon selection and pink actions. Only a palette name can be saved by the selector. The selector has no authority over wallets, pairing, viewer frames or preservation. Keep the comparison and the offline notice out of both distributed profiles and the embedded website. Try `bash tools/preview.sh themes PinHive` to inspect a generated static example, then select Source. The isolated frame has its own scroll area. Text and folder listings follow the Pin workspace.
+The shared header carries the tagline above the CID workspace. In the intercepted preview the connection strip also displays the offline restrictions. Only the intercepted preview offers a choice of four palettes. Bloom Hive uses aqua surfaces, lemon selection and pink actions. Only a palette name can be saved by the selector. The selector has no authority over wallets, pairing, viewer frames or preservation. Keep the comparison and the offline notice out of both distributed profiles and the embedded website. Try `bash tools/preview.sh themes PinHive` to inspect a generated static example, then select Source. The isolated frame has its own scroll area. Text and folder listings follow the Pin workspace.
 
 For the complete viewer tour use `bash tools/preview.sh themes directory`. Switch between List and Grid, open assets and choose Thumbnails. Go back to the root, choose Preview index.html, then Source and Info. Open README.txt for a plain file. On phones Details is below the content. Copy CID uses only the preview clipboard. Save file is deliberately blocked here. The separate automated Edge tests compare downloaded synthetic files byte for byte. Preserve selects the displayed CID for a separate decision. No pin occurs in this preview.
 
@@ -270,7 +550,7 @@ Prepare and verify the actual index. The Git conversion setting here applies to 
 )
 ```
 
-Once staging passes and you have reviewed the result, commit from the linked worktree. Then verify and push only the exact object selected by the verifier. The explicit destination keeps the development branch outside this operation. A normal push rejects a conflicting remote update. Stop on rejection and review the remote change.
+Once staging passes and you have reviewed the result, commit from the linked worktree. The installed pre-push guard requires both ref names to equal refs/heads/gh-pages. Verify the selected commit against that branch immediately before pushing and allow no concurrent edits. Stop on rejection and review the remote change.
 
 ```bash
 node tools/pages.mjs verify-staged "$TARGET" "$PROFILE" "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}" &&
@@ -283,8 +563,10 @@ After publication approval, run the verified push separately.
 (
   set -e
   APPROVED_COMMIT=$(command node.exe tools/pages.mjs verify-commit "$TARGET" "$PROFILE" "$VERSION" "$SHA" "$PAGES" "${ROLLBACK[@]}")
-  [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]
-  git -C "$PAGES" push --no-follow-tags origin "$APPROVED_COMMIT:refs/heads/gh-pages"
+  [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+  test "$(git -C "$PAGES" symbolic-ref --quiet HEAD)" = refs/heads/gh-pages
+  test "$(git -C "$PAGES" rev-parse --verify refs/heads/gh-pages)" = "$APPROVED_COMMIT"
+  git -C "$PAGES" push --no-follow-tags origin refs/heads/gh-pages:refs/heads/gh-pages
 )
 ```
 

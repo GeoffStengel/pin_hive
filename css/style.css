@@ -7,25 +7,23 @@
 :root {
   color-scheme: dark;
 
-  --background: #0b1517;
-  --surface: #112023;
-  --surface-raised: #18292c;
-  --surface-hover: #1d3235;
-  --border: #294044;
-  --text: #edf6f2;
-  --muted: #9eb3af;
-  --accent: #a8e578;
-  --inactive: #82999c;
-  --section-expanded: #203638;
-  --section-nested-expanded: #122124;
+  --background:#0d1020; --surface:#151e35; --surface-raised:#20334c;
+  --text:#f0f4ff; --muted:#b8c8e6; --accent:#bcf77c; --info:#7edeea;
+  --signal:#7866bd; --shine:#7edeea; --mesh:-32deg;
+  --surface-hover:color-mix(in srgb,var(--signal) 18%,var(--surface-raised));
+  --border:color-mix(in srgb,var(--info) 24%,var(--surface));
+  --edge:color-mix(in srgb,var(--info) 58%,var(--surface));
+  --accent-text:#10210f; --accent-hover:color-mix(in srgb,var(--accent) 78%,white);
+  --section-expanded:color-mix(in srgb,var(--signal) 9%,var(--surface));
+  --section-nested-expanded:var(--surface); --allocation-remaining:var(--edge);
+  --inactive:var(--muted); --danger:#ff9898; --traffic-in:var(--info); --traffic-out:#d3baff;
+  --wash:color-mix(in srgb,var(--signal) 12%,transparent);
+  --glint:color-mix(in srgb,var(--signal) 24%,transparent);
+  --gutter:clamp(12px,3vw,24px);
+  --card:linear-gradient(135deg,var(--surface-raised),var(--surface) 98%);
+  accent-color:var(--accent);
+  scrollbar-color:var(--edge) var(--surface);
   --allocation-measured: var(--accent);
-  --allocation-remaining: #437679;
-  --accent-hover: #c2f58d;
-  --accent-text: #122012;
-  --danger: #ef7373;
-  --traffic-in: #72d9e1;
-  --traffic-out: #bcacf3;
-  --info: #79bdb8;
   --historical: var(--info);
   --warning: #ffc778;
 
@@ -2583,3 +2581,177 @@ html:is([data-local-pin-interface="guest"],[data-local-pin-interface="native"]) 
   font-weight: 600;
 }
 /* END: Verified audit measurement age */
+
+/* START: Responsive workspace and application controls */
+:root body {
+  background:
+    radial-gradient(ellipse at 18% 4%,var(--glint),transparent 49%),
+    radial-gradient(ellipse at 90% 88%,var(--wash),transparent 45%),
+    radial-gradient(circle,var(--glint) 1px,transparent 1.3px) 0 0 / 26px 26px,
+    var(--background);
+  overflow:auto;
+}
+:root .app-frame {
+  background:var(--surface); border-color:var(--border);
+  box-shadow:0 18px 72px #0006;
+  /* Keep the workspace as the only scrolling region until short-screen mode. */
+  grid-template-rows:auto auto minmax(0,1fr) auto;
+}
+@media (min-width:760px) and (min-height:541px) {
+  :root .app-frame {
+    width:min(calc(100% - 38px),900px); height:min(calc(100dvh - 40px),900px);
+    --viewer-frame-limit:900px;
+    border-radius:22px;
+  }
+}
+:root .app-header {
+  grid-template-columns:auto minmax(0,1fr);
+  padding:12px var(--gutter) 0;
+  gap:10px;
+  background:linear-gradient(var(--mesh),var(--wash),transparent 70%);
+}
+:root .app-header:has(.connect-icons) {grid-template-columns:auto auto minmax(0,1fr)}
+:root .app-header-actions {justify-self:end}
+:root .brand {min-height:44px; font-size:1.25rem; letter-spacing:-.045em}
+:root .app-status {
+  background:color-mix(in srgb,var(--background) 72%,var(--surface));
+  padding-inline:10px; border-radius:12px; font-size:.78rem;
+}
+:root .connection-dot {box-shadow:0 0 0 4px var(--wash)}
+:root .connection-indicator {gap:9px}
+:root .connect-icon {width:44px}
+:root .app-tabs {gap:5px; padding:10px var(--gutter) 9px}
+:root .app-tabs button {gap:8px; border-radius:11px; font-size:.9rem; border:1px solid transparent}
+:root .app-tabs button[aria-selected=true] {
+  background:linear-gradient(135deg,var(--glint),var(--wash)); border-color:var(--border); color:var(--info);
+}
+:root .tab-icon {display:flex}
+.tab-icon svg {width:20px; height:20px; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.8}
+:root .workspace {padding:18px var(--gutter); line-height:1.5}
+:root .workspace > h1 {font-size:clamp(1.38rem,3.2vw,1.8rem); letter-spacing:-.035em}
+:root .workspace > .muted-note {font-size:.925rem; color:var(--muted)}
+:root #my-pins-guest a {
+  display:flex;align-items:center;gap:7px;width:fit-content;max-width:100%;min-height:44px;
+  font-weight:650;color:var(--accent);text-decoration:none;
+}
+:root #my-pins-guest a::after {content:"→" / "";font-size:1.05rem}
+:root .stat-tile-highlight {background:var(--surface-hover)}
+:root .stat-tile-unknown {background:var(--surface-raised)}
+:root #pin-preview-empty {margin-top:8px}
+:root .site-scroll-area {scrollbar-gutter:stable both-edges; background:linear-gradient(var(--surface),transparent 10rem),color-mix(in srgb,var(--background) 42%,var(--surface))}
+:root :is(.setup-card,.hive-overview,.content-card,.preview-empty,.community-storage-overview,.node-ratio,.moop-access) {
+  background:var(--card); border-color:var(--border); border-radius:14px;
+  box-shadow:inset 0 1px 0 #ffffff08,0 5px 14px #0001;
+}
+:root :is(.hive-art,.setup-card:first-child) {
+  background:radial-gradient(ellipse at 98% 0,var(--glint),transparent 67%),var(--card);
+}
+:root :is(.setup-card,.setup-foot) {color:var(--text)}
+:root .hive-art-outline {fill:var(--surface); stroke:var(--edge)}
+:root .hive-art-shade {fill:var(--surface-raised); stroke:var(--info)}
+:root .hive-art-mid {fill:var(--edge); stroke:var(--info)}
+:root .hive-art-inset {stroke:var(--signal)}
+:root .setup-progress span:not(.done,.current) {background:var(--border)}
+:root :is(button,summary,select,input:not([type=checkbox],[type=radio]),.button,.guide-link) {
+  min-block-size:44px; min-inline-size:44px; max-inline-size:100%; overflow-wrap:anywhere;
+}
+:root .app-header-actions .wallet-button {min-width:44px}
+:root .skip-link:not(:focus-visible) {min-block-size:0;min-inline-size:0}
+:root label:has(input:is([type=checkbox],[type=radio])) {min-height:44px;min-width:44px}
+:root summary {align-content:center}
+:root .button-outline {background-color:var(--surface-raised); border-color:var(--border)}
+:root .button-primary:where(:enabled):not([data-pin-feedback]) {
+  color:var(--accent-text); background:linear-gradient(117deg,var(--action,var(--accent)) 14%,var(--shine)); border-color:transparent;
+}
+:root :is(input,select,textarea) {border-color:var(--edge); caret-color:var(--accent)}
+:root input::placeholder {color:var(--muted)}
+:root :is(input,select,textarea):focus {border-color:var(--accent)}
+:root :focus-visible {outline:3px solid var(--info);outline-offset:2px}
+:root :is(.app-tabs button):focus-visible {outline-offset:-3px}
+:root :is(pre,code,dd,.form-message,.record-note,.request-metadata,.static-viewer,.static-directory button) {overflow-wrap:anywhere; min-width:0}
+:root pre {white-space:pre-wrap}
+:root :is(dialog,#wallet-dropdown,.connect-status-panel) {
+  border-color:var(--edge); color:var(--text); background:var(--surface);
+  max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow:auto; overscroll-behavior:contain;
+}
+:root #wallet-dropdown {max-height:calc(100dvh - var(--wallet-top,48px) - 12px - env(safe-area-inset-bottom))}
+:root dialog::backdrop {background:rgb(3 9 14 / .76)}
+@media (hover:hover) {
+  :root :is(.button-outline,.app-tabs button):hover {border-color:var(--info);color:var(--text)}
+  :root .button-primary:enabled:hover {filter:brightness(1.06)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root :is(.button,.app-tabs button) {transition:border-color .14s,box-shadow .14s}
+}
+@media (prefers-reduced-motion:reduce) {
+  :root *, :root *::before, :root *::after {
+    transition:none!important; animation:none!important; scroll-behavior:auto!important;
+  }
+}
+@media (max-width:759px), (max-height:540px) {
+  :root body {padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);place-items:start center}
+  :root .app-frame {
+    width:min(100%,900px);height:100dvh;border:0;border-radius:0;
+    grid-template-rows:auto minmax(0,1fr) auto;
+  }
+}
+@media (max-width:759px) {
+  :root .app-header,:root .app-header:has(.connect-icons) {
+    grid-template-columns:minmax(0,1fr) auto auto;
+    padding:max(6px,env(safe-area-inset-top)) var(--gutter) 0;gap:5px;
+  }
+  :root .app-header-actions {grid-column:3;grid-row:1}
+  :root .connect-icons {grid-column:2;grid-row:1;padding:0}
+  :root .app-header .wallet-button {width:auto;max-width:36vw}
+  :root .app-header:has(.connect-icons) .wallet-button {width:44px}
+  :root .app-header:has(.connect-icons) #wallet-button-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+@media (max-width:759px), (max-height:540px) {
+  :root .app-status {padding-inline:7px;font-size:.75rem}
+  :root .site-scroll-area {grid-row:2;scrollbar-gutter:auto;min-width:0}
+  :root #toast-stack {grid-row:2}
+  :root .app-footer {padding-inline:var(--gutter);flex-wrap:wrap}
+  :root .app-tabs {
+    grid-row:3;background:var(--surface);border-top:1px solid var(--border);border-bottom:0;
+    padding:5px 7px calc(5px + env(safe-area-inset-bottom));gap:3px;
+  }
+  :root .app-tabs button {flex-direction:column;gap:3px;font-size:.775rem;line-height:1.2;min-height:52px}
+  :root .app-tabs .control-tip {display:none}
+  :root .workspace {padding-block:13px}
+  :root .workspace > h1 {text-wrap:balance}
+  :root .app-header:not(:has(.connect-icons)) .app-status {grid-template-columns:minmax(0,.65fr) minmax(0,1fr)}
+  :root .app-status .storage-indicator {font-size:.73rem}
+  :root :is(input,textarea,select) {font-size:max(1rem,16px)}
+  :root .app-footer button {padding-inline:7px}
+}
+@media (max-width:504px) {
+  :root .app-header .wallet-button {width:44px}
+  :root .wallet-button .wallet-icon {display:block}
+  :root #wallet-button-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  :root .brand {font-size:1rem}
+  :root .brand-name {gap:3px}
+}
+@media (min-width:390px) and (max-width:414px) {
+  :root .brand img {width:25px;height:25px}
+}
+@media (max-width:429px) {
+  :root .app-header:has(.connect-icons) {grid-template-columns:minmax(0,1fr) auto}
+  :root .app-header:has(.connect-icons) .connect-icons {grid-column:1/-1;grid-row:2;justify-self:start}
+  :root .app-header:has(.connect-icons) .app-header-actions {grid-column:2;grid-row:2}
+}
+@media (max-height:540px) {
+  :root .app-header {padding-top:max(5px,env(safe-area-inset-top));row-gap:4px}
+  :root body,:root .app-frame {height:auto;min-height:100dvh}
+  :root .app-frame {grid-template-rows:auto minmax(0,1fr) auto;overflow:visible}
+  :root .site-scroll-area {overflow:visible}
+  :root .app-tabs {position:sticky;bottom:0;z-index:4}
+  :root .app-tabs button {flex-direction:row;min-height:44px;flex-wrap:wrap}
+  :root .app-header .app-status {max-width:100%}
+  :root {scroll-padding-block:10px 78px}
+  :root :is(input,textarea,select) {scroll-margin-block:14px 80px}
+}
+@media (min-width:760px) and (max-width:960px) {
+  :root .app-header:has(.connect-icons) .wallet-button {width:96px}
+}
+/* END: Responsive workspace and application controls */

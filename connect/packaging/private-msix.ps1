@@ -40,7 +40,7 @@ if ($OperationalCandidate) {
   if ($PrepareReview -and $buildId -ceq '114522d8e74855a7') {
     throw 'Historical .49 application cannot be staged as a new candidate'
   }
-  $labVersion = '0.9.37.49'
+  $labVersion = '0.9.38.49'
 }
 $app = Join-Path $connect ".build/$buildId"
 $art = Join-Path $workspace 'PinHive-Connect-Stage13-disposable/window'
@@ -82,7 +82,7 @@ if ($OperationalCandidate) {
   $expected['observer.cjs'] = $CandidateObserverSha256.ToUpperInvariant()
   $expected['website.cjs'] = $CandidateWebsiteSha256.ToUpperInvariant()
   $expected['operations.cjs'] = $CandidateOperationsSha256.ToUpperInvariant()
-  $expected['notices/Vendor-LICENSES.txt'] = '6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D'
+  $expected['notices/Vendor-LICENSES.txt'] = 'C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D'
   $expected['notices/PinHive-LICENSE.txt'] = $licensePin
   $expected['notices/ATTRIBUTION.txt'] = $attributionPin
 }
@@ -304,7 +304,7 @@ if (!$RuntimeDistribution) { throw 'Runtime distribution required for package cr
 if ($env:NODE_OPTIONS -or $env:NODE_PATH -or $env:NODE_V8_COVERAGE -or $env:NODE_COMPILE_CACHE -or
     $env:OPENSSL_CONF -or $env:OPENSSL_MODULES -or $env:NODE_EXTRA_CA_CERTS) { throw 'Clean build environment required' }
 $normalizer = Join-Path $PSScriptRoot 'normalize.mjs'
-Assert-Hash $normalizer 'A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566'
+Assert-Hash $normalizer '7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177'
 $proof = Join-Path $PSScriptRoot 'verify-runtime.ps1'
 Assert-Hash $proof '088DC1695DE53AC593EC5A37204E7BCF543588FD576879D2D6E97D2B2BCBBFE9'
 if ((& $proof -Distribution $RuntimeDistribution -RuntimeDirectory $app) -cne 'verified-node-26.15.0-zip-members') {
@@ -350,7 +350,7 @@ try {
   Assert-Hash $node $expected['runtime/node.exe']
   $normalizerLock = [IO.File]::OpenRead($normalizer)
   try {
-    Assert-Hash $normalizer 'A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566'
+    Assert-Hash $normalizer '7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177'
     $hash = & $node $normalizer $layout $package @raw
   } finally { $normalizerLock.Dispose() }
 } finally { $runtimeLock.Dispose() }

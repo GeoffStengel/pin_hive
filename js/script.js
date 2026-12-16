@@ -36,6 +36,17 @@ if (window.self !== window.top) {
   document.documentElement.replaceChildren();
   throw new Error("Open PinHive in a separate tab.");
 }
+// Keep the footer reachable above the bottom navigation on short screens.
+const footer = document.querySelector(".app-footer");
+const mainArea = document.getElementById("main-content");
+const bottomNavigation = matchMedia("(max-width: 759px), (max-height: 540px)");
+function positionFooter() {
+  if (bottomNavigation.matches) mainArea.append(footer);
+  else mainArea.after(footer);
+}
+bottomNavigation.addEventListener("change", positionFooter);
+positionFooter();
+
 initializeDiagnostics();
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 document.getElementById("preserve-version").textContent = "v" + APP_VERSION;

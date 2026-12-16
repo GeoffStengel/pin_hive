@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { checkSelection, requireDeployment, loadReviewSite, planPages, verifyDevelopment, verifyGitSnapshot, verifyPagesWorktree,
-  verifyParents, verifyLiveSite, verifyWithdrawal, withdrawalDocument } from "../tools/pages.mjs";
+  verifyParents, verifyLiveSite, verifyWithdrawal, withdrawalDocument, staticSite, staticGrant,
+  staticTransition, verifyStaticHook } from "../tools/pages.mjs";
 import { artifactName, primary, primaryFiles, buildRelease, filesForRelease, guestSource, productionHeaders, publicFiles, releaseContents,
   releaseMediaType } from "../tools/release.mjs";
 import { APP_VERSION } from "../js/config.js";
@@ -336,3 +338,290 @@ test("Pages withdrawal removes every application asset and restoration refuses a
   current = new Map(files);
   await verifyLiveSite(files, serve);
 });
+
+// Separate opt-in for the reviewed Windows bundler. Never part of deployment.
+if (process.env.PINHIVE_STATIC_REVIEW === "1") {
+  const { preparePagesReview, verifyPagesReview, hosting } = await import("../tools/pages-static.mjs");
+  const recovery = "restricted-wallet-free";
+  const records = new Map();
+  function review(profile) {
+    if (!records.has(profile)) records.set(profile, preparePagesReview(profile));
+    return records.get(profile);
+  }
+
+  function pagesSample(files, change = () => {}) {
+    return async (url, options) => {
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.redirect, "error");
+      assert.equal(options.method, "GET");
+      const path = new URL(url).pathname.slice(1) || "index.html";
+      const found = files.has(path);
+      const item = { url, status: found ? 200 : 404,
+        body: files.get(path) ?? "<!doctype html><title>Page not found</title>",
+        headers: found ? { "cache-control": "max-age=600",
+          "content-type": path.endsWith(".js") ? "application/javascript; charset=utf-8" : releaseMediaType(path) } :
+          { "content-type": "text/html; charset=utf-8",
+            "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'" } };
+      change(path, item);
+      const response = new Response(item.body, item);
+      return Object.defineProperty(response, "url", { value: item.url });
+    };
+  }
+
+  for (const profile of [primary, recovery]) {
+    test("Pages static review reproduces only the intended " + profile + " inventory", async () => {
+      const a = await review(profile), b = await preparePagesReview(profile);
+      assert.equal(a.manifest, b.manifest);
+      assert.deepEqual(a.files, b.files);
+      assert.equal(a.files.size, 8);
+      const record = JSON.parse(a.manifest);
+      assert.equal(record.publicationApproved, false);
+      assert.equal(record.hosting, hosting);
+      assert.equal(sha256(a.manifest), a.sha256);
+      assert.equal(a.bytes, record.files.reduce((sum, f) => sum + f.bytes, 0));
+      assert.ok(a.files.get("index.html").includes('data-release-bytes="' + String(a.bytes).padStart(16,"0") + '"'));
+      for (const item of record.files) {
+        const data = a.files.get(item.path);
+        assert.equal(item.sha256, sha256(data));
+        assert.equal(item.bytes, data.length);
+        if (!item.path.endsWith(".png")) assert.doesNotMatch(data.toString(),
+          /preview-palettes|data-palette=|preview-source|previewOpening|pinhive-connect:|127\.0\.0\.1:49|\.msix\b/i);
+      }
+      const app = a.files.get(a.revision + "/app.js").toString();
+      assert.equal(app.includes("eth_signTypedData_v4"), profile === primary);
+      assert.doesNotMatch(app, /\bimport\s*\(/);
+      assert.throws(() => requireDeployment(record.target, profile, record.version, a.sha256, false), /approval/);
+      const outcome = await verifyPagesReview(a, pagesSample(a.files));
+      assert.equal(outcome.publicationApproved, false);
+      assert.ok(outcome.errors >= 11);
+      b.files.get("index.html")[0] ^= 1;
+      await assert.rejects(verifyPagesReview(b, pagesSample(b.files)), /snapshot/);
+      await assert.rejects(verifyPagesReview({ ...a }, pagesSample(a.files)), /snapshot/);
+    });
+  }
+
+  test("Pages candidate verifies exact disk bytes, refuses overwrite and rejects metadata or asset drift", async t => {
+    const { qualifyPagesCandidate, readPagesCandidate } = await import("../tools/pages-distribution.mjs");
+    const dir = await scratch(t);
+    const result = await qualifyPagesCandidate("prepare", dir);
+    assert.equal(result.publicationApproved, false);
+    assert.deepEqual(await qualifyPagesCandidate("verify", dir), result);
+    const stored = await readPagesCandidate(dir);
+    const original = await review(primary);
+    assert.deepEqual(stored.files, original.files);
+    assert.equal(stored.manifest.toString(), original.manifest);
+    assert.equal((await verifyPagesReview(original, pagesSample(stored.files))).assets, 8);
+    assert.throws(() => requireDeployment("production", primary, packageVersion, result.sha256, false), /approval/);
+    await assert.rejects(qualifyPagesCandidate("publish", dir), /mismatch/);
+    await assert.rejects(qualifyPagesCandidate("prepare", dir), { code: "EEXIST" });
+    const out = join(dir, result.folder);
+    for (const [path, data] of [["manifest.json", stored.manifest],
+      ...[...stored.files].map(([name, bytes]) => ["site/" + name, bytes])]) {
+      const bad = Buffer.from(data);
+      bad[bad.length - 1] ^= 1;
+      await writeFile(join(out, path), bad);
+      await assert.rejects(readPagesCandidate(dir), /mismatch/);
+      await writeFile(join(out, path), data);
+    }
+    const extra = join(out, "site", "unreviewed.txt");
+    await writeFile(extra, "synthetic");
+    await assert.rejects(readPagesCandidate(dir), /mismatch/);
+    await rm(extra);
+    await rm(join(out, "manifest.json"));
+    await assert.rejects(readPagesCandidate(dir), { code: "ENOENT" });
+  });
+
+  test("static reader binds each source revision and keeps withdrawal independent of a missing package", async t => {
+    const root = await scratch(t);
+    const dir = join(root, "release");
+    await mkdir(dir);
+    for (const name of [...primaryFiles, guestSource, "js/vendor/verification.js", "package.json",
+      "package-lock.json", "tools/pages-static.mjs", "tools/pages-start.js"])
+      await writeSite(root, [[name, await readFile(new URL(name, source))]]);
+    const { qualifyPagesCandidate, verifyCandidateSource } = await import("../tools/pages-distribution.mjs");
+    const offline = new Map([["index.html", Buffer.from(withdrawalDocument)], [marker, Buffer.alloc(0)], [cname, domain]]);
+    assert.deepEqual(await staticSite(root, "withdraw"), offline);
+    await assert.rejects(staticSite(root, "rollback"), {code:"ENOENT"});
+    for (const [profile, action] of [[primary, "launch"], [recovery, "rollback"]]) {
+      await qualifyPagesCandidate("prepare", dir, profile);
+      const original = await review(profile);
+      const tree = new Map(original.files).set(marker, Buffer.alloc(0)).set(cname, domain);
+      assert.deepEqual(await staticSite(root, action), tree);
+      await assert.rejects(verifyCandidateSource(root, original.manifest, profile === primary ? recovery : primary));
+    }
+    await writeFile(join(root, "tools/pages-start.js"), "// drift");
+    for (const action of ["launch", "rollback", "restore", "reopen"]) await assert.rejects(staticSite(root, action));
+    assert.deepEqual(await staticSite(root, "maintenance"), offline);
+    assert.throws(() => staticGrant("__proto__"));
+  });
+
+  // Opt in only on the release checkout with both packages and the historical
+  // tree. Read Git objects without staging, fetching or touching either branch.
+  if (process.env.PINHIVE_STATIC_HISTORY === "1") test("exact legacy tree through maintenance, launch, withdrawal, rollback and restoration", async t => {
+    const anchor = "17adc9ee37ef4cd2ef1c9d6cc391cb62e99cc458";
+    const root = fileURLToPath(source);
+    const legacy = execFileSync("git", ["--no-optional-locks", "--no-lazy-fetch", "--no-replace-objects",
+      "ls-tree", "-rz", anchor], {cwd:root, encoding:"utf8"});
+    const fixture = await scratch(t);
+    // Project the proposed grants only into an isolated non-Git unit fixture.
+    // No CLI, real index, installed selector, or live publication operation.
+    const trial = ["maintenance", "launch", "withdraw"].map(staticGrant);
+    for (const name of ["pages.mjs", "pages-distribution.mjs", "release.mjs"]) {
+      const body = await readFile(new URL("tools/" + name, source), "utf8");
+      await writeFile(join(fixture, name), name === "pages.mjs" ? body.replace(
+        /const staticApprovals = Object.freeze\(.*\);/, "const staticApprovals = Object.freeze(" + JSON.stringify(trial) + ");"
+      ) + "\nexport { replacePages };\n" : body);
+    }
+    const projected = await import(pathToFileURL(join(fixture, "pages.mjs")));
+    const offline = await staticSite(root, "maintenance");
+    const live = await staticSite(root, "launch");
+    const backup = await staticSite(root, "rollback");
+    const changed = new Map(live).set("manifest.json", Buffer.from("extra"));
+    const grants = new Set();
+    for (const sequence of [["maintenance", "launch", "withdraw", "reopen", "withdraw-reopened"],
+      ["maintenance", "launch", "rollback", "restore", "withdraw-restored"],
+      ["maintenance", "launch", "rollback", "withdraw-recovery"]]) {
+      const dir = await scratch(t);
+      const trees = new Map([[anchor, legacy]]), parents = new Map();
+      const history = (_, args) => args[0] === "ls-tree" ? trees.get(args.at(-1)) :
+        args.at(-1) + " " + parents.get(args.at(-1));
+      let base = anchor;
+      assert.throws(() => staticTransition(dir, base, gitSnapshot(live), false, history));
+      for (const action of sequence) {
+        const site = action === "rollback" ? backup : ["launch", "restore", "reopen"].includes(action) ? live : offline;
+        grants.add(staticGrant(action));
+        const tree = gitSnapshot(site);
+        const step = staticTransition(dir, base, tree, false, history);
+        assert.equal(step.action, action);
+        assert.equal(staticTransition(dir, base, gitSnapshot(site, true), true, history).action, action);
+        assert.throws(() => staticTransition(dir, base, gitSnapshot(changed), false, history));
+        assert.throws(() => staticTransition(dir, base, tree.replace("100644", "100755"), false, history));
+        if (base === anchor) {
+          await assert.rejects(verifyStaticHook(root, dir, base, tree, false, [], history), /refused/);
+          assert.equal(step.prior.get(cname), blob(domain));
+          assert.equal(step.prior.get(marker), blob(Buffer.alloc(0)));
+          await writeSite(dir, [...step.prior.keys()].map(path =>
+            [path, path === cname ? domain : path === marker ? Buffer.alloc(0) : Buffer.from("old")]));
+        } else {
+          assert.throws(() => staticTransition(dir, base, tree, false,
+            (cwd, args) => history(cwd, args) + (args[0] === "rev-list" ? " extra" : "")));
+        }
+        await projected.replacePages(dir, site, step.prior, "sha1");
+        for (const [path, data] of site) assert.deepEqual(await readFile(join(dir, path)), data);
+        const verify = (staged, selections) =>
+          projected.verifyStaticHook(root, dir, base, gitSnapshot(site, staged), staged, selections, history);
+        await assert.rejects(verify(true, []), /refused/);
+        if (trial.includes(staticGrant(action))) {
+          await verify(true, trial);
+          await verify(false, trial);
+          await writeFile(join(dir, "index.html"), "unexpected");
+          await assert.rejects(verify(false, trial), /modified/);
+          await writeFile(join(dir, "index.html"), site.get("index.html"));
+        } else {
+          // Even repeating identical maintenance or primary bytes after a
+          // withdrawal must not reuse the initial maintenance or launch grant.
+          await assert.rejects(verify(false, [...trial, staticGrant(action)]), /refused/);
+        }
+        const id = sha256(base + action).slice(0, 40);
+        trees.set(id, tree);
+        parents.set(id, base);
+        base = id;
+      }
+    }
+    assert.equal(grants.size, 9);
+  });
+
+  test("Pages static review accepts equivalent document policies and only explicit encodings", async () => {
+    const a = await review(primary);
+    await verifyPagesReview(a, pagesSample(a.files, (path, item) => {
+      if (item.status === 200 && path.endsWith(".js")) item.headers["content-type"] = 'TEXT/JAVASCRIPT ; charset="UTF-8"';
+      if (path === "index.html") {
+        item.headers["content-security-policy"] = productionHeaders["Content-Security-Policy"].split("; ").reverse().join("; ");
+        item.headers["strict-transport-security"] = "max-age=63072000";
+        item.headers["permissions-policy"] = productionHeaders["Permissions-Policy"].split(", ").reverse().join(",");
+      }
+    }));
+    for (const type of ["text/html", "text/plain", "text/javascript, application/javascript",
+      "text/javascript;charset=utf-8;charset=utf-8", "text/javascript; charset=ascii", "application/json", ""]) {
+      await assert.rejects(verifyPagesReview(a, pagesSample(a.files, (path, item) => {
+        if (path.endsWith(".js")) item.headers["content-type"] = type;
+      })), /MIME/);
+    }
+  });
+
+  test("Pages static review rejects stale, active, redirected or conflicting responses", async () => {
+    const a = await review(primary);
+    for (const [name, value] of [
+      ["content-security-policy", "default-src *"], ["content-security-policy", "script-src 'self'; script-src *"],
+      ["cache-control", "max-age=601"], ["cache-control", "max-age=600, max-age=0"],
+      ["cache-control", "max-age=600, stale-if-error=60"], ["set-cookie", "test=1"], ["refresh", "0"],
+      ["referrer-policy", "unsafe-url"], ["strict-transport-security", "max-age=0"],
+      ["x-frame-options", "SAMEORIGIN"], ["permissions-policy", "usb=*"], ["content-encoding", "gzip"]
+    ]) await assert.rejects(verifyPagesReview(a, pagesSample(a.files, (path, item) => {
+      if (path === "index.html") item.headers[name] = value;
+    })), /refused/);
+    for (const change of [
+      item => { item.status = 200; }, item => { item.url += "?changed"; },
+      item => { item.body = "<form></form>"; }, item => { item.body = "x".repeat(32769); },
+      item => { item.headers["content-security-policy"] = "default-src 'self'"; }
+    ]) await assert.rejects(verifyPagesReview(a, pagesSample(a.files, (path, item) => {
+      if (path === "README.md") change(item);
+    })), /refused/);
+    await assert.rejects(preparePagesReview("guest"), /deployment target/);
+  });
+
+  test("Pages static wallet rehearsal refuses alternate origins, files, frames and writes", async () => {
+    const { rehearsalHandler, rehearsalOrigin } = await import("../tools/wallet-rehearsal.mjs");
+    const handler = await rehearsalHandler();
+    const { hostname, host } = new URL(rehearsalOrigin);
+    const socket = { remoteAddress: hostname, localAddress: hostname };
+    const navigation = { host, "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+    const resource = { host, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", origin: rehearsalOrigin };
+    function request(url, headers, changes = {}) {
+      const result = {};
+      handler({ url, headers, socket, method: "GET", ...changes }, {
+        writeHead(status, values) { Object.assign(result, { status, values }); return this; },
+        end(body) { result.body = body?.toString(); }
+      });
+      return result;
+    }
+    const first = request("/", navigation);
+    assert.equal(first.status, 200);
+    assert.match(first.body, /LOCAL TEST · Ownership only/);
+    assert.match(first.values["Content-Security-Policy"], /connect-src 'self'; form-action 'none'; frame-ancestors 'none'/);
+    assert.equal(first.values["Cache-Control"], "no-store");
+    assert.equal(first.values["Access-Control-Allow-Origin"], undefined);
+    for (const change of [{ host: "localhost:8038" }, { host: "other.invalid:8038" }, { cookie: "synthetic" },
+      { origin: "https://pinhive.xyz" }, { "sec-fetch-site": "cross-site" }, { "sec-fetch-dest": "iframe" },
+      { "sec-fetch-mode": "cors" }]) assert.equal(request("/", { ...navigation, ...change }).status, 403);
+    for (const change of [{ method: "POST" }, { socket: { ...socket, remoteAddress: "192.0.2.1" } },
+      { socket: { ...socket, localAddress: "0.0.0.0" } }]) assert.equal(request("/", navigation, change).status, 403);
+    for (const path of ["/.env", "/api/hive", "/tools/wallet-rehearsal.mjs", "/js/wallet.js",
+      "/pinhive-current.txt", "/../index.html", "/?token=invalid", "/pinhive-current.txt?check=old"])
+      assert.equal(request(path, resource).status, 403);
+    const markerPath = "/pinhive-current.txt?check=00000000-0000-4000-8000-000000000001";
+    assert.equal(request(markerPath, resource).status, 200);
+    assert.equal(request(markerPath, { ...resource, "sec-fetch-site": "cross-site" }).status, 403);
+    const live = await review(primary);
+    assert.equal(request("/" + live.revision + "/app.js", resource).status, 403);
+    assert.equal(live.sha256, "f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024");
+    assert.match(live.files.get(live.revision + "/start.js").toString(), /window.origin === "https:\/\/pinhive\.xyz"/);
+    assert.ok([...live.files.values()].every(bytes => !bytes.includes(rehearsalOrigin) && !bytes.includes("LOCAL TEST")));
+  });
+
+  test("Pages static review checks the whole transition including retired bytes and withdrawal", async () => {
+    const live = await review(primary), backup = await review(recovery);
+    assert.notEqual(live.revision, backup.revision);
+    for (const [now, previous] of [[backup, live], [live, backup]]) {
+      await verifyPagesReview(now, pagesSample(now.files), { previous });
+      for (const path of ["index.html", "pinhive-current.txt", previous.revision + "/app.js"]) {
+        const mixed = new Map(now.files).set(path, previous.files.get(path));
+        await assert.rejects(verifyPagesReview(now, pagesSample(mixed), { previous }), /refused/);
+      }
+      const offline = new Map([["index.html", Buffer.from(withdrawalDocument)]]);
+      await verifyPagesReview(now, pagesSample(offline), { previous, withdrawal: true });
+      offline.set("pinhive-current.txt", now.files.get("pinhive-current.txt"));
+      await assert.rejects(verifyPagesReview(now, pagesSample(offline), { previous, withdrawal: true }), /refused/);
+    }
+  });
+}

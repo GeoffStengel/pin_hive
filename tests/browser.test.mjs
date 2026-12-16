@@ -3111,7 +3111,7 @@ test("replacing a browser record with another signed payload cannot inherit the 
   assert.deepEqual(queried, [signedRequestFingerprint(accepted), signedRequestFingerprint(replacement)]);
 });
 
-test("all four workspaces start directly below navigation without an idle notification row", { timeout: 35_000 }, async (testContext) => {
+test("all four workspaces meet the header or navigation without an idle notification row", { timeout: 35_000 }, async (testContext) => {
   const { page } = await fixture(testContext, { wallet: false });
   for (const tab of ["Pin", "Explore", "My Hive", "Storage"]) {
     await openWorkspace(page, tab);
@@ -3122,10 +3122,15 @@ test("all four workspaces start directly below navigation without an idle notifi
         const tabs = document.querySelector("[aria-label='Main navigation']").getBoundingClientRect();
         const main = document.getElementById("main-content");
         const firstRow = main.querySelector(".workspace:not([hidden]) :is(.storage-tabs, h1:not(.sr-only), #pin-cid-form)").getBoundingClientRect();
-        return { rowGap: main.getBoundingClientRect().top - tabs.bottom, initialGap: firstRow.top - tabs.bottom,
+        const compact = innerWidth < 760;
+        const start = compact ? document.querySelector(".app-header").getBoundingClientRect().bottom : tabs.bottom;
+        const area = main.getBoundingClientRect();
+        return { rowGap: area.top - start, initialGap: firstRow.top - start,
+          bottomGap: compact ? tabs.top - area.bottom : 0,
           overflow: main.scrollWidth - main.clientWidth, toast: document.getElementById("toast-stack").clientHeight };
       });
       assert.ok(Math.abs(dimensions.rowGap) <= 1, `${tab} reserved empty space at ${width}px`);
+      assert.ok(Math.abs(dimensions.bottomGap) <= 1, `${tab} bottom navigation spacing at ${width}px`);
       assert.ok(dimensions.initialGap >= 0 && dimensions.initialGap <= 24, `${tab} heading spacing at ${width}px`);
       assert.ok(dimensions.overflow <= 1, `${tab} overflow at ${width}px`);
       assert.equal(dimensions.toast, 0);
@@ -5526,6 +5531,9 @@ async function measureTheme(page, label, findings) {
     const issues = [];
     const frame = document.querySelector(".app-frame").getBoundingClientRect();
     if (Math.abs(frame.left + frame.right - document.documentElement.clientWidth) > 2) issues.push("centering");
+    const wallet = document.querySelector("#connect-wallet-button");
+    if (wallet?.checkVisibility() && ![".wallet-icon", "#wallet-button-label"].some(selector =>
+      wallet.querySelector(selector)?.getBoundingClientRect().width > 1)) issues.push("blank wallet control");
     const controls = [...document.querySelectorAll(".brand,.connect-icons,.preview-palettes,.app-header-actions")]
       .map(el => el.getBoundingClientRect()).filter(box => box.width && box.height);
     for (const [index, box] of controls.entries()) {
@@ -5600,8 +5608,11 @@ test("embedded Pin header keeps the tagline clear of Connect controls without pr
       const box = selector => document.querySelector(selector).getBoundingClientRect();
       const title = box(".brand-name"), tagline = box(".brand-tagline");
       const icons = box(".connect-icons"), actions = box(".app-header-actions");
+      const separated = innerWidth <= 429
+        ? tagline.bottom <= Math.min(icons.top, actions.top) && Math.max(icons.bottom, actions.bottom) <= box(".app-status").top
+        : Math.max(title.right, tagline.right) <= icons.left;
       return title.bottom <= tagline.top && tagline.bottom <= box(".app-status").top &&
-        Math.max(title.right, tagline.right) <= icons.left && icons.right <= actions.left &&
+        separated && icons.right <= actions.left &&
         actions.right <= innerWidth && box("#cid-input").top - box("main").top < 40;
     });
     assert.ok(fits, "Embedded interface at " + width);
@@ -7018,12 +7029,14 @@ test("the app frame resets Pin and can resume a request review after navigation"
         const main = document.querySelector("main");
         const frame = document.querySelector(".app-frame").getBoundingClientRect();
         return { width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth,
-          mainWidth: main.clientWidth, mainScroll: main.scrollWidth, frameWidth: frame.width, pageY: window.scrollY };
+          mainWidth: main.clientWidth, mainScroll: main.scrollWidth, frameWidth: frame.width,
+          offCenter: Math.abs(frame.left + frame.right - innerWidth), pageY: window.scrollY };
       });
       assert.equal(layout.width, width);
       assert.ok(layout.scroll <= width + 1, `horizontal overflow at ${width}px (${layout.scroll}px)`);
       assert.ok(layout.mainScroll <= layout.mainWidth + 1, `workspace overflow at ${width}px`);
-      assert.ok(layout.frameWidth <= 760);
+      assert.equal(layout.frameWidth, width < 760 ? width : Math.min(width - 38, 900));
+      assert.ok(layout.offCenter <= 1);
       assert.equal(layout.pageY, 0);
       assert.equal(await page.locator("main > .workspace:visible").count(), 1);
     };

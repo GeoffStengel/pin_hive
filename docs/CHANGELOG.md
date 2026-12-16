@@ -3,6 +3,21 @@
 
 All notable project changes are documented here.
 
+## Proposed 0.9.38 · 2026-12-16 · Website only
+
+- Prepared a separate Windows 0.9.38.49 proposal against the current embedded site. Preserved the active historical pins and the two saved public profile inventories.
+- Extended offline release verification to check the saved installer file, the exact Ed25519 public bytes and a local Downloads rehearsal with browser-side signature and digest comparison. Public downloads remain disabled.
+
+- Connected the pinned static Pages reader and source revision check to the publication CLI and proposed shared hooks. Maintenance, withdrawal, restricted rollback and restoration have distinct history-bound approvals. Both selectors remain empty. The installed hooks, live site, Windows commitments and Digital Network application bytes are unchanged.
+- Reproduced both release inventories and checked transition behavior in disposable folders. See the [owner approval scope and release runbook](RELEASE.md#controlled-pages-procedure).
+
+- Verified the existing Pages baseline, reproduced the reviewed assets and tested simulated cache expiry, rollback and withdrawal. Prepared a separately pinned owner wallet rehearsal with no change to production origin checks. The owner confirmed real-wallet ownership and MOOP Verified display. Further real-wallet use and publication remain on hold.
+- Prepared a pinned, unpublished Digital Network website candidate. Tested real elapsed expiry with a synthetic provider and verified the saved viewer closes on loss of eligibility.
+
+- Added an offline GitHub Pages review profile for both public variants. It starts with an inert document, checks the browsing context before loading the application and binds the complete script graph and styles to one revision. Rejected versions retire local authorization and stale listeners. The existing strict profile and deployment denials remain in force.
+- Adopted the selected Digital Network palette, navigation icons and responsive workspace. Fixed a blank compact wallet button. All four palettes remain in the offline preview.
+- Kept the Windows assembly and historical website manifest separate. Public release remains on hold pending hosting remediation, real wallet acceptance and explicit release approvals.
+
 ## Unreleased · 2026-12-15 · CID feedback and adaptive viewer
 
 - Check the address locally as the CID changes. The checkmark and accessible tooltip identify CIDv0 or CIDv1. Incomplete typing gets a brief grace period. Clearing restores the neutral field. Validation makes no availability, file or pin claim.

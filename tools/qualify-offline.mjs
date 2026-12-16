@@ -76,7 +76,7 @@ group("Packaging", connect("release-record"), omit("private package pins"));
 group("Windows approval", connect("release-record"), only("private package pins"),
   /error: ['"]?Unreviewed Connect source inputs['"]?\s*$/m);
 group("Retained distribution packet", tests("distribution"), only("distribution packet matches"),
-  /The selected release differs from the current public source|ENOENT[^\n]*[\\/]release[\\/]/);
+  /The selected release differs from the current public source|No reviewed website manifest for this version|ENOENT[^\n]*[\\/]release[\\/]/);
 
 console.log("Excluded: native, listener, live, release generation and installation cases.");
 console.log("Offline totals", total);

@@ -176,6 +176,9 @@ tests/viewer.test.mjs
 tools/build-vendor.mjs
 tools/build-verification.mjs
 tools/dev.mjs
+tools/pages-distribution.mjs
+tools/pages-start.js
+tools/pages-static.mjs
 tools/pages.mjs
 tools/pinhive-verify-audit.sh
 tools/preservation-audit.mjs
@@ -188,3 +191,4 @@ tools/release-evidence.mjs
 tools/release-source.txt
 tools/release.mjs
 tools/source-review.mjs
+tools/wallet-rehearsal.mjs

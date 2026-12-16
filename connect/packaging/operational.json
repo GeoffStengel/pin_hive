@@ -1,9 +1,9 @@
 {
-  "assembly": "0.9.37.49",
+  "assembly": "0.9.38.49",
   "entry": "connect/observer/windows-worker.mjs",
   "output": "operations.cjs",
   "production": false,
-  "assetDigest": "885021b64af7c52ca524649c017df26b77be9c2ecdd7efeebf53e1631551fa3d",
+  "assetDigest": "554c260387302a377234f15957322d3ada9bcd56e97ef5bd151dba09992e02a4",
   "builtins": [
     "node:crypto",
     "node:events",

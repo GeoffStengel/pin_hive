@@ -172,40 +172,6 @@ export async function installThemePreview(page, origin) {
       }
       header.querySelector(".app-header-actions").before(bar);
       apply(choice, false);
-
-      const guestLink = document.querySelector("#my-pins-guest a");
-      if (guestLink?.nextSibling?.textContent.trim() === "without a wallet.") {
-        guestLink.textContent = "Browse public requests without a wallet";
-        guestLink.nextSibling.remove();
-      }
-
-      // Consistent line icons without external resources or new action handlers.
-      const icons = [
-        "M8 3h8l-1 7 3 3v2H6v-2l3-3zM12 15v6",
-        "M20.5 10.5a9 9 0 1 1-9-8 9 9 0 0 1 9 8ZM16 7l-3 6-6 3 3-6z",
-        "M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10",
-        "M3 6Q3 3 12 3t9 3v12q0 3-9 3t-9-3zM3 6q0 3 9 3t9-3M3 12q0 3 9 3t9-3"
-      ];
-      document.querySelectorAll(".app-tabs .tab-icon").forEach((slot, index) => {
-        if (!icons[index]) return;
-        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        const path = document.createElementNS(svg.namespaceURI, "path");
-        path.setAttribute("d", icons[index]);
-        svg.setAttribute("viewBox", "0 0 24 24");
-        svg.append(path);
-        slot.replaceChildren(svg);
-      });
-      const viewport = document.querySelector('meta[name="viewport"]');
-      if (viewport) viewport.content += ", viewport-fit=cover, interactive-widget=resizes-content";
-      const footer = document.querySelector(".app-footer");
-      const main = document.querySelector("#main-content");
-      const small = matchMedia("(max-width: 759px), (max-height: 540px)");
-      function positionFooter() {
-        if (small.matches) main.append(footer);
-        else main.after(footer);
-      }
-      small.addEventListener("change", positionFooter);
-      positionFooter();
     }, { once: true });
   }, origin);
 }
@@ -224,26 +190,6 @@ export function themedStyles(original) {
   --text:#ecf8e8; --muted:#b6ceb8; --accent:#a6ff46; --info:#9bdfa6;
   --signal:#387e49; --shine:#6be399; --mesh:60deg;
 }
-:root[data-palette="2"] {
-  --background:#0d1020; --surface:#151e35; --surface-raised:#20334c;
-  --text:#f0f4ff; --muted:#b8c8e6; --accent:#bcf77c; --info:#7edeea;
-  --signal:#7866bd; --shine:#7edeea; --mesh:-32deg;
-}
-:root[data-palette] {
-  --surface-hover:color-mix(in srgb,var(--signal) 18%,var(--surface-raised));
-  --border:color-mix(in srgb,var(--info) 24%,var(--surface));
-  --edge:color-mix(in srgb,var(--info) 58%,var(--surface));
-  --accent-text:#10210f; --accent-hover:color-mix(in srgb,var(--accent) 78%,white);
-  --section-expanded:color-mix(in srgb,var(--signal) 9%,var(--surface));
-  --section-nested-expanded:var(--surface); --allocation-remaining:var(--edge);
-  --inactive:var(--muted); --danger:#ff9898; --traffic-in:var(--info); --traffic-out:#d3baff;
-  --wash:color-mix(in srgb,var(--signal) 12%,transparent);
-  --glint:color-mix(in srgb,var(--signal) 24%,transparent);
-  --gutter:clamp(12px,3vw,24px);
-  --card:linear-gradient(135deg,var(--surface-raised),var(--surface) 98%);
-  accent-color:var(--accent);
-  scrollbar-color:var(--edge) var(--surface);
-}
 :root[data-palette="3"] {
   color-scheme:light;
   --lemon:#f9f871; --aqua:#c0fdfb; --flamingo:#ff6f91;
@@ -260,43 +206,10 @@ export function themedStyles(original) {
 :root[data-palette="3"] .stat-tile-unknown .stat-icon {color:var(--muted)}
 :root[data-palette="3"] #hive-storage-meter,
 :root[data-palette="3"] #hive-storage-meter::-webkit-progress-bar {background:var(--border)}
-:root[data-palette] body {
-  background:
-    radial-gradient(ellipse at 18% 4%,var(--glint),transparent 49%),
-    radial-gradient(ellipse at 90% 88%,var(--wash),transparent 45%),
-    radial-gradient(circle,var(--glint) 1px,transparent 1.3px) 0 0 / 26px 26px,
-    var(--background);
-  overflow:auto;
-}
-:root[data-palette] .app-frame {
-  background:var(--surface); border-color:var(--border);
-  box-shadow:0 18px 72px #0006;
-  /* Keep the workspace as the only scrolling region until short-screen mode. */
-  grid-template-rows:auto auto minmax(0,1fr) auto;
-}
-@media (min-width:760px) and (min-height:541px) {
-  :root[data-palette] .app-frame {
-    width:min(calc(100% - 38px),900px); height:min(calc(100dvh - 40px),900px);
-    --viewer-frame-limit:900px;
-    border-radius:22px;
-  }
-}
-:root[data-palette] .app-header {
-  grid-template-columns:auto minmax(0,1fr) auto;
-  padding:12px var(--gutter) 0;
-  gap:10px;
-  background:linear-gradient(var(--mesh),var(--wash),transparent 70%);
-}
+:root[data-palette] .app-header {grid-template-columns:auto minmax(0,1fr) auto}
 :root[data-palette] .app-header:has(.connect-icons) {grid-template-columns:auto auto minmax(0,1fr) auto}
-:root[data-palette] .app-header-actions {justify-self:end}
-:root[data-palette] .brand {min-height:44px; font-size:1.25rem; letter-spacing:-.045em}
-:root[data-palette] .app-status {
-  background:color-mix(in srgb,var(--background) 72%,var(--surface));
-  padding-inline:10px; border-radius:12px; font-size:.78rem;
-}
-:root[data-palette] .connection-dot {box-shadow:0 0 0 4px var(--wash)}
-:root[data-palette] .connection-indicator {gap:9px}
-:root[data-palette] .connect-icon {width:44px}
+:root[data-palette="0"] .app-tabs button[aria-selected=true],
+:root[data-palette="1"] .app-tabs button[aria-selected=true] {color:var(--accent)}
 .preview-palettes {
   display:flex; position:relative; justify-self:center; width:max-content;
   background:var(--wash); border-radius:24px;
@@ -331,146 +244,25 @@ export function themedStyles(original) {
   .preview-palettes button::before {forced-color-adjust:none}
   .preview-palettes button[aria-checked=true]::before {outline-color:Highlight}
 }
-:root[data-palette] .app-tabs {gap:5px; padding:10px var(--gutter) 9px}
-:root[data-palette] .app-tabs button {gap:8px; border-radius:11px; font-size:.9rem; border:1px solid transparent}
-:root[data-palette] .app-tabs button[aria-selected=true] {
-  background:linear-gradient(135deg,var(--glint),var(--wash)); border-color:var(--border); color:var(--accent);
-}
-:root[data-palette="2"] .app-tabs button[aria-selected=true] {color:var(--info)}
-:root[data-palette] .tab-icon {display:flex}
-.tab-icon svg {width:20px; height:20px; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.8}
-:root[data-palette] .workspace {padding:18px var(--gutter); line-height:1.5}
-:root[data-palette] .workspace > h1 {font-size:clamp(1.38rem,3.2vw,1.8rem); letter-spacing:-.035em}
-:root[data-palette] .workspace > .muted-note {font-size:.925rem; color:var(--muted)}
-:root[data-palette] #my-pins-guest a {
-  display:flex;align-items:center;gap:7px;width:fit-content;max-width:100%;min-height:44px;
-  font-weight:650;color:var(--accent);text-decoration:none;
-}
-:root[data-palette] #my-pins-guest a::after {content:"→" / "";font-size:1.05rem}
-:root[data-palette] .stat-tile-highlight {background:var(--surface-hover)}
-:root[data-palette] .stat-tile-unknown {background:var(--surface-raised)}
-:root[data-palette] #pin-preview-empty {margin-top:8px}
-:root[data-palette] .site-scroll-area {scrollbar-gutter:stable both-edges; background:linear-gradient(var(--surface),transparent 10rem),color-mix(in srgb,var(--background) 42%,var(--surface))}
-:root[data-palette] :is(.setup-card,.hive-overview,.content-card,.preview-empty,.community-storage-overview,.node-ratio,.moop-access) {
-  background:var(--card); border-color:var(--border); border-radius:14px;
-  box-shadow:inset 0 1px 0 #ffffff08,0 5px 14px #0001;
-}
-:root[data-palette] :is(.hive-art,.setup-card:first-child) {
-  background:radial-gradient(ellipse at 98% 0,var(--glint),transparent 67%),var(--card);
-}
-:root[data-palette] :is(.setup-card,.setup-foot) {color:var(--text)}
-:root[data-palette] .hive-art-outline {fill:var(--surface); stroke:var(--edge)}
-:root[data-palette] .hive-art-shade {fill:var(--surface-raised); stroke:var(--info)}
-:root[data-palette] .hive-art-mid {fill:var(--edge); stroke:var(--info)}
-:root[data-palette] .hive-art-inset {stroke:var(--signal)}
-:root[data-palette] .setup-progress span:not(.done,.current) {background:var(--border)}
-:root[data-palette] :is(button,summary,select,input:not([type=checkbox],[type=radio]),.button,.guide-link) {
-  min-block-size:44px; min-inline-size:44px; max-inline-size:100%; overflow-wrap:anywhere;
-}
-:root[data-palette] .app-header-actions .wallet-button {min-width:44px}
-:root[data-palette] .skip-link:not(:focus-visible) {min-block-size:0;min-inline-size:0}
-:root[data-palette] label:has(input:is([type=checkbox],[type=radio])) {min-height:44px;min-width:44px}
-:root[data-palette] summary {align-content:center}
-:root[data-palette] .button-outline {background-color:var(--surface-raised); border-color:var(--border)}
-:root[data-palette] .button-primary:where(:enabled):not([data-pin-feedback]) {
-  color:var(--accent-text); background:linear-gradient(117deg,var(--action,var(--accent)) 14%,var(--shine)); border-color:transparent;
-}
-:root[data-palette] :is(input,select,textarea) {border-color:var(--edge); caret-color:var(--accent)}
-:root[data-palette] input::placeholder {color:var(--muted)}
-:root[data-palette] :is(input,select,textarea):focus {border-color:var(--accent)}
-:root[data-palette] :focus-visible {outline:3px solid var(--info);outline-offset:2px}
-:root[data-palette] :is(.preview-palettes button,.app-tabs button):focus-visible {outline-offset:-3px}
-:root[data-palette] :is(pre,code,dd,.form-message,.record-note,.request-metadata,.static-viewer,.static-directory button) {overflow-wrap:anywhere; min-width:0}
-:root[data-palette] pre {white-space:pre-wrap}
-:root[data-palette] :is(dialog,#wallet-dropdown,.connect-status-panel) {
-  border-color:var(--edge); color:var(--text); background:var(--surface);
-  max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  overflow:auto; overscroll-behavior:contain;
-}
-:root[data-palette] #wallet-dropdown {max-height:calc(100dvh - var(--wallet-top,48px) - 12px - env(safe-area-inset-bottom))}
-:root[data-palette] dialog::backdrop {background:rgb(3 9 14 / .76)}
+:root[data-palette] .preview-palettes button:focus-visible {outline-offset:-3px}
 @media (hover:hover) {
-  :root[data-palette] :is(.button-outline,.preview-palettes button,.app-tabs button):hover {border-color:var(--info);color:var(--text)}
-  :root[data-palette] .button-primary:enabled:hover {filter:brightness(1.06)}
+  :root[data-palette] .preview-palettes button:hover {border-color:var(--info);color:var(--text)}
 }
 @media (prefers-reduced-motion:no-preference) {
-  :root[data-palette] :is(.button,.app-tabs button,.preview-palettes button) {transition:border-color .14s,box-shadow .14s}
-}
-@media (prefers-reduced-motion:reduce) {
-  :root[data-palette] *, :root[data-palette] *::before, :root[data-palette] *::after {
-    transition:none!important; animation:none!important; scroll-behavior:auto!important;
-  }
-}
-@media (max-width:759px), (max-height:540px) {
-  :root[data-palette] body {padding-inline:env(safe-area-inset-left) env(safe-area-inset-right);place-items:start center}
-  :root[data-palette] .app-frame {
-    width:min(100%,900px);height:100dvh;border:0;border-radius:0;
-    grid-template-rows:auto minmax(0,1fr) auto;
-  }
+  :root[data-palette] .preview-palettes button {transition:border-color .14s,box-shadow .14s}
 }
 @media (max-width:759px) {
-  :root[data-palette] .app-header,:root[data-palette] .app-header:has(.connect-icons) {
-    grid-template-columns:minmax(0,1fr) auto auto;
-    padding:max(6px,env(safe-area-inset-top)) var(--gutter) 0;gap:5px;
-  }
-  :root[data-palette] .app-header-actions {grid-column:3;grid-row:1}
-  :root[data-palette] .connect-icons {grid-column:2;grid-row:1;padding:0}
+  :root[data-palette] .app-header,:root[data-palette] .app-header:has(.connect-icons) {grid-template-columns:minmax(0,1fr) auto auto}
   :root[data-palette] .preview-palettes {grid-column:1/-1;grid-row:2}
-  :root[data-palette] .app-header .wallet-button {width:auto;max-width:36vw}
-  :root[data-palette] .app-header:has(.connect-icons) .wallet-button {width:44px}
-  :root[data-palette] .app-header:has(.connect-icons) #wallet-button-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-}
-@media (max-width:759px), (max-height:540px) {
-  :root[data-palette] .app-status {padding-inline:7px;font-size:.75rem}
-  :root[data-palette] .site-scroll-area {grid-row:2;scrollbar-gutter:auto;min-width:0}
-  :root[data-palette] #toast-stack {grid-row:2}
-  :root[data-palette] .app-footer {padding-inline:var(--gutter);flex-wrap:wrap}
-  :root[data-palette] .app-tabs {
-    grid-row:3;background:var(--surface);border-top:1px solid var(--border);border-bottom:0;
-    padding:5px 7px calc(5px + env(safe-area-inset-bottom));gap:3px;
-  }
-  :root[data-palette] .app-tabs button {flex-direction:column;gap:3px;font-size:.775rem;line-height:1.2;min-height:52px}
-  :root[data-palette] .app-tabs .control-tip {display:none}
-  :root[data-palette] .workspace {padding-block:13px}
-  :root[data-palette] .workspace > h1 {text-wrap:balance}
-  :root[data-palette] .app-header:not(:has(.connect-icons)) .app-status {grid-template-columns:minmax(0,.65fr) minmax(0,1fr)}
-  :root[data-palette] .app-status .storage-indicator {font-size:.73rem}
-  :root[data-palette] :is(input,textarea,select) {font-size:max(1rem,16px)}
-  :root[data-palette] .app-footer button {padding-inline:7px}
 }
 @media (min-width:390px) and (max-width:759px) {
   :root[data-palette] .app-header:not(:has(.connect-icons)) {grid-template-columns:minmax(0,auto) minmax(176px,1fr) auto;column-gap:4px}
   :root[data-palette] .app-header:not(:has(.connect-icons)) .preview-palettes {grid-column:2;grid-row:1}
 }
-@media (max-width:504px) {
-  :root[data-palette] .app-header .wallet-button {width:44px}
-  :root[data-palette] #wallet-button-label {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  :root[data-palette] .brand {font-size:1rem}
-  :root[data-palette] .brand-name {gap:3px}
-}
-@media (min-width:390px) and (max-width:414px) {
-  :root[data-palette] .brand img {width:25px;height:25px}
-}
 @media (max-width:429px) {
   :root[data-palette] .app-header:has(.connect-icons) {grid-template-columns:minmax(0,1fr) auto}
   :root[data-palette] .app-header:has(.connect-icons) .preview-palettes {grid-column:2;grid-row:1}
   :root[data-palette] .app-header:has(.connect-icons) .preview-palettes button span {top:calc(100% + 50px)}
-  :root[data-palette] .app-header:has(.connect-icons) .connect-icons {grid-column:1/-1;grid-row:2;justify-self:start}
-  :root[data-palette] .app-header:has(.connect-icons) .app-header-actions {grid-column:2;grid-row:2}
-}
-@media (max-height:540px) {
-  :root[data-palette] .app-header {padding-top:max(5px,env(safe-area-inset-top));row-gap:4px}
-  :root[data-palette] body,:root[data-palette] .app-frame {height:auto;min-height:100dvh}
-  :root[data-palette] .app-frame {grid-template-rows:auto minmax(0,1fr) auto;overflow:visible}
-  :root[data-palette] .site-scroll-area {overflow:visible}
-  :root[data-palette] .app-tabs {position:sticky;bottom:0;z-index:4}
-  :root[data-palette] .app-tabs button {flex-direction:row;min-height:44px;flex-wrap:wrap}
-  :root[data-palette] .app-header .app-status {max-width:100%}
-  :root[data-palette] {scroll-padding-block:10px 78px}
-  :root[data-palette] :is(input,textarea,select) {scroll-margin-block:14px 80px}
-}
-@media (min-width:760px) and (max-width:960px) {
-  :root[data-palette] .app-header:has(.connect-icons) .wallet-button {width:96px}
 }
 /* Bloom uses aqua for the workspace, lemon for selection and pink for actions. */
 :root[data-palette="3"] body {

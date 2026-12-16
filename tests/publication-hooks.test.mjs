@@ -151,8 +151,8 @@ test("publication denies unsupported paths, disguised binary content and embedde
 
 test("publication setup is repeatable in a disposable folder and never replaces an unrelated hook", async t => {
   const {common,put} = await repository(t);
-  const sources = new Map(["publication-hooks.mjs","release.mjs","pages.mjs"].map(n=>[n,bytes("// fixture\n")]));
-  assert.equal(await setupPlan(common,sources),5);
+  const sources = new Map(["publication-hooks.mjs","release.mjs","pages.mjs","pages-distribution.mjs"].map(n=>[n,bytes("// fixture\n")]));
+  assert.equal(await setupPlan(common,sources),6);
   assert.equal(await setupPlan(common,sources,true),0);
   assert.equal(await setupPlan(common,sources,true),0);
   await put("hooks/pre-push","unrelated");
@@ -166,7 +166,7 @@ test("installed copies in a disposable repository enforce pre-commit and pre-pus
     return t.skip("Needs the approved local hook runtime");
   const { common, root, index, base, request, revision, put } = await repository(t);
   const sources = new Map();
-  for (const name of ["publication-hooks.mjs", "release.mjs", "pages.mjs"])
+  for (const name of ["publication-hooks.mjs", "release.mjs", "pages.mjs", "pages-distribution.mjs"])
     sources.set(name, await readFile(new URL("../tools/" + name, import.meta.url)));
   await setupPlan(common, sources, true);
   const run = (program, args, input) => {
@@ -187,6 +187,6 @@ test("installed copies in a disposable repository enforce pre-commit and pre-pus
     assert.equal(run(bash, ["--noprofile","--norc",".git/hooks/pre-push","origin",url],request(head))===0,allow);
   }
   await index("app.js","ordinary");
-  await put("hooks/pinhive-v1/publication-hooks.mjs","// changed");
+  await put("hooks/pinhive-v1/pages-distribution.mjs","// changed");
   assert.notEqual(commitCheck(),0);
 });

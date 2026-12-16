@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' http://127.0.0.1:8787 https://ipfs.io https://gateway.pinata.cloud https://*.ipfs.dweb.link; form-action 'self'">
   <meta name="referrer" content="no-referrer">
-  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#0b1517">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0d1020">
   <meta name="description" content="Prepare signed IPFS pin requests, share community feeds, and volunteer storage.">
   <title>PinHive</title>
   <link rel="icon" type="image/png" sizes="128x128" href="images/pin_hive_logo_128.png">
@@ -51,19 +51,19 @@
     </header>
     <div class="app-tabs" role="tablist" aria-label="Main navigation">
       <button id="pin-tab" type="button" role="tab" aria-controls="pin-workspace" aria-selected="true" aria-describedby="pin-tip" data-workspace="pin">
-        <span class="tab-icon" aria-hidden="true">⌖</span><span>Pin</span>
+        <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3h8l-1 7 3 3v2H6v-2l3-3zM12 15v6"/></svg></span><span>Pin</span>
         <span id="pin-tip" class="control-tip" aria-hidden="true">Preserve content on IPFS</span>
       </button>
       <button id="explore-tab" type="button" role="tab" aria-controls="community-feeds" aria-selected="false" aria-describedby="explore-tip" tabindex="-1" data-workspace="explore">
-        <span class="tab-icon" aria-hidden="true">⌕</span><span>Explore</span>
+        <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.5 10.5a9 9 0 1 1-9-8 9 9 0 0 1 9 8ZM16 7l-3 6-6 3 3-6z"/></svg></span><span>Explore</span>
         <span id="explore-tip" class="control-tip" aria-hidden="true">Discover community content</span>
       </button>
       <button id="my-hive-tab" type="button" role="tab" aria-controls="my-hive-workspace" aria-selected="false" aria-describedby="my-hive-tip" tabindex="-1" data-workspace="my-hive">
-        <span class="tab-icon" aria-hidden="true">⬡</span><span>My Hive</span>
+        <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg></span><span>My Hive</span>
         <span id="my-hive-tip" class="control-tip" aria-hidden="true">Manage your pins and requests</span>
       </button>
       <button id="storage-tab" type="button" role="tab" aria-controls="volunteer" aria-selected="false" aria-describedby="storage-tip" tabindex="-1" data-workspace="storage">
-        <span class="tab-icon" aria-hidden="true">▤</span><span>Storage</span>
+        <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6Q3 3 12 3t9 3v12q0 3-9 3t-9-3zM3 6q0 3 9 3t9-3M3 12q0 3 9 3t9-3"/></svg></span><span>Storage</span>
         <span id="storage-tip" class="control-tip" aria-hidden="true">View community and personal storage</span>
       </button>
     </div>
@@ -513,7 +513,7 @@
         </div>
         <section id="my-pins" role="tabpanel" aria-labelledby="hive-pins-label">
           <h2 class="sr-only">My Pins</h2>
-          <p id="my-pins-guest" class="record-note guest-key" hidden>My Pins shows a dash until you share a local reading. Requests and publications count items saved in this browser. <a href="#explore">Browse public requests</a> without a wallet.</p>
+          <p id="my-pins-guest" class="record-note guest-key" hidden>My Pins shows a dash until you share a local reading. Requests and publications count items saved in this browser. <a href="#explore">Browse public requests without a wallet</a></p>
           <!-- LOCAL ONLY -->
           <template id="node-setup-template">
             <details class="guest-setup">

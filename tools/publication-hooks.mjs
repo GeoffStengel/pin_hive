@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertNoPrivateReleasePaths, primary } from "./release.mjs";
 import { loadReviewSite, requireDeployment, verifyDevelopment, verifyGitSnapshot,
-  verifyPagesWorktree, verifyParents } from "./pages.mjs";
+  verifyPagesWorktree, verifyParents, verifyStaticHook } from "./pages.mjs";
 
 const self = fileURLToPath(import.meta.url);
 const approvedRemote = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)GeoffStengel\/pin_hive(?:\.git)?$/i;
@@ -173,14 +173,14 @@ function outgoing(state, args, input) {
 // A separate owner-reviewed revision must name a production release here AND
 // independently allow it in pages.mjs. No CLI, worktree file or env override.
 const selection = null;
+const staticSelections = Object.freeze([]);
 async function verifyPages(state, staged, base) {
   const { development, local, head } = state;
-  requireSafe(selection && selection.target === "production" && selection.profile === primary);
+  requireSafe(staticSelections.length ? !selection :
+    selection && selection.target === "production" && selection.profile === primary);
   // A retired approval must not survive in an old local installation.
   for (const file of modules)
     requireSafe((await readFile(join(dirname(self), file))).equals(await readFile(join(development, "tools", file))));
-  const { version, sha256, target, profile, rollback } = selection;
-  requireDeployment(target, profile, version, sha256, rollback);
   const tree = decode(git(local, staged ? ["ls-files", "--stage", "-z"] : ["ls-tree", "-rz", head]));
   if (!staged) verifyParents(line(local, "rev-list", "--parents", "-n", "1", head), {head, remote:base});
   // Never let the Pages hook's index or repository environment select master files.
@@ -188,6 +188,10 @@ async function verifyPages(state, staged, base) {
   await verifyDevelopment(development);
   const worktree = await verifyPagesWorktree(development, local);
   requireSafe(worktree.head === head && worktree.remote === (staged ? head : base));
+  if (staticSelections.length)
+    return verifyStaticHook(development, local, staged ? head : base, tree, staged, staticSelections);
+  const { version, sha256, target, profile, rollback } = selection;
+  requireDeployment(target, profile, version, sha256, rollback);
   const files = await loadReviewSite(development, version, sha256, { target, profile, rollback });
   verifyGitSnapshot(tree, files, worktree.format, staged);
 }
@@ -209,7 +213,7 @@ async function metadata(path) {
 }
 const runtime = "connect/.build/67307f9192097c41/runtime/node.exe";
 const runtimeHash = "0f5adbd4ce3862a1e2105a32f0eeef8343ce57292547ca2e41b2f82ffb86dc73";
-const modules = ["publication-hooks.mjs", "release.mjs", "pages.mjs"];
+const modules = ["publication-hooks.mjs", "release.mjs", "pages.mjs", "pages-distribution.mjs"];
 
 function wrappers(hashes, folder) {
   // Relative to the shared hooks folder even when Git runs from the Pages tree.
@@ -229,13 +233,20 @@ function wrappers(hashes, folder) {
   ].join("\n"))]);
 }
 
+export function hookArtifacts(common, sources) {
+  const folder = join(common, "hooks");
+  const bundle = join(folder, "pinhive-v1");
+  const entries = modules.map(file => [join(bundle, file), sources.get(file)]);
+  const scripts = wrappers(new Map(modules.map(file => [file, digest(sources.get(file))])), folder);
+  entries.push(...scripts.map(([name, data]) => [join(folder, name), data]));
+  return entries;
+}
+
 export async function setupPlan(common, sources, install = false) {
   const folder = join(common, "hooks");
   const bundle = join(folder, "pinhive-v1");
   requireSafe((await lstat(folder)).isDirectory());
-  const entries = modules.map(file => [join(bundle, file), sources.get(file)]);
-  const scripts = wrappers(new Map(modules.map(file => [file, digest(sources.get(file))])), folder);
-  entries.push(...scripts.map(([name, data]) => [join(folder, name), data]));
+  const entries = hookArtifacts(common, sources);
   const prior = await metadata(bundle);
   if (prior) requireSafe(prior.isDirectory());
   const missing = [];
@@ -243,7 +254,7 @@ export async function setupPlan(common, sources, install = false) {
     const stat = await metadata(path);
     if (!stat) missing.push([path, bytes]);
     else {
-      requireSafe(stat.isFile() && (await readFile(path)).equals(bytes));
+      requireSafe(stat.isFile() && stat.nlink === 1 && (await readFile(path)).equals(bytes));
       if (dirname(path) === folder) await access(path, 1);
     }
   }
@@ -257,17 +268,26 @@ export async function setupPlan(common, sources, install = false) {
   return missing.length;
 }
 
+async function installation(root, install) {
+  const state = await checkout(root);
+  requireSafe(!state.pages && self === join(state.development, "tools", "publication-hooks.mjs"));
+  const node = join(state.development, runtime);
+  requireSafe(await realpath(node) === await realpath(process.execPath) && digest(await readFile(node)) === runtimeHash);
+  const sources = new Map();
+  for (const file of modules) sources.set(file, await readFile(join(dirname(self), file)));
+  requireSafe(await setupPlan(state.common, sources, install) === 0);
+}
+
+export async function verifyInstallation(root, grant) {
+  requireSafe(!selection && staticSelections.includes(grant));
+  await installation(root, false);
+}
+
 async function main([command, ...args]) {
   if (command === "check" || command === "install") {
     requireSafe(!args.length);
-    const state = await checkout(process.cwd());
-    requireSafe(!state.pages && self === join(state.development, "tools", "publication-hooks.mjs"));
-    const node = join(state.development, runtime);
-    requireSafe(await realpath(node) === await realpath(process.execPath) && digest(await readFile(node)) === runtimeHash);
-    const sources = new Map();
-    for (const file of modules) sources.set(file, await readFile(join(dirname(self), file)));
-    const pending = await setupPlan(state.common, sources, command === "install");
-    console.log(pending ? "Hooks pending owner activation." : "Both hook files and reviewed module copies match.");
+    await installation(process.cwd(), command === "install");
+    console.log("Both hook files and reviewed module copies match.");
     return;
   }
   let input = Buffer.alloc(0);

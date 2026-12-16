@@ -2,8 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCipheriv, createDecipheriv, createHash, createHmac, generateKeyPairSync, sign, timingSafeEqual } from "node:crypto";
 import { compareInspection, compareInstalledState, compareUnsignedBuilds, compareDownloadChannels,
-  reviewPayloadInputs, verifyReleaseRecord } from "../packaging/release-record.mjs";
-import { readFile, readdir } from "node:fs/promises";
+  reviewPayloadInputs, verifyReleaseRecord, verifyInstallerFile, reviewDownloadPanel,
+  bindInstallerCheck } from "../packaging/release-record.mjs";
+import { readFile, readdir, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { block, parent } from "../../tests/viewer-fixture.mjs";
 
 test("release input pins agree on the retained runtime and original project license", async () => {
@@ -153,7 +156,7 @@ test("private package pins the exact compatibility matrix, recovery implementati
     const changed = rows.map(row => row.path === path ? { ...row, sha256: "0".repeat(64) } : row);
     await assert.rejects(windowsPlan(changed), /Unreviewed Connect source inputs/, path);
   }
-  assert.equal(plan.assembly, "0.9.37.49");
+  assert.equal(plan.assembly, "0.9.38.49");
   assert.equal(plan.windowsX64.ownerLocalExportQualified, false);
   assert.equal(plan.windowsX64.cacheGrantEnforcesOffline, false);
   assert.equal(plan.windowsX64.ownerImportQualified, false);
@@ -301,6 +304,113 @@ test("valid record only qualifies metadata and exact bytes", async () => {
     assert.equal(result[field], valid[field]);
   }
 });
+test("saved installer check pins exact public key, filename, bytes and floor without wallet access", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "pinhive-release-test-"));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const path = join(dir, valid.url.split("/").at(-1));
+  const record = Buffer.from(JSON.stringify(valid));
+  const options = { record, signature:sign(null, record, privateKey), publicKey, trust, floor, now, clock:()=>now };
+  // Inert text only. Never create a package or invoke the OS installer.
+  await writeFile(path, source, {flag:"wx"});
+  assert.equal((await verifyInstallerFile(path, options)).requiresWindowsVerification, true);
+  await assert.rejects(verifyInstallerFile(path, {...options, floor:{version:valid.version, sequence:valid.sequence}}));
+  const other = generateKeyPairSync("ed25519");
+  const inconsistent = {type:"public", asymmetricKeyType:"ed25519", key:other.publicKey,
+    export:options=>publicKey.export(options)};
+  await assert.rejects(verifyInstallerFile(path, {...options, publicKey:inconsistent,
+    signature:sign(null, record, other.privateKey)}));
+  const wrong = join(dir, "renamed.txt");
+  await writeFile(wrong, source);
+  await assert.rejects(verifyInstallerFile(wrong, options));
+  await writeFile(path, Buffer.alloc(source.length));
+  await assert.rejects(verifyInstallerFile(path, {...options, source:[source]}));
+});
+
+async function downloadFixture(time = now) {
+  const repo = "GeoffStengel/pin_hive";
+  const publisher = "CN=Fixture & <offline>";
+  const url = valid.url.replace(trust.repository, repo);
+  const pins = {...trust, repository:repo, publisher};
+  const record = await check({url, publisher, issued:time-1000, expires:time+60000}, {trust:pins, now:time, clock:()=>time});
+  const { rows, text } = await stagingFixture();
+  const staging = reviewPayloadInputs(rows, Buffer.from(text), sha(text));
+  const policy = {...pins, signerSha256:sha("fixture"), manifestSha256:staging.manifestSha256,
+    payloadSha256:staging.payloadSha256, projectLicenseSha256:staging.projectLicenseSha256, reviewedSumsSha256:sha(text)};
+  const report = {...record, ...policy, stage:"signature-manifest-payload-only", installAuthorized:false};
+  const review = compareInspection(record, report, policy, floor, time, staging);
+  const copies = [{location:url, bytes:Buffer.from(source)}, {
+    location:"https://pinhive.xyz/downloads/connect-v" + valid.version + "/" + url.split("/").at(-1),
+    bytes:Buffer.from(source)}];
+  const html = await readFile(new URL("../../index.html", import.meta.url),"utf8");
+  return {html, review, copies, policy, url};
+}
+
+test("offline download panel requires live review provenance and separate exact channel bytes", async () => {
+  const {html, review, copies, policy, url} = await downloadFixture();
+  const render = (data = copies, proof = review, time = now) => reviewDownloadPanel(html, proof, data, policy, floor, time);
+  const result = render();
+  assert.equal(result.publicationApproved, false);
+  assert.equal(result.installAuthorized, false);
+  assert.equal(result.url, url);
+  assert.ok(result.panel.includes(valid.version) && result.panel.includes(source.length + " bytes") &&
+    result.panel.replaceAll("<wbr>", "").includes(valid.sha256));
+  assert.ok(result.panel.includes("&amp; &lt;offline&gt;") && !result.panel.includes("<offline>"));
+  assert.throws(()=>render(copies, {...review}));
+  assert.throws(()=>render(copies.slice(1)));
+  assert.throws(()=>render(copies, review, now + 60000));
+  copies[0].bytes[0] ^= 1;
+  assert.throws(()=>render());
+});
+
+if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the exact review link with synthetic intercepted content only", async t => {
+  const {chromium} = await import("playwright-core");
+  const time = Date.now();
+  const {html, review, copies, policy, url} = await downloadFixture(time);
+  const {panel, proof} = reviewDownloadPanel(html, review, copies, policy, floor, time);
+  const browser = await chromium.launch({channel:"msedge", chromiumSandbox:true, args:[
+    "--disable-background-networking","--disable-component-update","--disable-sync","--disable-extensions",
+    "--host-resolver-rules=MAP * ~NOTFOUND"]});
+  t.after(()=>browser.close());
+  const context = await browser.newContext({serviceWorkers:"block", offline:true, acceptDownloads:false});
+  const seen = [];
+  await context.route("**/*", async route => {
+    const request = route.request();
+    if (request.url() === "https://preview.invalid/") return route.fulfill({contentType:"text/html", body:"<!doctype html>"});
+    if (request.url() !== url || request.method() !== "GET") return route.abort();
+    seen.push([request.url(),request.headers().referer]);
+    await route.fulfill({status:200, contentType:"text/plain", body:source});
+  });
+  const page = await context.newPage();
+  const css = await readFile(new URL("../../css/style.css",import.meta.url),"utf8");
+  await page.goto("https://preview.invalid/");
+  const setup = async evidence => {
+    await page.setContent('<!doctype html><style>' + css + '</style><main>' + panel + '</main>');
+    await page.evaluate(bindInstallerCheck, {proof:evidence, root, recordSha256:proof.recordSha256});
+  };
+  const choose = async buffer => page.locator("#installer-file").setInputFiles({
+    name:url.split("/").at(-1), mimeType:"application/octet-stream", buffer});
+  const wait = async prefix => page.waitForFunction(value =>
+    document.getElementById("installer-check").textContent.startsWith(value), prefix, {timeout:4000});
+  await setup({...proof, signature:Buffer.alloc(64).toString("base64")});
+  await choose(source);
+  await wait("Unable");
+  await setup(proof);
+  await choose(source);
+  await wait("Publisher signature");
+  await choose(Buffer.alloc(source.length));
+  await wait("Unable");
+  assert.equal(await page.evaluate(()=>window.ethereum === undefined),true);
+  const link = page.getByRole("link",{name:"Review Windows download"});
+  assert.equal(await link.getAttribute("href"),url);
+  for (const width of [320,390,768,1440]) {
+    await page.setViewportSize({width,height:844});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+  }
+  const [response] = await Promise.all([page.waitForResponse(url), link.click()]);
+  assert.equal(sha(await response.body()),valid.sha256);
+  assert.deepEqual(seen,[[url,undefined]]);
+});
+
 test("manual update rehearsal binds both reports and rechecks rollback and withdrawal", async () => {
   const record = await check({}, { clock: () => now });
   const { rows, text } = await stagingFixture();
