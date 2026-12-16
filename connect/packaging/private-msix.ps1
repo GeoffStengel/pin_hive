@@ -1,6 +1,6 @@
 #Requires -Version 7.4
 param([switch]$Repeat, [switch]$ResourceCandidate, [switch]$LicensedCandidate, [string]$VerifyOnly, [string]$InspectSigned,
-  [switch]$OperationalCandidate, [switch]$PrepareReview, [string]$RuntimeDistribution,
+  [switch]$OperationalCandidate, [switch]$PrepareReview, [switch]$SigningInput, [string]$RuntimeDistribution,
   [string]$CandidateLauncherSha256, [string]$CandidateObserverSha256,
   [string]$CandidateWebsiteSha256, [string]$CandidateOperationsSha256, [string]$CandidateContainerSha256,
   [long]$PackageBytes, [long]$RecordExpiresMs,
@@ -10,7 +10,8 @@ $ErrorActionPreference = 'Stop'
 if (($PSBoundParameters.ContainsKey('InspectSigned') -and !$InspectSigned) -or
     ($PSBoundParameters.ContainsKey('VerifyOnly') -and !$VerifyOnly)) { throw 'Missing package path' }
 if (($Repeat -and ($VerifyOnly -or $InspectSigned)) -or ($VerifyOnly -and $InspectSigned)) { throw 'Choose one operation' }
-if (!$InspectSigned -and ($PackageSha256 -or $SignerSha256 -or $ManifestSha256 -or $PayloadSha256 -or $ProjectLicenseSha256 -or $Identity -or $Publisher -or $Version -or
+if (!$InspectSigned -and ($PackageSha256 -or $SignerSha256 -or $ProjectLicenseSha256 -or
+    (!$SigningInput -and ($ManifestSha256 -or $PayloadSha256 -or $Identity -or $Publisher -or $Version)) -or
     $PSBoundParameters.ContainsKey('PackageBytes') -or $PSBoundParameters.ContainsKey('RecordExpiresMs'))) {
   throw 'Signing inputs require InspectSigned'
 }
@@ -20,27 +21,41 @@ $workspace = (Resolve-Path (Join-Path $connect '../../..')).Path
 if (($InspectSigned -and ($ResourceCandidate -or $LicensedCandidate)) -or ($ResourceCandidate -and $LicensedCandidate)) {
   throw 'Choose exactly one private or signed profile'
 }
-if ($OperationalCandidate) {
+if ($SigningInput) {
+  if ($OperationalCandidate -or $LicensedCandidate -or $ResourceCandidate -or $PrepareReview -or $InspectSigned -or
+      (!$Repeat -and !$VerifyOnly)) { throw 'Choose a separate release input comparison' }
+  if ($Identity -cnotmatch '\A[A-Za-z0-9.-]{3,50}\z' -or $Identity -match 'lab' -or
+      $Publisher -cnotmatch '\ACN=[^\r\n]+\z' -or $Publisher -match 'placeholder|[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069\ufffe\uffff]' -or
+      $Publisher.Length -gt 8192 -or $Version -cnotmatch '\A(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){3}\z' -or
+      @($Version.Split('.') | Where-Object { [int]$_ -gt 65535 }).Count -or
+      [version]$Version -le [version]'0.9.38.49') { throw 'Missing future release identity' }
+  foreach ($pin in $ManifestSha256,$PayloadSha256) {
+    if ($pin -cnotmatch '\A[0-9a-f]{64}\z') { throw 'Missing independent release inventory' }
+  }
+}
+if ($OperationalCandidate -or $SigningInput) {
   if ($ResourceCandidate -or $LicensedCandidate -or $InspectSigned -or
-      ($VerifyOnly -and $PrepareReview) -or (!$VerifyOnly -and !($PrepareReview -and $Repeat))) {
+      ($VerifyOnly -and $PrepareReview) -or (!$VerifyOnly -and !(($PrepareReview -or $SigningInput) -and $Repeat))) {
     throw 'Select a repeated private preparation or a separately pinned verification'
   }
   foreach ($pin in @($CandidateLauncherSha256,$CandidateObserverSha256,$CandidateWebsiteSha256,$CandidateOperationsSha256)) {
     if ($pin -cnotmatch '\A[0-9A-Fa-f]{64}\z') { throw 'Missing independent operational input digest' }
   }
   if (($VerifyOnly -and $CandidateContainerSha256 -cnotmatch '\A[0-9A-Fa-f]{64}\z') -or
-      ($PrepareReview -and $CandidateContainerSha256)) { throw 'VerifyOnly requires the reviewed container digest' }
+      (!$VerifyOnly -and $CandidateContainerSha256)) { throw 'VerifyOnly requires the reviewed container digest' }
 } elseif ($PrepareReview -or @($PSBoundParameters.Keys -like 'Candidate*').Count) {
   throw 'Operational input requires the private operational profile'
 }
 $buildId = if ($LicensedCandidate) { '43c3fd6662f9ccc2' } elseif ($ResourceCandidate) { '3aa12dc12e1b3118' } else { 'ba82539d9479de3e' }
 $labVersion = if ($LicensedCandidate) { '0.9.32.40' } else { '0.9.31.40' }
-if ($OperationalCandidate) {
+if ($OperationalCandidate -or $SigningInput) {
   $buildId = $CandidateLauncherSha256.Substring(0,16).ToLowerInvariant()
+  if ($SigningInput -and $buildId -in @('114522d8e74855a7','42c8a0e6fb43d62b')) { throw 'Private launcher' }
   if ($PrepareReview -and $buildId -ceq '114522d8e74855a7') {
     throw 'Historical .49 application cannot be staged as a new candidate'
   }
   $labVersion = '0.9.38.49'
+  if ($SigningInput) { $labVersion = $Version }
 }
 $app = Join-Path $connect ".build/$buildId"
 $art = Join-Path $workspace 'PinHive-Connect-Stage13-disposable/window'
@@ -77,7 +92,7 @@ if ($LicensedCandidate) {
   $expected['notices/PinHive-LICENSE.txt'] = $licensePin
   $expected['notices/ATTRIBUTION.txt'] = $attributionPin
 }
-if ($OperationalCandidate) {
+if ($OperationalCandidate -or $SigningInput) {
   $expected['PinHiveConnect.exe'] = $CandidateLauncherSha256.ToUpperInvariant()
   $expected['observer.cjs'] = $CandidateObserverSha256.ToUpperInvariant()
   $expected['website.cjs'] = $CandidateWebsiteSha256.ToUpperInvariant()
@@ -114,8 +129,25 @@ if ($OperationalCandidate) {
     Replace('(Private Lab)','(Private Operations)').
     Replace('Read-only local node status.', 'Private node checks only. Content operations disabled.')
 }
+if ($SigningInput) {
+  # Independent of the Node generator. Compare both exact digests before SDK use.
+  $escaped = $Publisher.Replace('&','&amp;').Replace('"','&quot;').Replace('<','&lt;').Replace('>','&gt;')
+  $manifest = $manifest.Replace('PinHive.Connect.Stage40.Lab',$Identity).
+    Replace('PinHive Connect (Private Lab)','PinHive Connect').
+    Replace('Read-only local node status.', 'Connect to your local IPFS node.').
+    Replace('CN=PinHive Connect Experimental Placeholder','PinHive Connect Experimental Placeholder').
+    Replace('PinHive Connect Experimental Placeholder',$escaped)
+}
 $manifestBytes = [Text.Encoding]::UTF8.GetBytes($manifest.Replace("`r`n","`n"))
 $expected['AppxManifest.xml'] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($manifestBytes))
+if ($SigningInput) {
+  [string[]]$orderedPaths = @($expected.Keys)
+  [Array]::Sort($orderedPaths, [StringComparer]::Ordinal)
+  $rows = foreach ($entry in $orderedPaths) { $expected[$entry].ToLowerInvariant() + '  ' + $entry + "`n" }
+  $computed = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($rows -join '')))
+  if ($orderedPaths.Count -ne 13 -or $ManifestSha256 -cne $expected['AppxManifest.xml'].ToLowerInvariant() -or
+      $computed.ToLowerInvariant() -cne $PayloadSha256) { throw 'Wrong operational release inputs' }
+}
 function Assert-PlainPath([string]$path) {
   $item = Get-Item -Force -LiteralPath $path
   while ($item) {
@@ -176,6 +208,8 @@ function Test-LabArchive([string]$path, [switch]$TamperProbe, [switch]$SignedCan
           if ($remaining -or $stream.ReadByte() -ne -1) { throw 'Truncated block map' }
           $digest = $whole.GetHashAndReset()
           $hex = [Convert]::ToHexString($digest)
+          if ($SignedCandidate -and $name -ceq 'PinHiveConnect.exe' -and
+              $hex.Substring(0,16) -in @('114522D8E74855A7','42C8A0E6FB43D62B')) { throw 'Private launcher' }
           if ((!$SignedCandidate -or $name.StartsWith('notices/') -or $name -ceq 'runtime/node.exe') -and
               $hex -cne $expected[$name]) { throw "Payload mismatch: $name" }
           $inventory.Add($name, $hex.ToLowerInvariant())
@@ -198,7 +232,7 @@ function Test-LabArchive([string]$path, [switch]$TamperProbe, [switch]$SignedCan
 $containerHash = '6DB7229201EA97380F35CC41FFFBA913FCBC8ADEADA1B25713AA113EED280BD1'
 if ($ResourceCandidate) { $containerHash = '05E310BFBFE59078E700B00CB539C355F2FD582C64CC60C9B3094F758016412B' }
 if ($LicensedCandidate) { $containerHash = 'DE948D23D2A8B50A730F58DDF30C493C73ECAED22F7AFD195ED8F9104C44D564' }
-if ($OperationalCandidate -and $VerifyOnly) { $containerHash = $CandidateContainerSha256.ToUpperInvariant() }
+if (($OperationalCandidate -or $SigningInput) -and $VerifyOnly) { $containerHash = $CandidateContainerSha256.ToUpperInvariant() }
 if ($VerifyOnly) {
   $VerifyOnly = (Resolve-Path -LiteralPath $VerifyOnly).Path
   Assert-PlainPath $VerifyOnly
@@ -227,7 +261,16 @@ if ($InspectSigned) {
   $expected['notices/Vendor-LICENSES.txt'] = '6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D'
   $expected['notices/PinHive-LICENSE.txt'] = $licensePin
   $expected['notices/ATTRIBUTION.txt'] = $attributionPin
-  if ($Version -cin @('0.9.37.41','0.9.37.42','0.9.37.43','0.9.37.44','0.9.37.45','0.9.37.46','0.9.37.47','0.9.37.48','0.9.37.49')) { $expected['operations.cjs'] = '' }
+  # Never classify a future signed payload as a legacy workerless application.
+  # Preserve historical inspection only. The current private lab is ineligible.
+  if ([version]$Version -gt [version]'0.9.38.49') {
+    $expected['operations.cjs'] = ''
+    $expected['notices/Vendor-LICENSES.txt'] = 'C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D'
+  } elseif ([version]$Version -gt [version]'0.9.37.49') {
+    throw 'No signed profile for this private version'
+  } elseif ([version]$Version -ge [version]'0.9.37.41') {
+    $expected['operations.cjs'] = ''
+  }
   function Assert-ReleaseWindow {
     $time = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if ($time -lt $startedAt -or $time -ge $RecordExpiresMs -or
@@ -319,7 +362,10 @@ foreach ($name in $expected.Keys) {
   Assert-Hash $path $expected[$name]
   $inputs[$name] = $path
 }
-if ($OperationalCandidate) {
+if ($SigningInput) {
+  $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($inputs['PinHiveConnect.exe'])
+  if ($info.FileVersion -cne $Version -or $info.Comments -cne 'PinHive Connect') { throw 'Release launcher required' }
+} elseif ($OperationalCandidate) {
   $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($inputs['PinHiveConnect.exe'])
   if ($info.FileVersion -cne $labVersion -or $info.Comments -cne 'Private operational acceptance only') {
     throw 'Private operational launcher required'
@@ -344,7 +390,8 @@ for ($pass=1; $pass -le $passes; $pass++) {
   $raw += $output
 }
 $package = Join-Path $work "PinHive-Connect-$labVersion-private-unsigned-x64.msix"
-$layout = if ($OperationalCandidate) { 'operations' } elseif ($LicensedCandidate) { 'licensed' } else { 'original' }
+if ($SigningInput) { $package = Join-Path $work "PinHive-Connect-$Version-for-signing-x64.msix" }
+$layout = if ($OperationalCandidate -or $SigningInput) { 'operations' } elseif ($LicensedCandidate) { 'licensed' } else { 'original' }
 $runtimeLock = [IO.File]::OpenRead($node)
 try {
   Assert-Hash $node $expected['runtime/node.exe']
@@ -357,7 +404,7 @@ try {
 if ($LASTEXITCODE -or $hash -cnotmatch '^[A-F0-9]{64}$') { throw 'Normalization failed' }
 # Only a first private double pack may produce a new review digest.
 # VerifyOnly still requires a separately supplied, previously reviewed pin.
-if ($OperationalCandidate -and $PrepareReview) { $containerHash = $hash }
+if (($OperationalCandidate -and $PrepareReview) -or $SigningInput) { $containerHash = $hash }
 Assert-PlainPath $package
 $packageLock = [IO.File]::OpenRead($package)
 try {
@@ -376,6 +423,11 @@ $receipt = [ordered]@{purpose='private read-only rehearsal'; publicRelease=$fals
   packs=$passes; verified=$verified; payload=$expected; tools=$tools}
 if ($OperationalCandidate) {
   $receipt.purpose = 'private operational candidate awaiting independent review'
+  $receipt['installAuthorized'] = $false
+}
+if ($SigningInput) {
+  $receipt.purpose = 'unsigned input for independent review before signing'
+  $receipt['signingAuthorized'] = $false
   $receipt['installAuthorized'] = $false
 }
 [IO.File]::WriteAllText((Join-Path $work 'receipt.json'), ($receipt | ConvertTo-Json -Depth 5).Replace("`r`n","`n")+"`n")

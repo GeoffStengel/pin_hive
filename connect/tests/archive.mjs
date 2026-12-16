@@ -1197,7 +1197,7 @@ async function windowsFixture(publication = false) {
   return f;
 }
 
-function ownerVector(f, { phase = "commit", voluntary = false, reservation, ...changes } = {}) {
+function ownerVector(f, { phase = "commit", voluntary = false, reservation, transfer, decision, ...changes } = {}) {
   const { state, cid, options } = f;
   const now = state.now, node = state.lease.nodeHash, id = "1".repeat(64);
   const account = voluntary ? "-" : state.wallet.address.toLowerCase();
@@ -1209,6 +1209,7 @@ function ownerVector(f, { phase = "commit", voluntary = false, reservation, ...c
     ...reservation }, node, "0.43.1");
   const historical = phase.startsWith("history-");
   const history = historical || ["commit", "confirm"].includes(phase) ? JSON.stringify(intent) + "\n" : "";
+  const transferId = transfer ?? id;
   const pinned = phase === "confirm" || historical;
   const hex = value => "0x" + value.toString(16).padStart(64, "0");
   const rpc = result => JSON.stringify({ jsonrpc: "2.0", id: 1, result });
@@ -1218,13 +1219,15 @@ function ownerVector(f, { phase = "commit", voluntary = false, reservation, ...c
     repo: '{"RepoSize":1000,"StorageMax":100000000}', history, first: voluntary ? "" : rpc("0x1"),
     precision: voluntary ? "" : rpc(hex(18)), balance: voluntary ? "" : rpc(hex(state.balance)),
     last: voluntary ? "" : rpc("0x1"), usage: phase === "prepare" ? "PH1|32|1024|0|0|0|-|0" :
-      ["PH1", 32, 1024, state.cached.length, 0, 0, id, state.cached.length].join("|"), ...changes };
+      ["PH1", 32, 1024, state.cached.length, 0, 0, transferId, state.cached.length].join("|"), ...changes };
   if (historical && !changes.usage) input.usage = "PH1|32|1024|0|0|0|-|0";
   const close = phase === "history-close";
-  const header = [phase, node, cid, account, fingerprint, voluntary ? "-" : "2".repeat(64), close ? "3".repeat(64) : id,
+  const header = [phase, node, cid, account, fingerprint, voluntary ? "-" : "2".repeat(64), close ? "3".repeat(64) :
+    (phase === "commit" || phase === "confirm") ? (decision ?? id) : transferId,
     ...(historical ? [sha(history), close ? sha(state.cached) : "-", close ? sum.encodedBytes : 8388608, 0] :
       phase.startsWith("view-") ? ["-", "-", 8388608, 0] :
-      [sha(history), sha(state.cached), sum.encodedBytes, sum.blocks]), id].join("|");
+      phase === "prepare" || phase === "stage" ? ["-", "-", 8388608, 0] :
+      [sha(history), sha(state.cached), sum.encodedBytes, sum.blocks]), transferId].join("|");
   return Buffer.from([header, ...Object.values(input).map(b => Buffer.from(b).toString("base64")), ""].join("\n"));
 }
 
@@ -1494,10 +1497,11 @@ test("signed preservation uses owner-held imports, digest-only dispatch and no r
     const stop = new AbortController();
     const prior = windows.exchange;
     let evidence = "", savedProof, dispatched = 0;
-    const decisions = [], modes = [];
+    const decisions = [], modes = [], approvals = [];
     const originalConsent = state.consent;
     state.consent = p => {
       decisions.push(p.operation);
+      approvals.push(p.id);
       if (scenario === "revoked" && p.requiresWrite) state.hostBalance = 0n;
       return originalConsent(p) && scenario !== "view-denied" && !(scenario === "refused" && p.requiresWrite);
     };
@@ -1598,6 +1602,27 @@ test("signed preservation uses owner-held imports, digest-only dispatch and no r
     const result = await submit();
     const uncertain = scenario.startsWith("lost") || scenario === "readback";
     assert.equal(result.status, uncertain ? "unresolved" : "verified-recursive");
+    if (!uncertain) {
+      // Feed the actual signed-page proof, the two distinct consent IDs and
+      // persisted intent into the independent verifier used by the native owner.
+      const [row] = windows.saved.journal.split("\n");
+      const reservation = JSON.parse(row);
+      assert.equal(reservation.id, approvals[1]);
+      assert.notEqual(approvals[0], approvals[1]);
+      const verify = (phase, overrides = {}) => verifyOwnerPacket(ownerVector(f, {
+        phase, voluntary, reservation, transfer:approvals[0], decision:approvals[1], proof:savedProof,
+        ...overrides }), state.now);
+      assert.match(await verify("prepare"), /^ready /);
+      const staged = await verify("stage");
+      for (const phase of ["commit","confirm"]) {
+        const proof = await verify(phase);
+        assert.equal(proof.split(" ")[0], reservation.carDigest);
+        assert.equal(proof.split(" ")[0], staged.split(" ")[0]);
+        await assert.rejects(verify(phase, {history:row + "\n\n"}));
+        await assert.rejects(verify(phase, {car:state.cached.subarray(1)}));
+      }
+      await assert.rejects(verify("confirm", {roots:'{"Keys":{}}'}));
+    }
     if (voluntary) {
       assert.equal(savedProof, f.volunteerRequest);
       assert.ok(!windows.calls.some(([name]) => name === "ethereum"));

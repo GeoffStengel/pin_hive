@@ -1,5 +1,19 @@
 # PinHive release and rollback
 
+## Ongoing website service
+
+16 December 2026. This section supersedes the timed trial and routine maintenance sequence below. Preserve that history. Keep guest service available during development. Do not use the maintenance path for routine changes.
+
+The owner pushed Digital Network guest recovery at `b75eaa8c47e1ba1cd6c4c0c4c83a1c097aaacad5`. The observed top-level LICENSE response used application/octet-stream. The owner accepted this only for that exact path and MIT SHA-256 `2bda8cd6128f8c491a11ba8192e5820814036d5c491806362976e2421c957ac2`. Record the separate exception when checking the live site. The original MIME verifier still rejects it. Do not extend it to scripts, other documents, or changed bytes.
+
+The owner accepted incomplete real-provider coverage for ongoing wallet-enabled service and approved the exact five grants in the local ONGOING-WALLET-PROPOSAL.md. The primary tree is `729850481ad0df31adb8a40cc133596c60beb84ab0bea00a1ad0ec74cae49473`. The guest fallback tree is `0d0c68c71f819d9b97ad66c1c24169b1001a5d383a4ac380d50fb20bce634c28`. Preserve the strict policy and separate static profile. No change to signed installer availability or local-device access.
+
+1. Owner records the reviewed selector changes on master. Verify the exact selector bytes and clean source. Confirm the guest hook preimages and all six approved replacements before the conditional refresh. Verify active safeguards in both working directories. Stop on any difference.
+2. Recheck the guest head and live state. Prepare only the verified enable-primary transition. Verify the exact worktree, staged bytes and commit at their respective checkpoints. The owner alone stages, commits and pushes the fast-forward. Keep wallets disconnected.
+3. Recheck HTTPS, cache marker, release revision, every asset and digest, startup, desktop and mobile guest access, wallet UI with no automatic wallet actions and disabled Connect download. If the service fails qualification, use restore-guest directly with the same checks. Retain emergency withdrawal only for genuine safety failures. Cached or open tabs can lag a change.
+
+## Earlier release evidence
+
 Historical development review names were `release/review-wallet-enabled-v0.9.37-connect49-development` and the external `PinHive-wallet-enabled-v0.9.37-connect49-development-source-review.zip`. These names describe source following the 0.9.37.49 builds. No new packet or executable is approved. Preserve earlier .41 and .44 evidence and both verified .49 builds. Reconcile the website manifest, source and embedded asset commitments before a separately approved [Windows build](../connect/packaging/WINDOWS.md). Neither a private launcher nor its unsigned private MSIX is a distribution artifact.
 
 **Primary product: wallet-enabled.** A guest uses this same build without connecting a wallet. MOOP Verified unlocks eligible features for the session. Local node authority remains separate. The restricted-wallet-free profile is for security recovery only. Both use the same source and retain the privileged local interface boundary. No deployment is authorized.

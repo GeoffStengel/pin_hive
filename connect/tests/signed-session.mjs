@@ -97,7 +97,7 @@ export async function linkedPage(t, fixture, restricted = false) {
       if (account !== "-") assert.match(account, /^0x[0-9a-fA-F]{40}$/);
       else assert.match(fingerprint, /^0x[0-9a-f]{64}$/);
       state.calls.push("consent");
-      const allowed = state.consent({ operation, cid, requiresWrite: operation.endsWith("-recursive") });
+      const allowed = state.consent({ id:token, operation, cid, requiresWrite: operation.endsWith("-recursive") });
       void worker.dispatch("decision yes " + "0".repeat(64));
       void worker.dispatch("decision " + (allowed ? "yes " : "no ") + token);
     }

@@ -12,7 +12,7 @@ const maximum = 128 * 1024 * 1024;
 const verifiedReports = new WeakSet();
 const reviewedChannels = new WeakMap();
 const publicProofs = new WeakMap();
-const stagingReports = new WeakSet();
+const stagingReports = new WeakMap();
 const inspectionReviews = new WeakMap();
 
 // A source may stall before delivering its next chunk. Bound the wait
@@ -59,11 +59,19 @@ const requiredInputs = Object.freeze({
   "notices/Vendor-LICENSES.txt": "6d24eeb4feec1d676bc65bb8ec1acb7368ee5b8dd9db516f592b36df90b72a1d",
   "notices/ATTRIBUTION.txt": "546a8726c4d254a62367ed806de76a3152082642c6b44da5fcf7282a547e841a"
 });
-// Keep unsigned .49 review independent of historical and signed staging.
-// A future notice decision applies only to this profile. Never accept either digest interchangeably.
-const private49Inputs = Object.freeze({ ...requiredInputs,
+// LF notices for the current dependency set. Keep private and signed reports distinct.
+const currentInputs = Object.freeze({ ...requiredInputs,
   "notices/Vendor-LICENSES.txt": "c9348e2b10f2119bbe89876cc08cb0cab0488a229bba36a2e761a14d6ed6399d"
 });
+const operationalInputs = Object.freeze({ ...currentInputs,
+  "Assets/StoreLogo.png": "8c0273404b2aa35fd92aab9119699f1af1cc7a5b29312206765cd39a003ac26e",
+  "Assets/Square44x44Logo.png": "03b7888934927cdc05e0e9caa934f892944ac3342952d52569e8b552e785de22",
+  "Assets/Square150x150Logo.png": "20439eab8f7dcfbc0b5817cccdd2d4829d4da0345a97c57eabe74043bb1dc3c3"
+});
+const privateLaunchers = new Set([
+  "114522d8e74855a72407689e5a45ca9a65acf769eea9f5a3ec805bd2cdf01f11",
+  "42c8a0e6fb43d62b3d9ac342fdf165ffcff05ea7ec635cd3857e243083e22309"
+]);
 const legacyPayload = [...Object.keys(requiredInputs), "AppxManifest.xml", "PinHiveConnect.exe",
   "observer.cjs", "website.cjs", "Assets/StoreLogo.png", "Assets/Square44x44Logo.png",
   "Assets/Square150x150Logo.png"].sort();
@@ -71,8 +79,8 @@ const legacyPayload = [...Object.keys(requiredInputs), "AppxManifest.xml", "PinH
 // The caller must authenticate the exact v26.15.0 checksum file independently
 // before supplying its digest. Never obtain staging hashes from the MSIX.
 export function reviewPayloadInputs(rows, sums, reviewedSumsSha256, layout = "legacy") {
-  requireValid(layout === "legacy" || layout === "connect41" || layout === "private49");
-  const pins = layout === "private49" ? private49Inputs : requiredInputs;
+  requireValid(["legacy", "connect41", "private49", "operational-v1"].includes(layout));
+  const pins = layout === "operational-v1" ? operationalInputs : layout === "private49" ? currentInputs : requiredInputs;
   const payloadNames = layout === "legacy" ? legacyPayload : [...legacyPayload, "operations.cjs"].sort();
   requireValid(Buffer.isBuffer(sums) && sums.length > 0 && sums.length <= 65536 &&
     createHash("sha256").update(sums).digest("hex") === reviewedSumsSha256);
@@ -105,13 +113,14 @@ export function reviewPayloadInputs(rows, sums, reviewedSumsSha256, layout = "le
       (!Object.hasOwn(pins, path) || pins[path] === hash));
     inputs.set(path, hash);
   }
+  if (layout === "operational-v1") requireValid(!privateLaunchers.has(inputs.get("PinHiveConnect.exe")));
   const payload = createHash("sha256");
   for (const path of payloadNames) payload.update(inputs.get(path) + "  " + path + "\n");
   const report = Object.freeze({ state: "staging-comparison-only", files: inputs.size, layout,
     payloadSha256: payload.digest("hex"), manifestSha256: inputs.get("AppxManifest.xml"),
     projectLicenseSha256: inputs.get("notices/PinHive-LICENSE.txt"), reviewedSumsSha256,
     upstreamSignatureChecked: false, installAuthorized: false });
-  stagingReports.add(report);
+  stagingReports.set(report, inputs);
   return report;
 }
 // Compare two separately captured input inventories and normalized unsigned
@@ -140,6 +149,62 @@ function versionNumber(text) {
   }, 0n);
 }
 
+function checkPublisher(identity, publisher) {
+  requireValid(typeof identity === "string" && /^[A-Za-z0-9.-]{3,50}$/.test(identity) && !/lab/i.test(identity) &&
+    typeof publisher === "string" && /^CN=[^\r\n]+$/.test(publisher) && publisher.length <= 8192 &&
+    !/placeholder|[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\ufffe\uffff]/i.test(publisher) &&
+    Buffer.from(publisher).toString() === publisher);
+}
+
+// In-memory input for the future signed x64 package. This does not write an
+// installer, register a handler or grant Windows trust. Review the exact XML.
+export function operationalManifest({identity, publisher, operationalVersion:version}) {
+  checkPublisher(identity, publisher);
+  requireValid(versionNumber(version) > versionNumber("0.9.38.49"));
+  const escaped = publisher.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return Buffer.from(`<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+ IgnorableNamespaces="uap rescap">
+ <Identity Name="${identity}" Publisher="${escaped}" Version="${version}" ProcessorArchitecture="x64" />
+ <Properties>
+  <DisplayName>PinHive Connect</DisplayName>
+  <PublisherDisplayName>${escaped}</PublisherDisplayName>
+  <Logo>Assets\\StoreLogo.png</Logo>
+ </Properties>
+ <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22631.0" MaxVersionTested="10.0.26100.0" /></Dependencies>
+ <Resources><Resource Language="en-US" /></Resources>
+ <Applications>
+  <Application Id="Connect" Executable="PinHiveConnect.exe" EntryPoint="Windows.FullTrustApplication">
+   <uap:VisualElements DisplayName="PinHive Connect" Description="Connect to your local IPFS node. Install IPFS Desktop separately."
+    BackgroundColor="#112023" Square150x150Logo="Assets\\Square150x150Logo.png" Square44x44Logo="Assets\\Square44x44Logo.png" />
+  </Application>
+ </Applications>
+ <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+</Package>`);
+}
+
+function checkOperationalInputs(staging, policy) {
+  requireValid(stagingReports.has(staging) && staging.layout === "operational-v1" && staging.files === 13 &&
+    staging.reviewedSumsSha256 === policy.reviewedSumsSha256 &&
+    createHash("sha256").update(operationalManifest(policy)).digest("hex") === staging.manifestSha256 &&
+    ["manifestSha256", "payloadSha256", "projectLicenseSha256"].every(k => staging[k] === policy[k]));
+}
+
+// Bind the real manifest and four application pins before packaging. The
+// operator independently approves these inputs and supplies the runtime path.
+// No target path, execution switch or signing permission comes from metadata.
+export function signingInputPins(staging, policy) {
+  checkOperationalInputs(staging, policy);
+  const inputs = stagingReports.get(staging);
+  return Object.freeze({ Identity:policy.identity, Publisher:policy.publisher, Version:policy.operationalVersion,
+    ManifestSha256:staging.manifestSha256, PayloadSha256:staging.payloadSha256,
+    CandidateLauncherSha256:inputs.get("PinHiveConnect.exe"), CandidateObserverSha256:inputs.get("observer.cjs"),
+    CandidateWebsiteSha256:inputs.get("website.cjs"), CandidateOperationsSha256:inputs.get("operations.cjs") });
+}
+
 // Trust and the last accepted floor must come from independent protected state.
 // Metadata acceptance is separate from OS package signature and identity checks.
 export async function verifyReleaseRecord({ record, signature, publicKey, trust, floor, now, source, clock = Date.now, signal }) {
@@ -157,14 +222,19 @@ export async function verifyReleaseRecord({ record, signature, publicKey, trust,
     trust.root === fingerprint && verify(null, record, anchor, signature));
   const proof = Object.freeze({ spki:der.toString("base64"), record:record.toString("base64"),
     signature:signature.toString("base64"), recordSha256:createHash("sha256").update(record).digest("hex") });
+  const data = validateRecord(record, trust, floor, now);
+  const repository = trust.repository;
+  const asset = data.url.split("/").at(-1);
+  return verifyPackageBytes({ data, trust, floor, source, clock, signal, started, now,
+    fingerprint, repository, asset, proof });
+}
+function validateRecord(record, trust, floor, now) {
   const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(record));
   requireValid(data && Object.keys(data).length === fields.length &&
     fields.every(key => Object.hasOwn(data, key)) && Buffer.from(JSON.stringify(data, fields)).equals(record));
+  checkPublisher(trust.identity, trust.publisher);
   requireValid(data.product === "PinHive Connect" && data.channel === "stable" && data.architecture === "x64" &&
-    typeof trust.identity === "string" && /^[A-Za-z0-9.-]{3,50}$/.test(trust.identity) && data.identity === trust.identity &&
-    !/lab/i.test(data.identity) && typeof trust.publisher === "string" && /^CN=[^\r\n]+$/.test(trust.publisher) &&
-    !/placeholder|[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/i.test(trust.publisher) &&
-    data.publisher === trust.publisher);
+    data.identity === trust.identity && data.publisher === trust.publisher);
   requireValid([data.sequence, data.issued, data.expires, data.bytes, floor.sequence, now].every(Number.isSafeInteger) &&
     floor.sequence >= 0 && data.sequence > floor.sequence && versionNumber(data.version) > versionNumber(floor.version) &&
     data.issued > 0 && data.issued <= now && now < data.expires && data.expires - data.issued <= 7 * 86400000);
@@ -181,6 +251,11 @@ export async function verifyReleaseRecord({ record, signature, publicKey, trust,
     requireValid(cid.version === 1 && cid.code === 0x70 && cid.multihash.code === 0x12 &&
       cid.multihash.size === 32 && cid.toString() === data.mirror);
   }
+  return data;
+}
+
+async function verifyPackageBytes({ data, trust, floor, source, clock, signal, started, now,
+  fingerprint, repository, asset, proof }) {
   // Stop consuming a stream as soon as an expiry or withdrawal is observed.
   // The caller must also pass the signal to the underlying byte source.
   // This candidate is reviewed for exactly one installed state. On any
@@ -232,23 +307,24 @@ function evidenceValues(data, keys) {
   }
   return Object.freeze(values);
 }
-function matchInspection(record, inspection, policy, floor, now, staging) {
+function checkPolicy(record, staging, policy, floor, now) {
   // Require independent staging evidence from the same review process. A
   // matching downloaded report cannot stand in for the checked input list.
   requireValid(stagingReports.has(staging) && staging.reviewedSumsSha256 === policy.reviewedSumsSha256);
-  // The next private trial cannot be relabelled as a legacy signed installer.
-  requireValid(record.version !== "0.9.38.49");
-  requireValid(staging.layout === (["0.9.37.41", "0.9.37.42", "0.9.37.43", "0.9.37.44", "0.9.37.45", "0.9.37.46", "0.9.37.47", "0.9.37.48", "0.9.37.49"].includes(record.version) ? "connect41" : "legacy"));
+  const version = versionNumber(record.version);
+  if (version > versionNumber("0.9.38.49")) {
+    checkOperationalInputs(staging, policy);
+    requireValid(policy.operationalVersion === record.version && policy.packageSha256 === record.sha256);
+  } else {
+    requireValid(version <= versionNumber("0.9.37.49") &&
+      staging.layout === (version >= versionNumber("0.9.37.41") ? "connect41" : "legacy"));
+  }
   for (const key of ["manifestSha256", "payloadSha256", "projectLicenseSha256"])
     requireValid(staging[key] === policy[key]);
   requireValid(verifiedReports.has(record) && record.state === "metadata-and-bytes-only" && record.requiresWindowsVerification === true &&
-    inspection.stage === "signature-manifest-payload-only" && inspection.installAuthorized === false &&
     record.architecture === "x64" && record.identity === policy.identity && record.publisher === policy.publisher);
-  for (const key of identityFields) {
-    requireValid(Object.hasOwn(record, key) && Object.hasOwn(inspection, key) && record[key] === inspection[key]);
-  }
   for (const key of pinFields) {
-    requireValid(typeof policy[key] === "string" && /^[0-9a-f]{64}$/.test(policy[key]) && inspection[key] === policy[key]);
+    requireValid(typeof policy[key] === "string" && /^[0-9a-f]{64}$/.test(policy[key]));
   }
   requireValid(policy.root === record.root && policy.repository === record.repository &&
     Number.isSafeInteger(now) && now >= record.checkedAt && now < record.expires &&
@@ -256,6 +332,13 @@ function matchInspection(record, inspection, policy, floor, now, staging) {
     floor.sequence === record.baseSequence && floor.version === record.baseVersion &&
     Number.isSafeInteger(floor.sequence) && floor.sequence >= 0 && record.sequence > floor.sequence &&
     versionNumber(record.version) > versionNumber(floor.version));
+}
+
+function matchInspection(record, inspection, policy, floor, now, staging) {
+  checkPolicy(record, staging, policy, floor, now);
+  requireValid(inspection.stage === "signature-manifest-payload-only" && inspection.installAuthorized === false);
+  for (const key of identityFields) requireValid(record[key] === inspection[key]);
+  for (const key of pinFields) requireValid(inspection[key] === policy[key]);
 }
 
 export function compareInspection(record, inspection, policy, floor, now, staging) {
@@ -302,7 +385,7 @@ export function compareDownloadChannels(review, copies, policy, floor, now) {
 /* START: Wallet-independent file verification and local Downloads rehearsal */
 // For a manually saved versioned asset. The public key, trust policy and
 // update floor MUST be supplied independently of the download. Never launch it.
-export async function verifyInstallerFile(path, options) {
+async function readInstaller(path, consume) {
   const stat = await lstat(path, { bigint: true });
   requireValid(stat.isFile() && stat.nlink === 1n && stat.size > 0n && stat.size <= BigInt(maximum));
   const file = await open(path, "r");
@@ -318,11 +401,57 @@ export async function verifyInstallerFile(path, options) {
         yield buffer.subarray(0, bytesRead);
       }
     }
-    const result = await verifyReleaseRecord({ ...options, source: chunks() });
-    requireValid(basename(path) === reviewedChannels.get(result).github.split("/").at(-1) &&
-      same(await file.stat({ bigint: true })) && same(await lstat(path, { bigint: true })));
+    const result = await consume(chunks(), Number(stat.size));
+    requireValid(same(await file.stat({ bigint: true })) && same(await lstat(path, { bigint: true })));
     return result;
   } finally { await file.close(); }
+}
+
+export async function verifyInstallerFile(path, options) {
+  const result = await readInstaller(path, source => verifyReleaseRecord({ ...options, source }));
+  requireValid(basename(path) === reviewedChannels.get(result).github.split("/").at(-1));
+  return result;
+}
+
+// The package hash is an independent measurement of the final timestamped MSIX.
+// Prepare exact bytes for the offline signer. Never load a private key here.
+export async function prepareReleaseRecord(path, { policy, staging, floor, sequence, issued, expires,
+  mirror = null, now = Date.now() }) {
+  const { identity, publisher, operationalVersion: version, repository, packageSha256 } = policy;
+  const name = "PinHive-Connect-" + version + "-win-x64.msix";
+  checkOperationalInputs(staging, policy);
+  requireValid(repository === "GeoffStengel/pin_hive" && basename(path) === name &&
+    ["root", "signerSha256", "packageSha256"].every(k => typeof policy[k] === "string" &&
+      /^[a-f0-9]{64}$/.test(policy[k])));
+  const bytes = await readInstaller(path, async (chunks, size) => {
+    const hash = createHash("sha256");
+    let count = 0;
+    for await (const chunk of chunks) {
+      count += chunk.length;
+      requireValid(count <= size);
+      hash.update(chunk);
+    }
+    requireValid(count === size && hash.digest("hex") === packageSha256);
+    return size;
+  });
+  const url = "https://github.com/" + repository + "/releases/download/connect-v" + version + "/" + name;
+  const record = Buffer.from(JSON.stringify({ product: "PinHive Connect", channel: "stable", architecture: "x64",
+    identity, publisher, version, sequence, issued, expires, bytes, sha256: packageSha256, url, mirror }, fields));
+  requireValid(record.length <= 4096);
+  validateRecord(record, policy, floor, now);
+  return record;
+}
+
+// Return named parameters for the trusted local PowerShell inspector. No shell
+// command, process, signing, installation or release authority is provided.
+export function signedInspectionInputs(record, staging, policy, floor, now) {
+  requireValid(verifiedReports.has(record) && stagingReports.has(staging) &&
+    staging.layout === "operational-v1" && record.repository === "GeoffStengel/pin_hive");
+  const params = { PackageBytes: record.bytes, PackageSha256: record.sha256, RecordExpiresMs: record.expires,
+    Identity: record.identity, Publisher: record.publisher, Version: record.version };
+  for (const key of pinFields) params[key[0].toUpperCase() + key.slice(1)] = policy[key];
+  checkPolicy(record, staging, policy, floor, now);
+  return Object.freeze(params);
 }
 
 // Return only an offline review copy of the existing panel. No public
@@ -330,7 +459,7 @@ export async function verifyInstallerFile(path, options) {
 export function reviewDownloadPanel(html, review, copies, policy, floor, now) {
   const item = compareDownloadChannels(review, copies, policy, floor, now);
   const before = inspectionReviews.get(review);
-  requireValid(typeof html === "string" && item.version !== "0.9.37.49" &&
+  requireValid(typeof html === "string" && before.staging.layout === "operational-v1" &&
     before.record.repository === "GeoffStengel/pin_hive");
   const escape = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -351,7 +480,7 @@ export function reviewDownloadPanel(html, review, copies, policy, floor, now) {
     '<label>Check a saved installer locally <input id="installer-file" type="file" accept=".msix"></label>',
     '<p role="status" id="installer-check">No file checked. Nothing is uploaded.</p>',
     '<a class="button button-outline" id="download-connect" aria-describedby="connect-availability" ' +
-      'rel="noopener noreferrer" referrerpolicy="no-referrer" href="' + escape(item.github) + '">Review Windows download</a>'
+      'rel="noopener noreferrer" referrerpolicy="no-referrer" aria-disabled="true">Review Windows download</a>'
   ].join("\n");
   const panel = section.slice(0, start) + details + "\n" + section.slice(end);
   return Object.freeze({ panel, url: item.github, bytes: item.bytes, sha256: item.sha256,
@@ -362,40 +491,64 @@ export function reviewDownloadPanel(html, review, copies, policy, floor, now) {
 // Browser-only, for the independently pinned release under review. Pass pins
 // from the reviewed website, never from the downloaded metadata. No provider,
 // external requests, installer execution or durable update authorization.
-export function bindInstallerCheck({ proof, root, recordSha256 }) {
+export async function bindInstallerCheck({ proof, root, recordSha256 }) {
   const input = document.getElementById("installer-file");
   const output = document.getElementById("installer-check");
+  const link = document.getElementById("download-connect");
   const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
   const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
     n => n.toString(16).padStart(2, "0")).join("");
-  let generation = 0, expiry;
+  let generation = 0, expiry, data;
+  const started = Date.now(), monotonic = performance.now();
+  const fresh = () => data && started >= data.issued && Date.now() >= started && Date.now() < data.expires &&
+    performance.now() - monotonic < data.expires - started;
   function clear() {
     ++generation;
+    data = null;
     clearTimeout(expiry);
-    output.textContent = "Check the saved installer again before use.";
+    link.removeAttribute("href");
+    link.setAttribute("aria-disabled", "true");
+    input.disabled = true;
+    input.value = "";
+    output.textContent = "Unable to confirm this release. Reload before trying again. Do not install.";
   }
-  window.addEventListener("pagehide", clear, {once:true});
+  clear();
+  window.addEventListener("pagehide", clear, { once: true });
+  const initial = generation;
+  try {
+    if (proof.record.length > 5464 || proof.signature.length !== 88 || proof.spki.length !== 60) throw Error();
+    const der = decode(proof.spki), record = decode(proof.record);
+    if (await digest(der) !== root || await digest(record) !== recordSha256) throw Error();
+    const key = await crypto.subtle.importKey("spki", der, "Ed25519", false, ["verify"]);
+    if (!await crypto.subtle.verify("Ed25519", key, decode(proof.signature), record) || initial !== generation) throw Error();
+    data = JSON.parse(new TextDecoder("utf8", {fatal:true}).decode(record));
+    if (!fresh() || !Number.isSafeInteger(data.expires) || !Number.isSafeInteger(data.issued) ||
+      data.expires - data.issued > 7 * 86400000 || !/^\d{1,5}(\.\d{1,5}){3}$/.test(data.version) ||
+      data.url !== "https://github.com/GeoffStengel/pin_hive/releases/download/connect-v" + data.version +
+        "/PinHive-Connect-" + data.version + "-win-x64.msix") throw Error();
+    link.href = data.url;
+    link.removeAttribute("aria-disabled");
+    input.disabled = false;
+    output.textContent = "No file checked. Nothing is uploaded.";
+    expiry = setTimeout(clear, Math.max(0, data.expires - Date.now()));
+  } catch { clear(); return; }
+  const guard = event => {
+    if (!fresh()) { event.preventDefault(); clear(); }
+  };
+  for (const event of ["click", "auxclick", "contextmenu"]) link.addEventListener(event, guard);
+  document.addEventListener("visibilitychange", () => { if (!fresh()) clear(); });
   input.addEventListener("change", async () => {
-    clearTimeout(expiry);
     const current = ++generation;
     output.textContent = "Checking file locally…";
     const file = input.files?.[0];
     try {
-      if (!file || file.size < 1 || file.size > 128 * 1024 * 1024 || proof.record.length > 5464 ||
-        proof.signature.length !== 88 || proof.spki.length !== 60) throw Error();
-      const der = decode(proof.spki), record = decode(proof.record);
-      if (await digest(der) !== root || await digest(record) !== recordSha256) throw Error();
-      const key = await crypto.subtle.importKey("spki", der, "Ed25519", false, ["verify"]);
-      if (!await crypto.subtle.verify("Ed25519", key, decode(proof.signature), record)) throw Error();
-      const data = JSON.parse(new TextDecoder("utf8", {fatal:true}).decode(record));
-      const fresh = () => data.issued <= Date.now() && Date.now() < data.expires;
-      if (!fresh() || file.name !== "PinHive-Connect-" + data.version + "-win-x64.msix" ||
+      if (!file || file.size < 1 || file.size > 128 * 1024 * 1024 ||
+        !fresh() || file.name !== "PinHive-Connect-" + data.version + "-win-x64.msix" ||
         file.size !== data.bytes || current !== generation) throw Error();
       if (await digest(await file.arrayBuffer()) !== data.sha256 || !fresh()) throw Error();
       if (generation === current) {
         output.textContent = "Publisher signature and file bytes match version " + data.version +
           ". Check the Windows signature separately.";
-        expiry = setTimeout(clear, Math.max(0, data.expires - Date.now()));
       }
     } catch {
       if (generation === current) output.textContent = "Unable to verify this file. Do not install it.";

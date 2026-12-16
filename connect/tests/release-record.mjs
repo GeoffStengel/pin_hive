@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createCipheriv, createDecipheriv, createHash, createHmac, generateKeyPairSync, sign, timingSafeEqual } from "node:crypto";
 import { compareInspection, compareInstalledState, compareUnsignedBuilds, compareDownloadChannels,
   reviewPayloadInputs, verifyReleaseRecord, verifyInstallerFile, reviewDownloadPanel,
-  bindInstallerCheck } from "../packaging/release-record.mjs";
+  bindInstallerCheck, signedInspectionInputs, prepareReleaseRecord, operationalManifest,
+  signingInputPins } from "../packaging/release-record.mjs";
 import { readFile, readdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -326,15 +327,27 @@ test("saved installer check pins exact public key, filename, bytes and floor wit
   await assert.rejects(verifyInstallerFile(path, {...options, source:[source]}));
 });
 
+async function operationalFixture(pins = trust) {
+  const { rows, text } = await stagingFixture();
+  rows.push(["operations.cjs", sha("synthetic operations")]);
+  rows[4][1] = sha(await readFile(new URL("../../js/vendor/LICENSES.txt", import.meta.url)));
+  const inspector = await readFile(new URL("../packaging/private-msix.ps1", import.meta.url), "utf8");
+  for (const row of rows) {
+    if (row[0].startsWith("Assets/")) row[1] = inspector.split("'" + row[0] + "' = '")[1].slice(0,64).toLowerCase();
+    if (row[0] === "AppxManifest.xml") row[1] = sha(operationalManifest({...pins, operationalVersion:valid.version}));
+  }
+  const staging = reviewPayloadInputs(rows, Buffer.from(text), sha(text), "operational-v1");
+  return { rows, text, staging, operationalVersion: valid.version, packageSha256: valid.sha256 };
+}
+
 async function downloadFixture(time = now) {
   const repo = "GeoffStengel/pin_hive";
   const publisher = "CN=Fixture & <offline>";
   const url = valid.url.replace(trust.repository, repo);
   const pins = {...trust, repository:repo, publisher};
   const record = await check({url, publisher, issued:time-1000, expires:time+60000}, {trust:pins, now:time, clock:()=>time});
-  const { rows, text } = await stagingFixture();
-  const staging = reviewPayloadInputs(rows, Buffer.from(text), sha(text));
-  const policy = {...pins, signerSha256:sha("fixture"), manifestSha256:staging.manifestSha256,
+  const { staging, text, operationalVersion, packageSha256 } = await operationalFixture(pins);
+  const policy = {...pins, operationalVersion, packageSha256, signerSha256:sha("fixture"), manifestSha256:staging.manifestSha256,
     payloadSha256:staging.payloadSha256, projectLicenseSha256:staging.projectLicenseSha256, reviewedSumsSha256:sha(text)};
   const report = {...record, ...policy, stage:"signature-manifest-payload-only", installAuthorized:false};
   const review = compareInspection(record, report, policy, floor, time, staging);
@@ -342,8 +355,71 @@ async function downloadFixture(time = now) {
     location:"https://pinhive.xyz/downloads/connect-v" + valid.version + "/" + url.split("/").at(-1),
     bytes:Buffer.from(source)}];
   const html = await readFile(new URL("../../index.html", import.meta.url),"utf8");
-  return {html, review, copies, policy, url};
+  return {html, review, copies, policy, url, staging, record, report};
 }
+
+test("non-lab manifest binds the publisher, immutable tiles and exact worker inventory", async () => {
+  const pins = {...trust, operationalVersion:valid.version, publisher:'CN=Example & "Co" <offline>'};
+  const xml = operationalManifest(pins).toString();
+  assert.ok(xml.includes('Publisher="CN=Example &amp; &quot;Co&quot; &lt;offline&gt;"'));
+  assert.ok(xml.includes('Executable="PinHiveConnect.exe"'));
+  assert.doesNotMatch(xml, /Placeholder|Lab|Protocol|StartupTask|Extension|Arguments=/i);
+  for (const change of [{identity:"Test.Lab"}, {publisher:"CN=Placeholder"}, {publisher:"CN=test\n"},
+    {operationalVersion:"0.9.38.49"}, {identity:'Test" />'}]) assert.throws(() => operationalManifest({...pins,...change}));
+  const {rows, text} = await operationalFixture(pins);
+  const inspector = (await readFile(new URL("../packaging/private-msix.ps1", import.meta.url), "utf8")).replaceAll("\r\n","\n");
+  const template = inspector.split('$manifest = @"\n')[1].split('\n"@')[0];
+  const derived = template.replace("$labVersion", valid.version).replace("PinHive.Connect.Stage40.Lab", pins.identity)
+    .replaceAll("PinHive Connect (Private Lab)", "PinHive Connect")
+    .replace("Read-only local node status.", "Connect to your local IPFS node.")
+    .replaceAll(/(?:CN=)?PinHive Connect Experimental Placeholder/g, 'CN=Example &amp; &quot;Co&quot; &lt;offline&gt;');
+  assert.equal(xml, derived);
+  assert.ok(inspector.indexOf("throw 'Wrong operational release inputs'") < inspector.indexOf("& $make pack"));
+  const replaced = (name, hash) => rows.map(row => row[0] === name ? [name,hash] : row);
+  const review = entries => reviewPayloadInputs(entries, Buffer.from(text), sha(text), "operational-v1");
+  assert.throws(() => review(replaced("Assets/StoreLogo.png", sha("different"))));
+  for (const hash of ["114522d8e74855a72407689e5a45ca9a65acf769eea9f5a3ec805bd2cdf01f11",
+    "42c8a0e6fb43d62b3d9ac342fdf165ffcff05ea7ec635cd3857e243083e22309"])
+    assert.throws(() => review(replaced("PinHiveConnect.exe", hash)));
+});
+
+test("final metadata binds the measured file, full worker layout and independent Windows inspection pins", async t => {
+  const { policy, staging, url, report } = await downloadFixture();
+  const params = signingInputPins(staging, policy);
+  assert.ok(Object.isFrozen(params));
+  assert.equal(params.CandidateOperationsSha256, sha("synthetic operations"));
+  assert.equal(params.PayloadSha256, staging.payloadSha256);
+  assert.throws(() => signingInputPins(staging, {...policy, publisher:"CN=Replacement"}));
+  assert.throws(() => signingInputPins({...staging}, policy));
+  const dir = await mkdtemp(join(tmpdir(), "pinhive-metadata-"));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const path = join(dir, url.split("/").at(-1));
+  await writeFile(path, source);
+  const options = { policy, staging, floor, now, issued:valid.issued, expires:valid.expires, sequence:valid.sequence };
+  const record = await prepareReleaseRecord(path, options);
+  assert.deepEqual(JSON.parse(record), { ...valid, publisher:policy.publisher, url });
+  const verified = await verifyInstallerFile(path, { record, signature:sign(null, record, privateKey),
+    publicKey, trust:policy, floor, now, clock:()=>now });
+  const inputs = signedInspectionInputs(verified, staging, policy, floor, now);
+  assert.ok(Object.isFrozen(inputs));
+  assert.deepEqual(inputs, { PackageBytes:source.length, PackageSha256:sha(source), RecordExpiresMs:valid.expires,
+    Identity:trust.identity, Publisher:policy.publisher, Version:valid.version, SignerSha256:policy.signerSha256,
+    ManifestSha256:staging.manifestSha256, PayloadSha256:staging.payloadSha256, ProjectLicenseSha256:staging.projectLicenseSha256 });
+  const { rows, text } = await operationalFixture(policy);
+  const privateReport = reviewPayloadInputs(rows, Buffer.from(text), sha(text), "private49");
+  assert.throws(() => reviewPayloadInputs(rows.slice(0,-1), Buffer.from(text), sha(text), "operational-v1"));
+  assert.throws(() => signedInspectionInputs(verified, privateReport, policy, floor, now));
+  assert.throws(() => signedInspectionInputs({...verified}, staging, policy, floor, now));
+  assert.throws(() => signedInspectionInputs(verified, staging, policy, floor, valid.expires));
+  for (const change of [{packageSha256:sha("other")}, {operationalVersion:"0.9.38.49"}, {operationalVersion:undefined},
+    {withdrawn:new Set([valid.sha256])}, {signerSha256:null}]) {
+    await assert.rejects(prepareReleaseRecord(path, {...options, policy:{...policy, ...change}}));
+    assert.throws(() => signedInspectionInputs(verified, staging, {...policy, ...change}, floor, now));
+  }
+  assert.throws(() => compareInspection(verified, {...report, expires:valid.expires}, policy, floor, now, privateReport));
+  await writeFile(path, Buffer.alloc(source.length));
+  await assert.rejects(prepareReleaseRecord(path, options));
+});
 
 test("offline download panel requires live review provenance and separate exact channel bytes", async () => {
   const {html, review, copies, policy, url} = await downloadFixture();
@@ -392,8 +468,21 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the ex
   const wait = async prefix => page.waitForFunction(value =>
     document.getElementById("installer-check").textContent.startsWith(value), prefix, {timeout:4000});
   await setup({...proof, signature:Buffer.alloc(64).toString("base64")});
-  await choose(source);
   await wait("Unable");
+  assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
+  assert.ok(await page.locator("#installer-file").isDisabled());
+  await setup(proof);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
+  await setup(proof);
+  await page.evaluate(() => {
+    const original = Date.now;
+    Date.now = () => original() + 61000;
+    document.getElementById("download-connect").click();
+    Date.now = original;
+  });
+  assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
+  assert.equal(seen.length, 0);
   await setup(proof);
   await choose(source);
   await wait("Publisher signature");
@@ -413,9 +502,8 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the ex
 
 test("manual update rehearsal binds both reports and rechecks rollback and withdrawal", async () => {
   const record = await check({}, { clock: () => now });
-  const { rows, text } = await stagingFixture();
-  const staging = reviewPayloadInputs(rows, Buffer.from(text), sha(text));
-  const policy = { ...trust, signerSha256: sha("certificate"), manifestSha256: sha("synthetic-AppxManifest.xml"),
+  const { rows, text, staging, operationalVersion, packageSha256 } = await operationalFixture();
+  const policy = { ...trust, operationalVersion, packageSha256, signerSha256: sha("certificate"), manifestSha256: staging.manifestSha256,
     payloadSha256: staging.payloadSha256, projectLicenseSha256: rows[2][1], reviewedSumsSha256: sha(text) };
   const report = { ...record, stage: "signature-manifest-payload-only", installAuthorized: false,
     signerSha256: policy.signerSha256, manifestSha256: policy.manifestSha256, payloadSha256: policy.payloadSha256,
@@ -454,7 +542,7 @@ test("manual update rehearsal binds both reports and rechecks rollback and withd
   assert.throws(() => channels([direct, github], compare({}), now, { ...policy, withdrawn: new Set([valid.sha256]) }));
   for (const evidence of [undefined, { ...staging }, Object.create(staging),
     reviewPayloadInputs(rows.map(([path, hash]) => [path, path === "website.cjs" ? sha("changed") : hash]),
-      Buffer.from(text), sha(text))]) {
+      Buffer.from(text), sha(text), "operational-v1")]) {
     assert.throws(() => compareInspection(record, report, policy, floor, now, evidence));
   }
   assert.throws(() => compare({}, floor, now, { ...policy, reviewedSumsSha256: sha("another runtime list") }));

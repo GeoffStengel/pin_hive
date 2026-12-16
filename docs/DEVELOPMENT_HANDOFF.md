@@ -1,6 +1,14 @@
 # PinHive development handoff
 
-## December 16 · Current candidate status
+## December 16 · Current handoff after the two builds
+
+**Next hands-on work.** Use the existing private 0.9.38.49 application folder, build `42c8a0e6fb43d62b`, for [one controlled startup and shutdown](../connect/tests/NATIVE-ACCEPTANCE.md#first-run-and-first-witnessed-pin-on-the-msi) after isolation and execution approval. No further unsigned lab rehearsal. Both original inventories passed a fresh 9/9 disk comparison. Content and native provider access are locked. No application execution, real pin or install evidence. Gate B remains deferred and unpassed.
+
+**Offline progress.** 80/80 CAR, session, monitoring and recovery tests on the current worker. 82/82 including two new cancellation regressions on the separately proposed worker, with 80 overlapping cases. 25/25 release-record tests from LF source, including isolated Edge at four widths. Zero failures or skips in the final suites. The [Windows handoff](../connect/packaging/WINDOWS.md#current-windows-handoff) covers the tested worker patch, exact approval boundary, non-lab package input preparation, signed payload policy and independent release record. Native implementation and installer qualification remain outstanding. No new executable or package was produced.
+
+**Public website.** The owner restored Digital Network guest service on gh-pages at `b75eaa8`. The live guest checks and owner-approved top-level LICENSE exception are separate from Windows distribution. The owner approved ongoing primary service with real-provider gaps documented and direct guest rollback. The new selectors are prepared. Await a clean owner commit and matching six-file guard refresh before preparing the primary worktree. Keep existing guest service available. No automatic publication. [Current release sequence](RELEASE.md#ongoing-website-service). Real-wallet ownership, MOOP Verified display, rejection and sign-out evidence stand. No new wallet interaction. The Connect download stays disabled.
+
+## Earlier December 16 evidence before approval and publication
 
 **Connect is the priority.** Use the [0.9.38.49 decision and exact substitutions](../connect/packaging/WINDOWS.md#connect-093849-decision) in place of the older cd642ad proposal. The current 99-file LF snapshot changes six inputs since that commit. PowerShell and Node matched the proposed folder commitment `fbf6e6640ca3a6234fc49abc991c139902b8af1996202bbef11ae534027f6217`. No active pins, candidate, installer or trust root were created. Source approval, owner checkpoint and build-only clearance come first. The MSI laptop is the planning target. Its personal session remains outside execution scope. See the [one-computer stages](../connect/packaging/WINDOWS.md#one-computer-qualification).
 

@@ -3,6 +3,12 @@
 
 All notable project changes are documented here.
 
+## 2026-12-16 · Windows preparation and website recovery
+
+- Verified both previously built Connect 0.9.38.49 folders. Prepared the first witnessed pin fixture and linked the signed session to independent CAR and journal verification in offline tests. Isolated two worker fixes for the next approved source graph.
+- Added future non-lab manifest and signing-input preparation, signed worker and notice checks, canonical metadata and verified download expiry handling. No installer, publisher trust, signing or operational activation.
+- Recorded owner-restored guest availability and prepared ongoing wallet service with direct guest rollback. The owner controls publication.
+
 ## Proposed 0.9.38 · 2026-12-16 · Website only
 
 - Prepared a separate Windows 0.9.38.49 proposal against the current embedded site. Preserved the active historical pins and the two saved public profile inventories.
