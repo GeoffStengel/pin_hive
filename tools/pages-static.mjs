@@ -160,12 +160,18 @@ async function bundle(files, profile, revision, css, current) {
   return bytes;
 }
 
-export const version = "0.9.39";
+export const version = "0.9.40";
 
 // Keep the only pre-check script tiny. No application dependency runs, or
 // even gets requested, in a frame. Never select the next URL from page input.
 function bootstrap(revision, appIntegrity) {
-  return Buffer.from(`if (self !== top) {
+  return Buffer.from(`function fail() {
+  const notice = document.createElement("p");
+  notice.setAttribute("role", "alert");
+  notice.textContent = "PinHive could not confirm this version. Close this tab and reopen pinhive.xyz. Do not sign anything here.";
+  document.body.replaceChildren(notice);
+}
+if (self !== top) {
   document.documentElement.replaceChildren();
 } else if (isSecureContext && window.origin === "https://pinhive.xyz" &&
     location.origin === window.origin && ["/", "/index.html"].includes(location.pathname) &&
@@ -178,8 +184,9 @@ function bootstrap(revision, appIntegrity) {
   app.src = "/${revision}/app.js";
   app.integrity = "${appIntegrity}";
   app.crossOrigin = "anonymous";
+  app.onerror = fail;
   document.head.append(app);
-}
+} else fail();
 `);
 }
 
@@ -210,7 +217,8 @@ export async function preparePagesReview(profile) {
   html = once(html, '  <link rel="stylesheet" href="css/style.css">\n', "");
   html = once(html, '  <script src="js/script.js" type="module"></script>',
     '  <script type="module" src="/' + revision + '/start.js" integrity="' + integrity(start) + '" crossorigin="anonymous"></script>');
-  html = once(html, "<body>", '<body>\n  <p role="status">Opening PinHive… If this screen remains, open pinhive.xyz directly with JavaScript enabled and reload. Do not sign anything until the app opens.</p>\n  <template id="pinhive-shell" data-revision="' + revision + '">');
+  // First paint precedes the verified stylesheet. HTML colour hints require no inline CSS or CSP exception.
+  html = once(html, "<body>", '<body bgcolor="#0d1020" text="#f0f4ff">\n  <noscript>Open pinhive.xyz directly with JavaScript enabled. Do not sign anything here.</noscript>\n  <template id="pinhive-shell" data-revision="' + revision + '">');
   html = once(html, "</body>", "  </template>\n</body>").replaceAll("images/pin_hive_logo_128.png", "/" + revision + "/logo.png");
   checkDocument(html);
   const references = [...html.matchAll(/\bsrc="([^"]+)"/g)].map(match => match[1]);
@@ -379,7 +387,7 @@ export async function verifyDirectReview(fetcher, rollback) {
   requireSafe(typeof rollback === "boolean", "direction");
   const { readPagesCandidate } = await import("./pages-distribution.mjs");
   const current = await readPagesCandidate();
-  const retained = await readPagesCandidate(undefined, primary, "0.9.38");
+  const retained = await readPagesCandidate(undefined, primary, "0.9.39");
   for (const review of [current, retained]) {
     snapshots.set(review, new Map([...review.files].map(([path, bytes]) => [path, Buffer.from(bytes)])));
   }

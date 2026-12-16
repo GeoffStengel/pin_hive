@@ -249,7 +249,7 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
   assert.equal(await el("download-connect").getAttribute("href"), null);
   assert.ok(await el("download-connect").isDisabled());
   assert.equal(await availability.locator("a").count(), 1);
-  assert.equal(await availability.locator("a").getAttribute("href"), "https://docs.ipfs.tech/install/ipfs-desktop/");
+  assert.equal(await availability.locator("a").getAttribute("href"), "https://github.com/ipfs/ipfs-desktop/releases");
   assert.equal(await availability.locator("a[download],form,input,[onclick]").count(), 0);
   await availability.locator(".help-topic summary").press("Enter");
   assert.match(await availability.innerText(), /Windows Start[\s\S]+Compare the new tab’s address and code/);
@@ -1157,7 +1157,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       const section = page.locator('#app-settings[open] [data-settings-section="connection"][open]');
       await section.waitFor();
       const desktop = section.locator(".desktop-install");
-      assert.equal(await desktop.getAttribute("href"), "https://docs.ipfs.tech/install/ipfs-desktop/");
+      assert.equal(await desktop.getAttribute("href"), "https://github.com/ipfs/ipfs-desktop/releases");
       assert.equal(await desktop.locator("svg").count(), 1);
       assert.equal(await section.locator("a:visible").count(), 2);
       if (key === "drive") {
@@ -1477,6 +1477,8 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     try {
       await page.goto(site, { waitUntil: "domcontentloaded" });
       await requested;
+      assert.deepEqual(await page.evaluate(() => [getComputedStyle(document.body).backgroundColor,
+        document.body.innerText.trim()]), ["rgb(13, 16, 32)", ""]);
       assert.equal(await page.locator("form,input,button").count(), 0);
       assert.deepEqual(await page.evaluate(() => window.fixtureActivity), { storage: 0, provider: 0 });
       assert.ok(state.paths.every(p => !p.endsWith(".css") && !p.endsWith(".png")));

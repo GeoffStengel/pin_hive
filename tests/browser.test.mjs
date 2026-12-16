@@ -5693,7 +5693,7 @@ test("theme preview checks wallet geometry and Downloads from the unpaired Conne
   const at = id => page.locator("#" + id);
   const origin = page.url();
   const issues = new Set();
-  const official = "https://docs.ipfs.tech/install/ipfs-desktop/";
+  const official = "https://github.com/ipfs/ipfs-desktop/releases";
   const links = page.locator("#setup-intro a[target], #app-settings .desktop-install");
   assert.equal(await links.count(), 3);
   for (const link of await links.all()) {

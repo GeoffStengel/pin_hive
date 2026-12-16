@@ -9,7 +9,7 @@ import { localEntries } from "../connect/website/package-local.mjs";
 
 /* START: Pinned local release review inventory */
 const root = fileURLToPath(new URL("../", import.meta.url));
-export const version = "0.9.39";
+export const version = "0.9.40";
 // The website advances independently. No Windows revision is approved by this bump.
 export const assembly = "0.9.38.49";
 const profile = "wallet-enabled";
@@ -313,6 +313,35 @@ export async function windowsSourceReview() {
     matchesSourcePin:build.includes("$sourceHash -cne '" + sourceHash + "'"),
     matchesAssetPin:assetDigest === operational.assetDigest,
     buildAuthorized:false, productionApproved:false };
+}
+
+// Compute the proposed bytes without writing an enabled policy or granting a
+// build. The matrix is itself an input of both worker graphs. Hash its exact
+// proposed bytes before deriving the policy, never reuse the read-only hash.
+export async function operationalProposal({providersQualified} = {}) {
+  requireEvidence(typeof providersQualified === "boolean", "Choose the provider scope explicitly");
+  const review = await windowsSourceReview();
+  const matrixFile = "connect/kubo-compatibility.json";
+  const previous = await readPublicFile(root, matrixFile);
+  const matrix = JSON.parse(previous);
+  requireEvidence(digest(previous) === review.inputs.find(row => row.path === matrixFile).sha256 &&
+    matrix.versions["0.43.1"].qualification === "read-only-pilot", "Recheck Desktop policy");
+  const proposed = text(previous).replace('"read-only-pilot"', '"verified-car-v1"')
+    .replace(/"(operationalQualified|ownerImportQualified|ownerLocalExportQualified)": false/g, '"$1": true');
+  const activated = JSON.parse(proposed);
+  requireEvidence(["operationalQualified","ownerImportQualified","ownerLocalExportQualified"]
+    .every(flag => activated.windowsX64[flag] === true) &&
+    activated.versions["0.43.1"].qualification === "verified-car-v1", "Unexpected Desktop declaration");
+  const matrixDigest = digest(proposed).toUpperCase();
+  const sourceHash = digest(review.inputs.map(({path,sha256}) =>
+    path + " " + (path === matrixFile ? matrixDigest : sha256.toUpperCase())).join("\n")).toUpperCase();
+  const assembly = version + (providersQualified ? ".51" : ".50");
+  const definition = JSON.parse(await readPublicFile(root,"connect/packaging/operational.json"));
+  const policyDigest = digest(json({...definition, assembly, assetDigest:review.assetDigest, sourceHash,
+    providersQualified})).toUpperCase();
+  const commitment = digest(["PinHive.Operational.v1",policyDigest,matrixDigest].join("\n")).toUpperCase();
+  return Object.freeze({assembly, providersQualified, sourceHash, matrixDigest, policyDigest, commitment,
+    assetDigest:review.assetDigest, buildAuthorized:false, productionApproved:false});
 }
 
 export async function windowsPlan(rows) {

@@ -4,7 +4,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, generateKeyPa
 import { compareInspection, compareInstalledState, compareUnsignedBuilds, compareDownloadChannels,
   reviewPayloadInputs, verifyReleaseRecord, verifyInstallerFile, reviewDownloadPanel,
   bindInstallerCheck, signedInspectionInputs, prepareReleaseRecord, prepareWebsiteMetadata, verifyWebsiteInstaller, operationalManifest,
-  signingInputPins } from "../packaging/release-record.mjs";
+  signingInputPins, prepareDownloadIntegration } from "../packaging/release-record.mjs";
 import { readFile, readdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -471,6 +471,28 @@ test("public proof and separately saved asset re-enter Windows inspection withou
   await assert.rejects(verifyWebsiteInstaller(path, response, options));
 });
 
+test("download integration binds the real startup, released file, independent website proof and inert controls", async () => {
+  const fixture = await downloadFixture();
+  const entry = (await readFile(new URL("../../tools/pages-start.js",import.meta.url),"utf8")).replaceAll("\r\n","\n");
+  const prepare = changes => prepareDownloadIntegration({...fixture, entry, now, floor, ...changes});
+  const result = prepare();
+  assert.equal(result.publicationApproved, false);
+  assert.equal(result.installAuthorized, false);
+  assert.equal(result.github, fixture.url);
+  assert.equal(result.installerSha256, valid.sha256);
+  assert.equal(new URL(result.metadataPath, "https://pinhive.xyz/").href, fixture.copies[1].location);
+  assert.deepEqual(result.metadata, fixture.copies[1].bytes);
+  assert.ok(result.entry.includes(sha(result.metadata)) && result.entry.includes("async function bindInstallerCheck"));
+  assert.match(result.entry, /initialized = true;\s+document.body.inert = false;\s+void bindInstallerCheck\(/);
+  assert.match(result.html, /id="download-connect"[^>]+aria-disabled="true">Download for Windows/);
+  assert.ok(!result.html.includes(fixture.url) && !result.html.includes("Private test build"));
+  assert.throws(()=>prepare({entry:""}));
+  assert.throws(()=>prepare({html:result.html}));
+  assert.throws(()=>prepare({review:{...fixture.review}}));
+  assert.throws(()=>prepare({copies:fixture.copies.slice(1)}));
+  assert.throws(()=>prepare({now:result.expires}));
+});
+
 test("download panel requires verified site metadata and the exact GitHub installer", async () => {
   const {html, review, copies, policy, url} = await downloadFixture();
   const render = (data = copies, proof = review, time = now) => reviewDownloadPanel(html, proof, data, policy, floor, time);
@@ -509,6 +531,11 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the ex
   const time = Date.now();
   const {html, review, copies, policy, url} = await downloadFixture(time);
   const {panel, pins, metadata} = reviewDownloadPanel(html, review, copies, policy, floor, time);
+  const entry = (await readFile(new URL("../../tools/pages-start.js",import.meta.url),"utf8")).replaceAll("\r\n","\n");
+  const prepared = prepareDownloadIntegration({html, entry, review, copies, policy, floor, now:time});
+  const binding = prepared.entry.match(/^  void bindInstallerCheck\(.+\);$/m)[0] + "\n" +
+    prepared.entry.slice(prepared.entry.lastIndexOf("async function bindInstallerCheck"));
+  const controls = prepared.html.match(/<section class="download-entry" aria-labelledby="connect-download-name">[\s\S]*?<\/section>/)[0];
   const browser = await chromium.launch({channel:"msedge", chromiumSandbox:true, args:[
     "--disable-background-networking","--disable-component-update","--disable-sync","--disable-extensions",
     "--host-resolver-rules=MAP * ~NOTFOUND"]});
@@ -518,6 +545,12 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the ex
   let reply;
   await context.route("**/*", async route => {
     const request = route.request();
+    if (request.url() === "https://pinhive.xyz/index.html") return route.fulfill({contentType:"text/html",
+      headers:{"Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'"},
+      body:'<!doctype html><link rel="stylesheet" href="/style.css"><main>' + controls +
+        '</main><script type="module" src="/binding.js"></script>'});
+    if (request.url() === "https://pinhive.xyz/binding.js") return route.fulfill({contentType:"text/javascript", body:binding});
+    if (request.url() === "https://pinhive.xyz/style.css") return route.fulfill({contentType:"text/css", body:css});
     if (request.url() === "https://pinhive.xyz/") return route.fulfill({contentType:"text/html", body:"<!doctype html>"});
     if (request.url() === metadata && request.method() === "GET") {
       records.push(request.headers().referer);
@@ -551,6 +584,16 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the ex
   await setup();
   assert.deepEqual(records,Array(9).fill(undefined));
   assert.deepEqual(seen,[]);
+  await page.evaluate(() => {
+    const link = document.getElementById("download-connect");
+    link.href = "https://example.invalid/swapped";
+    link.click();
+  });
+  assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
+  await setup();
+  await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event("controllerchange")));
+  assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
+  await setup();
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   assert.equal(await page.locator("#download-connect").getAttribute("href"), null);
   await setup();
@@ -568,8 +611,13 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the ex
   await choose(Buffer.alloc(source.length));
   await wait("Unable");
   assert.equal(await page.evaluate(()=>window.ethereum === undefined),true);
-  const link = page.getByRole("link",{name:"Review Windows download"});
+  assert.equal(await page.getByRole("link",{name:"Review Windows download"}).getAttribute("href"),url);
+  await page.goto("https://pinhive.xyz/index.html");
+  const link = page.getByRole("link",{name:"Download for Windows"});
+  await link.waitFor({timeout:5000});
   assert.equal(await link.getAttribute("href"),url);
+  await choose(source);
+  await wait("Publisher signature");
   for (const width of [320,390,768,1440]) {
     await page.setViewportSize({width,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);

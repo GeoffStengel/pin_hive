@@ -3,6 +3,12 @@
 
 All notable project changes are documented here.
 
+## 0.9.40 · prepared, pending publication
+
+- Start the verified Digital Network site on its dark background without routine startup text. Preserve the inert shell, release verification, connection indicators, bounded retry and failure guidance.
+- Link IPFS Desktop downloads directly to official releases. Keep the Windows installation guide in Help.
+- Prepare the separate Connect operational build and authenticated GitHub download integration. Activation remains closed pending witnessed Windows, daemon and signing evidence.
+
 ## Proposed 0.9.39 · Digital Network and embedded Connect interface
 
 - Shortened the header wallet label to Connect, kept Connect Wallet in My Hive and restored the centered, compact status popovers. See [interface preservation](UI_UX_GUIDELINES.md) before editing shared controls.

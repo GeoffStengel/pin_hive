@@ -1,5 +1,20 @@
 # PinHive release and rollback
 
+## Current direct replacement · v0.9.40
+
+The existing wallet-enabled Digital Network service is v0.9.39 at `5ca8ab87c7adcd0d41eb5a1eeaf0516cb2a68eb5`. Keep it online during preparation. The owner approved only the direct `publish-40` and `rollback-39` paths and the exact matching six shared artifacts after a clean owner master commit. No maintenance, scheduled trial, wallet access or Connect installer publication is included.
+
+| Wallet-enabled release | Application bytes | Manifest SHA-256 | Ten-file Pages tree SHA-256 |
+|---|---:|---|---|
+| 0.9.40 | 796254 | bb64f7b87f37fa096d2529019c3d3ed2ec23a5e0ca8e1e8d1500cc7bc3d152f7 | f43fbd8c10e502aef8fd99dff81fa20549d7cb59918bbb3ee7e659da48a3b509 |
+| 0.9.39 rollback | 795502 | f9c8968e470ee633bcbaf2960c6d189d43b9de768788e2a0c180a0b74ee7f03b | c43d8d3369d062a784959cc1f7d480561c9582bead53f558e24ec8352a341ca1 |
+
+The owner performs all Git writes. Prepare master, both directions, review copies and hook comparisons in the same assignment. Keep CNAME and .nojekyll exact. After the owner checkpoint verify clean master, committed inputs, local and remote branch tips, approved grants, matching prior hook bytes and the independent distribution comparison. Preserve the prior hooks before the six-file refresh. Run the existing static check and prepare with publish-40 from master. Compare the unstaged Pages folder against all ten files before the owner uses the ordinary add, commit and push workflow in gh-pages. Stop on any mismatch. Never copy the review folder to Pages manually.
+
+After publication use static verify-live with publish-40, then confirm desktop and mobile startup and refresh, wallet-disconnected controls, downloads and setup. Check the retired namespace and account for the observed 600-second cache. If withdrawal is needed, use rollback-39 through the same workflow. Never rebuild the old website from new sources. The earlier provider coverage limitations continue. The Windows distribution is a [separate gate](../connect/packaging/WINDOWS.md#v0940-operational-build-and-signing).
+
+## Historical releases · previous commands superseded
+
 ## Ongoing website service
 
 16 December 2026. The owner published wallet-enabled Digital Network v0.9.38 at `50e3cb0c54a4ca448b8174e873453e13f8a5c4b4`. Leave it online. Recorded observation in PinHive-Review/Pages-0.9.38-trial-4102866/PRIMARY-LIVE.md covers 73/73 HTTPS checks from one edge, exact responses for eight assets, startup and reload in desktop and mobile Edge. Local ownership success, rejection and sign-out stand. Provider switching, expiry, threshold and RPC recovery have incomplete real HTTPS coverage, accepted for .38. No new signing is requested.

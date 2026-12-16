@@ -553,7 +553,11 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
     n => n.toString(16).padStart(2, "0")).join("");
   let generation = 0, expiry, data;
   const started = Date.now(), monotonic = performance.now();
-  const fresh = () => data && started >= data.issued && Date.now() >= started && Date.now() < data.expires &&
+  const trustedPage = () => self === top && isSecureContext && window.origin === "https://pinhive.xyz" &&
+    location.origin === window.origin && ["/", "/index.html"].includes(location.pathname) &&
+    !navigator.serviceWorker?.controller && !document.documentElement.hasAttribute("data-release-paused") &&
+    link.isConnected && input.isConnected && output.isConnected;
+  const fresh = () => data && trustedPage() && started >= data.issued && Date.now() >= started && Date.now() < data.expires &&
     performance.now() - monotonic < data.expires - started;
   function clear() {
     ++generation;
@@ -567,10 +571,10 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
   }
   clear();
   window.addEventListener("pagehide", clear, { once: true });
+  navigator.serviceWorker?.addEventListener("controllerchange", clear, { once: true });
   const initial = generation;
   try {
-    if (self !== top || !isSecureContext || window.origin !== "https://pinhive.xyz" ||
-        location.origin !== window.origin || navigator.serviceWorker?.controller ||
+    if (!trustedPage() ||
         !/^[0-9]{1,5}(?:\.[0-9]{1,5}){3}$/.test(version) ||
         ![root, recordSha256, metadataSha256].every(pin => typeof pin === "string" && /^[0-9a-f]{64}$/.test(pin))) throw Error();
     const url = "https://pinhive.xyz/downloads/connect-v" + version + "/" + recordSha256 + ".json";
@@ -622,7 +626,7 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
     expiry = setTimeout(clear, Math.max(0, data.expires - Date.now()));
   } catch { clear(); return; }
   const guard = event => {
-    if (!fresh()) { event.preventDefault(); clear(); }
+    if (!fresh() || link.href !== data.url) { event.preventDefault(); clear(); }
   };
   for (const event of ["click", "auxclick", "contextmenu"]) link.addEventListener(event, guard);
   document.addEventListener("visibilitychange", () => { if (!fresh()) clear(); });
@@ -634,7 +638,8 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
       if (!file || file.size < 1 || file.size > 128 * 1024 * 1024 ||
         !fresh() || file.name !== "PinHive-Connect-" + data.version + "-win-x64.msix" ||
         file.size !== data.bytes || current !== generation) throw Error();
-      if (await digest(await file.arrayBuffer()) !== data.sha256 || !fresh()) throw Error();
+      const expected = data.sha256;
+      if (await digest(await file.arrayBuffer()) !== expected || !fresh() || link.href !== data.url) throw Error();
       if (generation === current) {
         output.textContent = "Publisher signature and file bytes match version " + data.version +
           ". Check the Windows signature separately.";
@@ -643,6 +648,33 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
       if (generation === current) output.textContent = "Unable to verify this file. Do not install it.";
     }
   });
+}
+
+// Produce the three reviewed source inputs for a direct release. No executable,
+// package host, deployment selector or signer is part of the browser bundle.
+export function prepareDownloadIntegration({html, entry, review, copies, policy, floor, now}) {
+  const item = reviewDownloadPanel(html, review, copies, policy, floor, now);
+  const proof = prepareWebsiteMetadata(review, policy, floor, now);
+  const marker = '  initialized = true;\n  document.body.inert = false;';
+  requireValid(typeof entry === "string" && entry.split(marker).length === 2 &&
+    !entry.includes("bindInstallerCheck") && !html.includes('id="installer-file"'));
+  const section = /<section class="download-entry" aria-labelledby="connect-download-name">[\s\S]*?<\/section>/;
+  const panel = item.panel
+    .replace("Offline download review only. Do not install.", "Verify your download before installing.")
+    .replace("Review Windows download", "Download for Windows")
+    .replace("When Connect is available, check the supported IPFS Desktop version here before installing.",
+      "Use IPFS Desktop 0.50.1 with Kubo 0.43.1 on Windows 11 x64.")
+    .replace('id="installer-file" type="file"', 'id="installer-file" disabled type="file"');
+  requireValid(panel.includes("Download for Windows") && !panel.includes("Offline download review") &&
+    !panel.includes("Unavailable") && !panel.includes('href="' + item.url + '"'));
+  const call = "  void bindInstallerCheck(" + JSON.stringify(proof.pins) + ");";
+  const code = bindInstallerCheck.toString().replaceAll("\r\n","\n");
+  // Insert with callbacks. A publisher name can contain replacement tokens.
+  return Object.freeze({ html: html.replace(section, () => panel),
+    entry: entry.replace(marker, () => marker + "\n" + call) + "\n" + code + "\n",
+    metadataPath: new URL(proof.location).pathname.slice(1), metadata:proof.bytes,
+    github:item.url, installerSha256:item.sha256, expires:inspectionReviews.get(review).record.expires,
+    publicationApproved:false, installAuthorized:false });
 }
 /* END: Wallet-independent file verification and local Downloads rehearsal */
 

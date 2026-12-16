@@ -404,7 +404,7 @@ test("guest pages, keyboard access and mobile indicators use the actual packaged
   }
   const advance = desktop.locator("#setup-next");
   const download = desktop.locator("#setup-intro a[target]");
-  assert.equal(await download.getAttribute("href"), "https://docs.ipfs.tech/install/ipfs-desktop/");
+  assert.equal(await download.getAttribute("href"), "https://github.com/ipfs/ipfs-desktop/releases");
   assert.equal(await download.getAttribute("target"), "_blank");
   assert.equal(await download.getAttribute("rel"), "noopener noreferrer");
   const availability = desktop.locator("#setup-connect-download");

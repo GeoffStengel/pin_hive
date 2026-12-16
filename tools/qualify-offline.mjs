@@ -31,7 +31,7 @@ if (pages) {
       bytes: paths.reduce((total, path) => total + files.get(path).length, 0),
       manifest: hash(manifest), tree: hash(inventory), layout: hash(JSON.stringify(blobs)) };
   }
-  const retained = describe(await readPagesCandidate(undefined, "wallet-enabled", "0.9.38"));
+  const retained = describe(await readPagesCandidate(undefined, "wallet-enabled", "0.9.39"));
   const candidate = describe(await preparePagesReview("wallet-enabled"));
   console.log(JSON.stringify({ publicationApproved: false, retained, candidate }, null, 2));
 } else {

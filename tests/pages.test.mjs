@@ -449,7 +449,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await assert.rejects(verifyCandidateSource(root, current.manifest, primary, "0.9.38"));
     await assert.rejects(qualifyPagesCandidate("prepare", dir, recovery));
     // Neither new grant may proceed without an independently pinned rollback.
-    for (const action of ["publish-39", "rollback-38"]) await assert.rejects(staticSite(root, action), {code:"ENOENT"});
+    for (const action of ["publish-40", "rollback-39"]) await assert.rejects(staticSite(root, action), {code:"ENOENT"});
     await writeFile(join(root, "tools/pages-start.js"), "// drift");
     await assert.rejects(verifyCandidateSource(root, current.manifest, primary));
     for (const action of ["launch", "rollback", "restore", "reopen"]) await assert.rejects(staticSite(root, action));
@@ -460,8 +460,8 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
   if (process.env.PINHIVE_STATIC_HISTORY === "1") test("direct wallet upgrade and rollback bind the exact published parent and reject mixed revisions", async t => {
     const root = fileURLToPath(source);
     const { verifyDirectReview } = await import("../tools/pages-static.mjs");
-    const base = "50e3cb0c54a4ca448b8174e873453e13f8a5c4b4";
-    const actions = ["publish-39", "rollback-38"];
+    const base = "5ca8ab87c7adcd0d41eb5a1eeaf0516cb2a68eb5";
+    const actions = ["publish-40", "rollback-39"];
     const grants = actions.map(staticGrant);
     const fixture = await scratch(t), dir = await scratch(t);
     for (const name of ["pages.mjs", "pages-distribution.mjs", "release.mjs"]) {

@@ -62,7 +62,7 @@ test("distribution preview profiles contain no flagged paths or credential patte
   }
 });
 
-test("all website inventories show only the official Desktop guide and an unavailable Windows candidate", async () => {
+test("all website inventories separate official Desktop releases from help and keep the Windows candidate unavailable", async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const { localEntries } = await import("../connect/website/package-local.mjs");
   const policy = JSON.parse(await readFile(new URL("../connect/packaging/operational.json", import.meta.url)));
@@ -80,7 +80,13 @@ test("all website inventories show only the official Desktop guide and an unavai
     assert.match(downloads, /Installer size pending verification/);
     assert.match(downloads, /<button type="button"[^>]*id="download-connect"[^>]* disabled>Download for Windows · Unavailable/);
     assert.deepEqual([...downloads.matchAll(/href="([^"]+)"/g)].map(match => match[1]),
-      ["https://docs.ipfs.tech/install/ipfs-desktop/"]);
+      ["https://github.com/ipfs/ipfs-desktop/releases"]);
+    // The setup action inside the local-only section is excluded by both public profiles.
+    assert.equal(html.includes('id="setup-desktop-link"'), profile === "embedded");
+    assert.equal(html.split('href="https://github.com/ipfs/ipfs-desktop/releases"').length - 1,
+      profile === "embedded" ? 5 : 4);
+    assert.equal(html.split('href="https://docs.ipfs.tech/install/ipfs-desktop/#windows"').length - 1, 1);
+    assert.ok(!html.includes('href="https://docs.ipfs.tech/install/ipfs-desktop/"'));
     assert.doesNotMatch(downloads, /\.msix|\.exe|onclick|<form|\sdownload=/i);
     assert.ok(html.includes('id="setup-connect-download" href="#settings-downloads"'));
     assert.ok(html.includes('data-open-settings="downloads">PinHive Connect availability'));
@@ -102,7 +108,7 @@ test("embedded viewer keeps the explicit preservation review and excludes operat
 });
 
 test("distribution source review binds each archived path to the pinned inventory", async () => {
-  assert.equal(reviewLabel, "wallet-enabled-v0.9.39-website-development");
+  assert.equal(reviewLabel, "wallet-enabled-v0.9.40-website-development");
   const catalog = reviewCatalog(await readFile(new URL("../tools/release-source.txt", import.meta.url)));
   const { archive, files, sums } = await sourceReview();
   assert.equal(archive.readUInt32LE(0), 0x04034b50);
@@ -158,6 +164,41 @@ test("Windows development review reports both commitments without authorizing a 
   assert.equal(verifiedAssets(await localEntries(), review.assetDigest).size, 49);
   assert.equal(review.buildAuthorized, false);
   assert.equal(review.productionApproved, false);
+});
+
+test("operational proposals bind separate contribution and full product policies without activating either", async () => {
+  const {operationalProposal, windowsSourceReview} = await import("../tools/release-evidence.mjs");
+  const read = path => readFile(new URL("../connect/" + path, import.meta.url), "utf8");
+  const build = await read("build.ps1");
+  assert.match(build, /\$candidateCommitment = ''/);
+  assert.ok(build.indexOf("No reviewed operational candidate") < build.indexOf("& $proof"));
+  assert.match(build, /\$desktop\.\$flag -ne \[bool\]\$OperationalCandidate/);
+  assert.match(build, /if \(\$operational\.providersQualified\) \{\s+\$parse = [^\n]+REVIEWED_PROVIDERS/);
+  assert.ok(build.includes("Contribution qualification only") && build.includes("Unreviewed operational graph"));
+  const old = await windowsSourceReview();
+  const hash = bytes => createHash("sha256").update(bytes).digest("hex").toUpperCase();
+  const matrix = await read("kubo-compatibility.json");
+  const next = matrix.replace("read-only-pilot","verified-car-v1").replace('"operationalQualified": false','"operationalQualified": true')
+    .replace('"ownerImportQualified": false','"ownerImportQualified": true')
+    .replace('"ownerLocalExportQualified": false','"ownerLocalExportQualified": true');
+  const actual = JSON.parse(next).windowsX64;
+  assert.equal(actual.recursivePinRespectsOffline || actual.cacheGrantEnforcesOffline, false);
+  const plans = [];
+  for (const providersQualified of [false,true]) {
+    const plan = await operationalProposal({providersQualified});
+    assert.equal(plan.matrixDigest, hash(next));
+    assert.notEqual(plan.sourceHash, old.sourceHash);
+    assert.equal(plan.sourceHash, hash(old.inputs.map(row => row.path + " " +
+      (row.path === "connect/kubo-compatibility.json" ? hash(next) : row.sha256.toUpperCase())).join("\n")));
+    assert.equal(plan.commitment,hash(["PinHive.Operational.v1",plan.policyDigest,hash(next)].join("\n")));
+    assert.equal(plan.assembly,APP_VERSION + (providersQualified ? ".51" : ".50"));
+    assert.equal(plan.buildAuthorized || plan.productionApproved, false);
+    assert.equal(build.includes(plan.commitment),false);
+    plans.push(plan);
+  }
+  assert.notEqual(plans[0].commitment,plans[1].commitment);
+  await assert.rejects(operationalProposal({providersQualified:"false"}));
+  assert.equal(await read("kubo-compatibility.json"),matrix);
 });
 
 test("distribution packet matches exact website, recovery inventory, notices and historical holds", async () => {

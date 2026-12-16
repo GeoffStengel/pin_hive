@@ -173,7 +173,7 @@ function outgoing(state, args, input) {
 // A separate owner-reviewed revision must name a production release here AND
 // independently allow it in pages.mjs. No CLI, worktree file or env override.
 const selection = null;
-const staticSelections = Object.freeze(["publish-39=991a1e63cf4ff2b642c4b42156f836545b67ec1bcaede3ccf974cfd97c6dce91","rollback-38=a9c06d2e65a065df9fdbaa9ec64e80c11dd918a4aa7602dca466ba277cce0bcc"]);
+const staticSelections = Object.freeze(["publish-40=5444c2549e39f7eb44268c39751b22a539a66495c074402c9dd0d82807936ac8","rollback-39=07a5c38e7f8912597a48c50834bb1d3feaf5d8312631edf4db67f5baa0724951"]);
 async function verifyPages(state, staged, base) {
   const { development, local, head } = state;
   requireSafe(staticSelections.length ? !selection :

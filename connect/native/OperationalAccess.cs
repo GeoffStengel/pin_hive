@@ -32,7 +32,11 @@ sealed class OperationalAccess : IDisposable {
   StorageBinding storage;
   bool disposed,discoveryAttempted;
   // No live calls in the restricted build. Unlock only after provider review.
+#if REVIEWED_PROVIDERS
+  static readonly bool ProvidersQualified=true;
+#else
   static readonly bool ProvidersQualified=false;
+#endif
   static readonly Uri Primary=new Uri("https://ethereum-rpc.publicnode.com/");
   static readonly Uri Second=new Uri("https://eth.drpc.org/");
   internal readonly string Node;

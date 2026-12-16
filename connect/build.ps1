@@ -4,10 +4,18 @@ param(
   [Parameter(Mandatory)][string]$RuntimeDistribution,
   [switch]$VerifyReproducibility,
   [switch]$OperationalAcceptance,
+  [switch]$OperationalCandidate,
   [switch]$IncludeWebsiteTrial = $true
 )
 
 $ErrorActionPreference = 'Stop'
+# Separate from the historical .49 approval. Never take this pin from an
+# argument, the release record, the environment or the policy being checked.
+$candidateCommitment = ''
+if ($OperationalCandidate -and ($OperationalAcceptance -or !$IncludeWebsiteTrial -or
+    !$VerifyReproducibility -or $candidateCommitment -cnotmatch '\A[A-F0-9]{64}\z')) {
+  throw 'No reviewed operational candidate. Require witnessed Desktop evidence and a separate source approval.'
+}
 if ($env:NODE_OPTIONS -or $env:NODE_PATH -or $env:NODE_V8_COVERAGE -or $env:NODE_COMPILE_CACHE -or
     $env:OPENSSL_CONF -or $env:OPENSSL_MODULES -or $env:NODE_EXTRA_CA_CERTS -or
     $env:NODE_REDIRECT_WARNINGS -or $env:NODE_DEBUG -or $env:NODE_DEBUG_NATIVE -or $env:SSLKEYLOGFILE -or
@@ -144,17 +152,37 @@ foreach ($file in $observerSources) { Assert-PlainPath (Join-Path $project $file
 if ($IncludeWebsiteTrial) {
   foreach ($file in $websiteSources) { Assert-PlainPath (Join-Path $project $file) }
   # Re-review any change to provider destinations, activation or volume authority.
-  Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalAccess.cs') '3A62BBE340D2594707D1A18A4C90935B9371132D4A5083ECEB9DA5B5990EBBA9'
+  if (!$OperationalCandidate) {
+    Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalAccess.cs') '3A62BBE340D2594707D1A18A4C90935B9371132D4A5083ECEB9DA5B5990EBBA9'
+    Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalHost.cs') 'AF3DBAB7442575D83A8F9DCBAA8E0C2C30DF80F4DBE7A908C3D6E47EFE3A1438'
+    Assert-Digest (Join-Path $PSScriptRoot 'observer/windows-host.mjs') '68327B486EB70E2951CD257B606BFDC427A27194A032BE7CDF3270881F70501F'
+    Assert-Digest (Join-Path $PSScriptRoot 'observer/operations.mjs') '76961F759FBEF268455A3E3EF1A75A6A7C8E148F15F1F0D28BEEFB090DE6578A'
+  }
   Assert-Digest (Join-Path $PSScriptRoot 'native/StorageBinding.cs') '041EAAF5A07A3675CB418AD6945DF52FA54F697219FE80C127AD58E4B3A6BC2F'
-  Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalHost.cs') 'AF3DBAB7442575D83A8F9DCBAA8E0C2C30DF80F4DBE7A908C3D6E47EFE3A1438'
   Assert-Digest (Join-Path $PSScriptRoot 'native/WebsiteConnection.cs') '4374278AD5314E886CA769F33E0DB4788E46F086ADCDCE9639F9561AB59644DB'
   Assert-Digest (Join-Path $PSScriptRoot 'native/PrivateStorage.cs') 'FE409913ECA541FBAC9165C66AF6F033D2C447428F51257FCDAAE825D3B83658'
-  Assert-Digest (Join-Path $PSScriptRoot 'observer/windows-host.mjs') '68327B486EB70E2951CD257B606BFDC427A27194A032BE7CDF3270881F70501F'
-  Assert-Digest (Join-Path $PSScriptRoot 'observer/operations.mjs') '76961F759FBEF268455A3E3EF1A75A6A7C8E148F15F1F0D28BEEFB090DE6578A'
   Assert-Digest (Join-Path $PSScriptRoot 'observer/review.mjs') 'A4562284FFB60DD04CA6264B2EF0CD62640A56FE9EE052BE65917DA1EA3508AB'
   $definition = Join-Path $PSScriptRoot 'packaging/operational.json'
-  Assert-Digest $definition 'FD0FA6049FBBFD9F53D8220AEC6B37ABBB7265E0035B11E73BC4C3C51138B210'
-  $operational = Get-Content -LiteralPath $definition -Raw | ConvertFrom-Json
+  if (!$OperationalCandidate) { Assert-Digest $definition 'FD0FA6049FBBFD9F53D8220AEC6B37ABBB7265E0035B11E73BC4C3C51138B210' }
+  Assert-PlainPath $definition
+  $definitionBytes = [IO.File]::ReadAllBytes($definition)
+  $operational = [Text.Encoding]::UTF8.GetString($definitionBytes) | ConvertFrom-Json
+  $matrix = Join-Path $PSScriptRoot 'kubo-compatibility.json'
+  if ($OperationalCandidate) {
+    Assert-PlainPath $matrix
+    # Authenticate the policy before interpreting any of its source paths.
+    $matrixBytes = [IO.File]::ReadAllBytes($matrix)
+    $commit = 'PinHive.Operational.v1' + "`n" + (Bytes-Hash $definitionBytes) + "`n" + (Bytes-Hash $matrixBytes)
+    if ((Bytes-Hash ([Text.Encoding]::UTF8.GetBytes($commit))) -cne $candidateCommitment) {
+      throw 'Unreviewed operational policy or Desktop matrix.'
+    }
+    if ($operational.sourceHash -isnot [string] -or $operational.assetDigest -isnot [string] -or
+        $operational.sourceHash -cnotmatch '\A[0-9A-F]{64}\z' -or
+        $operational.assetDigest -cnotmatch '\A[0-9a-f]{64}\z' -or
+        $operational.providersQualified -isnot [bool] -or $operational.production -isnot [bool] -or
+        $operational.production -or $operational.entry -cne 'connect/observer/windows-worker.mjs' -or
+        $operational.output -cne 'operations.cjs') { throw 'Invalid operational candidate policy' }
+  }
   # Bind script imports and both compiler graphs before executing either bundler or packer.
   $inputs = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
   foreach ($file in $nativeSources) { [void]$inputs.Add("connect/native/$file") }
@@ -168,21 +196,35 @@ if ($IncludeWebsiteTrial) {
     "$file $(File-Hash $path)"
   }
   $sourceHash = Bytes-Hash ([Text.Encoding]::UTF8.GetBytes(($rows -join "`n")))
-  if ($sourceHash -cne '8FB49164C2431F555F9631A513F4A1026833413A07614950537997928B7FBCD1') {
+  if ($OperationalCandidate) {
+    if ($inputs.Count -ne 60 -or $sourceHash -cne $operational.sourceHash) { throw 'Unreviewed operational graph' }
+  } elseif ($sourceHash -cne '8FB49164C2431F555F9631A513F4A1026833413A07614950537997928B7FBCD1') {
     throw 'Unreviewed Connect source inputs.'
   }
 }
 $version = (Get-Content -LiteralPath (Join-Path $project 'package.json') -Raw | ConvertFrom-Json).version
-if ($IncludeWebsiteTrial -and ($operational.assembly -cne "$version.49" -or $operational.production -ne $false)) { throw 'Unexpected operational policy' }
+$assemblyVersion = if (!$OperationalCandidate) { "$version.49" }
+  elseif ($operational.providersQualified) { "$version.51" } else { "$version.50" }
+if ($IncludeWebsiteTrial -and ($operational.assembly -cne $assemblyVersion -or $operational.production -ne $false)) { throw 'Unexpected operational policy' }
 if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Unexpected application version.' }
 $matrix = Join-Path $PSScriptRoot 'kubo-compatibility.json'
-Assert-Digest $matrix '24581BBF8E5A447A59D23A4733C1DEDBF850E0584BE4F4C89D1450DB3170C2D4'
-$compatibility = Get-Content -LiteralPath $matrix -Raw | ConvertFrom-Json
+if (!$OperationalCandidate) { Assert-Digest $matrix '24581BBF8E5A447A59D23A4733C1DEDBF850E0584BE4F4C89D1450DB3170C2D4' }
+if ($OperationalCandidate) {
+  Assert-Digest $matrix (Bytes-Hash $matrixBytes)
+  $compatibility = [Text.Encoding]::UTF8.GetString($matrixBytes) | ConvertFrom-Json
+} else { $compatibility = Get-Content -LiteralPath $matrix -Raw | ConvertFrom-Json }
 $desktop = $compatibility.windowsX64
-foreach ($restriction in 'cacheGrantEnforcesOffline','recursivePinRespectsOffline','ownerImportQualified','ownerLocalExportQualified') {
+if ($OperationalCandidate -and ($desktop.desktop -cne '0.50.1' -or $desktop.kubo -cne '0.43.1' -or
+    $compatibility.versions.'0.43.1'.qualification -cne 'verified-car-v1')) {
+  throw 'Unqualified operational Desktop tuple'
+}
+foreach ($restriction in 'cacheGrantEnforcesOffline','recursivePinRespectsOffline') {
   if ($desktop.$restriction -isnot [bool] -or $desktop.$restriction) { throw 'Requalify daemon behavior before changing content access' }
 }
-if ($desktop.operationalQualified -ne $false -or $desktop.sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or
+foreach ($flag in 'operationalQualified','ownerImportQualified','ownerLocalExportQualified') {
+  if ($desktop.$flag -isnot [bool] -or $desktop.$flag -ne [bool]$OperationalCandidate) { throw 'Inconsistent Desktop authority' }
+}
+if ($desktop.sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or
     $desktop.relativeImage -cnotmatch '\APrograms\\[a-zA-Z0-9. _\\-]+\\ipfs\.exe\z' -or $desktop.relativeImage.Contains('..')) {
   throw 'Review Desktop binding'
 }
@@ -254,20 +296,29 @@ function Compile-Native([string]$observerHash, [string]$websiteHash) {
     $policy = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'website/session-policy.json') | ConvertFrom-Json
     $parse = $parse.WithPreprocessorSymbols([string[]]@('WEBSITE_TRIAL','REVIEWED_DESKTOP'))
     $enabled = if ($OperationalAcceptance) { 'true' } else { 'false' }
+    if ($OperationalCandidate) {
+      $enabled = 'true'
+      if ($operational.providersQualified) {
+        $parse = $parse.WithPreprocessorSymbols([string[]]@('WEBSITE_TRIAL','REVIEWED_DESKTOP','REVIEWED_PROVIDERS'))
+      }
+    }
     $identity = $identity.TrimEnd('}') + "internal static readonly bool OwnerLocalExportQualified = $($desktop.ownerLocalExportQualified.ToString().ToLowerInvariant()), OwnerImportQualified = $($desktop.ownerImportQualified.ToString().ToLowerInvariant()); }"
     $identity = $identity.TrimEnd('}') + "internal const string Operations = `"$operationsHash`"; internal static readonly bool Operational = $enabled; }"
     $identity = $identity.TrimEnd('}') + "internal const string Website = `"$websiteHash`"; internal const int ApprovalMs = $([int]$policy.approvalMs); }"
   }
   [Microsoft.CodeAnalysis.SyntaxTree[]]$trees = @(
     $description = if ($OperationalAcceptance) { 'Private operational acceptance only' } else { 'Read-only local observer' }
+    if ($OperationalCandidate) {
+      $description = if ($operational.providersQualified) { 'PinHive Connect' } else { 'Contribution qualification only' }
+    }
     $metadata = @"
 [assembly: System.Reflection.AssemblyTitle("PinHive Connect")]
 [assembly: System.Reflection.AssemblyDescription("$description")]
 [assembly: System.Reflection.AssemblyProduct("PinHive Connect")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Geoff Stengel")]
-[assembly: System.Reflection.AssemblyVersion("$version.49")]
-[assembly: System.Reflection.AssemblyFileVersion("$version.49")]
-[assembly: System.Reflection.AssemblyInformationalVersion("$version.49")]
+[assembly: System.Reflection.AssemblyVersion("$assemblyVersion")]
+[assembly: System.Reflection.AssemblyFileVersion("$assemblyVersion")]
+[assembly: System.Reflection.AssemblyInformationalVersion("$assemblyVersion")]
 "@
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($metadata, $parse, 'Product.cs', [Text.Encoding]::UTF8)
     foreach ($file in $nativeSources) {
@@ -332,6 +383,14 @@ try {
     $operationsHash = File-Hash $operations
   }
   $launcher = Compile-Native $observerHash $websiteHash
+  if ($OperationalCandidate) {
+    Assert-Digest $definition (Bytes-Hash $definitionBytes)
+    Assert-Digest $matrix (Bytes-Hash $matrixBytes)
+    foreach ($file in $inputs) {
+      $row = "$file $(File-Hash (Join-Path $project $file))"
+      if ($row -cnotin $rows) { throw 'Operational input changed during build' }
+    }
+  }
   $launcherHash = Bytes-Hash $launcher
   if ($VerifyReproducibility) {
     $repeat = Join-Path $scratch 'observer-repeat.cjs'
@@ -354,7 +413,7 @@ try {
   $hashes = $runtimeFiles + $noticeHashes + [ordered]@{'observer.cjs' = $observerHash; 'PinHiveConnect.exe' = $launcherHash}
   if ($IncludeWebsiteTrial) { $hashes['website.cjs'] = $websiteHash }
   if ($IncludeWebsiteTrial) { $hashes['operations.cjs'] = $operationsHash }
-  if ($OperationalAcceptance -and (Test-Path -LiteralPath $payload)) { throw 'Fresh private output required.' }
+  if (($OperationalAcceptance -or $OperationalCandidate) -and (Test-Path -LiteralPath $payload)) { throw 'Fresh private output required.' }
   if (!(Test-Path -LiteralPath $payload)) {
     $staging = Join-Path $scratch 'payload'
     New-Item -ItemType Directory -Path $staging | Out-Null
@@ -381,6 +440,8 @@ try {
     WebsiteTrialSHA256 = $websiteHash
     OperationsSHA256 = $operationsHash
     PrivateAcceptance = [bool]$OperationalAcceptance
+    OperationalCandidate = [bool]$OperationalCandidate
+    AssemblyVersion = $assemblyVersion
     ProductionApproved = $false
   }
 } catch {

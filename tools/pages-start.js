@@ -105,6 +105,12 @@ function pause() {
       document.body.removeAttribute("aria-busy");
     }
   }
+  if (!initialized && retries >= delays.length && !document.querySelector('body > [role="alert"]')) {
+    const notice = document.createElement("p");
+    notice.setAttribute("role", "alert");
+    notice.textContent = "PinHive could not reach the version check. Reconnect and reload pinhive.xyz. Do not sign anything here.";
+    document.body.prepend(notice);
+  }
   schedule();
 }
 
