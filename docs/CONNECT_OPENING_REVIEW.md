@@ -8,6 +8,100 @@
 
 ### Final interface and Windows proposal
 
+**Adaptive viewer · 15 December 2026 · After master `5d85f61d631bc6a13ab5262365b85f284f9bb704`.** Applies only to the next reviewed source checkpoint. Both historical folders `114522d8e74855a7` are retained. The old launcher prefix is rejected for new private staging. An independent new launcher digest must determine the next folder ID. No package or installer was generated.
+
+**Single owner decision requested after checkpoint.** Authorize only the eight substitutions below across four files and revalidation against identical LF inputs. Preserve case conventions, including lowercase SHA-256 in the JavaScript report. A different byte, version or route inventory requires new review. No build, signing, installation, native execution, daemon test, production activation or distribution is covered.
+
+| Owner decision | Currently enforced SHA-256 | Proposed SHA-256 |
+|---|---|---|
+| Folder 1 · 60 inputs in build.ps1 | `6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614` | `B9BA1D152EE0CA0C8649085F75F1B4511EE71D405A28493D8ACD8F244A10D468` |
+| Folder 2 · 49 routes in operational.json, 1,135,007 bytes | `885021b64af7c52ca524649c017df26b77be9c2ecdd7efeebf53e1631551fa3d` | `c5476ee2ff40970787b5885118cee1fbecf4abb1c55808ef23e971915b73399c` |
+| Folder 3 · resulting operational.json in build.ps1 | `43E93CA17912FCEF26FF5294FDAC495F7E2CAE643FED5EB3951C729B66778949` | `4AA4B84FC391DB63012485EE1B9BB47607AAB0A49E4988B21182EDB790D67686` |
+| 4 · vendor notice in build.ps1, private-msix.ps1 operational profile and release-record.mjs private49Inputs | `6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D` | `C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D` |
+| 5 · normalize.mjs, both private-msix.ps1 checks | `A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566` | `7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177` |
+
+Apply the notice change to the unsigned operational branch only in PowerShell and to the private49 staging inventory only in JavaScript. Preserve signed inspection, legacy and connect41 records and historical Gate A digests. No generic either-hash acceptance. The private .49 inventory cannot qualify a signed release. The installer will require a separately reviewed non-lab identity, higher signed version, matching notice policy, explicit operations payload layout, signer and manifest. Review the final metadata trust root, protected version floor, expiration, signer revocation and independent copies before distribution. Never sign or install the lab package.
+
+| File after those substitutions only | Expected SHA-256 |
+|---|---|
+| connect/build.ps1 | `758660528F76643CAD2FA6A2190175EF0C08AA595C223B1E7D100509EB22F631` |
+| connect/packaging/operational.json | `4AA4B84FC391DB63012485EE1B9BB47607AAB0A49E4988B21182EDB790D67686` |
+| connect/packaging/private-msix.ps1 | `82B737A779E32305D0A94EE203C0CE4D02DB52A7BE24551F1315A7FE607D5B5D` |
+| connect/packaging/release-record.mjs | `90666C7226545633A6D7ADCC19654641946F58AFE21757F83D18687DC819BED5` |
+
+HEAD and the index reproduced the preceding 60-input, 49-route and wallet-enabled commitments. Two temporary LF reconstructions agreed with the pending five inputs below. Independent PowerShell calculations reproduced the primary website manifest, the source ledger, the 49-route ledger using retained entries plus thirteen updated rows, the policy, notice, normalizer and four proposed file hashes. Fourteen fixed project checks matched. The 60-input aggregate excludes the four changed embedded routes and the packer. Review each independently.
+
+| Pending input relative to 5d85f61 | LF SHA-256 |
+|---|---|
+| `connect/packaging/private-msix.ps1` | `e16a43f05561d9c8957a07cd2aee3e230eef60d07efd8de2b7242a029348b7ce` |
+| `css/style.css` | `ed7942be747c494a7a9e81af030e274cea08d66e25f7f467da3a9e1ac0a762b6` |
+| `index.html` | `05076b30affa143983781790ebd71fa98fe73e8aeab676c997f5a64eaad73950` |
+| `js/script.js` | `c0aa8af030b0f806aac880ed812c54a12ce91642284e25c31fd1f97021241b82` |
+| `js/viewer.js` | `5f4cfc4d901d5755fa0a2f95f505be0c2e5a2b809e98c94cb59da56ea9cfe3ec` |
+
+| Changed embedded route | Bytes | SHA-256 |
+|---|---:|---|
+| `/css/style.css` | 85858 | `0e732d792fa1540b0d45a666b84b63c9f893d0f41edb519eb0677b70ac766dfc` |
+| `/` | 115439 | `db677dab92e6791a77fbaacbf0c84685e9cb3433f815534c9e55e198517a688d` |
+| `/js/script.js` | 63471 | `514fef21e773794650e843a2464d289e66644473465e29e0215bcb416b038cd5` |
+| `/js/viewer.js` | 28809 | `5f4cfc4d901d5755fa0a2f95f505be0c2e5a2b809e98c94cb59da56ea9cfe3ec` |
+
+The 47 wallet-enabled assets grew from 988,319 to 996,057 bytes (+7,738). The 49 embedded assets grew by the same amount. Proposed primary manifest SHA-256 `dba360878dd61ec7b33091b30f7ead6b9f48467269b5a3fb8587b9741f250fe7`. The restricted fallback grew from 685,751 to 688,904 bytes, 44 files. Embedded website serialization is 487,039 compressed bytes and 649,388 Base64 characters before the worker wrapper. No experimental palettes enter either release inventory.
+
+The 60-source digest remains unchanged from the previous proposal. The routes and policy changed. The pending website changes add no SDK, permissions or executable entry points. A read-only check matched seven retained SDK files and three tiles against the packer pins. Three PowerShell scripts parsed without execution. Keep using the reviewed LF tree for candidate preparation. The current working tree still contains mixed endings and would produce different inputs.
+
+During a future private exercise, check the same root in an unpaired tab, a signed read-only session and only later in a separately authorized disposable retrieval trial. The second must show “Retrieval unavailable” with a detected node and no retrieval capability. Confirm the third uses the original signed control, handles rejection, cancellation and revocation, and requires independent verification before display. Neither validation nor successful viewing authorizes preservation.
+
+Use the [private qualification sequence](../connect/packaging/WINDOWS.md#first-installable-candidate-preparation). Keep the old approval refusal and the older website packet visible until separate reviews. Neither installing a lab MSIX nor a synthetic success can close PH-01 or PH-02.
+
+### Prior interface proposal before adaptive guidance
+
+Historical comparison only. The following request was superseded without changing any pins.
+
+**15 December 2026 · After master `5d85f61d631bc6a13ab5262365b85f284f9bb704`.** Applies only to the next reviewed source checkpoint. Both historical folders `114522d8e74855a7` are retained. The old launcher prefix is rejected for new private staging. An independent new launcher digest must determine the next folder ID. No package or installer was generated.
+
+**Single owner decision requested after checkpoint.** Authorize only the eight substitutions below across four files and revalidation against identical LF inputs. Preserve case conventions, including lowercase SHA-256 in the JavaScript report. A different byte, version or route inventory requires new review. No build, signing, installation, native execution, daemon test, production activation or distribution is covered.
+
+| Owner decision | Currently enforced SHA-256 | Proposed SHA-256 |
+|---|---|---|
+| Folder 1 · 60 inputs in build.ps1 | `6E026A1890B837DF580A912F2C12DEA1A3422DF4BA12F65A4B28E6FDFD411614` | `B9BA1D152EE0CA0C8649085F75F1B4511EE71D405A28493D8ACD8F244A10D468` |
+| Folder 2 · 49 routes in operational.json, 1,127,269 bytes | `885021b64af7c52ca524649c017df26b77be9c2ecdd7efeebf53e1631551fa3d` | `8eec2779950f5d413fe3ed9877f8156bc9220d4cc04f8a1aea559665e71af391` |
+| Folder 3 · resulting operational.json in build.ps1 | `43E93CA17912FCEF26FF5294FDAC495F7E2CAE643FED5EB3951C729B66778949` | `8A55FBCAF4082477AB6F3B4011903097423FB514030E4355552D191A5BF97F49` |
+| 4 · vendor notice in build.ps1, private-msix.ps1 operational profile and release-record.mjs private49Inputs | `6D24EEB4FEEC1D676BC65BB8EC1ACB7368EE5B8DD9DB516F592B36DF90B72A1D` | `C9348E2B10F2119BBE89876CC08CB0CAB0488A229BBA36A2E761A14D6ED6399D` |
+| 5 · normalize.mjs, both private-msix.ps1 checks | `A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566` | `7C31A6F5CF0855208B3639DCB43BEF7CC2A23EA20D7BF2DE5A1E3325A91DF177` |
+
+Apply the notice change to the unsigned operational branch only in PowerShell and to the private49 staging inventory only in JavaScript. Preserve signed inspection, legacy and connect41 records and historical Gate A digests. No generic either-hash acceptance. The private .49 inventory cannot qualify a signed release. The installer will require a separately reviewed non-lab identity, higher signed version, matching notice policy, explicit operations payload layout, signer and manifest. Review the final metadata trust root, protected version floor, expiration, signer revocation and independent copies before distribution. Never sign or install the lab package.
+
+| File after those substitutions only | Expected SHA-256 |
+|---|---|
+| connect/build.ps1 | `7C56CA9881A0E7E806246EC07CFC8B980555CAAFAF228F87F4AD505D6C883CA3` |
+| connect/packaging/operational.json | `8A55FBCAF4082477AB6F3B4011903097423FB514030E4355552D191A5BF97F49` |
+| connect/packaging/private-msix.ps1 | `82B737A779E32305D0A94EE203C0CE4D02DB52A7BE24551F1315A7FE607D5B5D` |
+| connect/packaging/release-record.mjs | `90666C7226545633A6D7ADCC19654641946F58AFE21757F83D18687DC819BED5` |
+
+HEAD and the index reproduced the preceding 60-input, 49-route and wallet-enabled commitments. Two temporary LF reconstructions agreed with the pending five inputs below. A separate PowerShell calculation reproduced the source ledger, the 49-route ledger using retained entries plus thirteen updated rows, the policy, notice, normalizer and four proposed file hashes. Fourteen fixed project checks matched. The 60-input aggregate excludes the four changed embedded routes and the packer. Review each independently.
+
+| Pending input relative to 5d85f61 | LF SHA-256 |
+|---|---|
+| `connect/packaging/private-msix.ps1` | `e16a43f05561d9c8957a07cd2aee3e230eef60d07efd8de2b7242a029348b7ce` |
+| `css/style.css` | `c656251e114f6a1f650ec8742b0d056616707dd17623ddb5f177a7f3a41956a1` |
+| `index.html` | `58dbf6d9bba6a72bcd33b00e3acc4aacb3db6f48ce2ab529c6143f5f83806fe8` |
+| `js/script.js` | `c4059c4bfbe95ba962b7bf51cda1e501dd82d7d91bd21b08bf95988b62efaa60` |
+| `js/viewer.js` | `ba779762ed7bc8d1fb94325859258e97a931776d20ad7c410d3581bd7094b540` |
+
+| Changed embedded route | Bytes | SHA-256 |
+|---|---:|---|
+| `/css/style.css` | 84419 | `13d03b3c95004f2310d9b8466731edb219b4c3e91e0cfab59565573a2aab00b3` |
+| `/` | 115174 | `ef203cbb90fd8181e978b9ef0ae4fa07d9337bad7e262c907e7eb7092e138fd8` |
+| `/js/script.js` | 61760 | `de33b5143d1616cc7904223279d3a8ba367dc1260ac1183767e0289634209053` |
+| `/js/viewer.js` | 24486 | `ba779762ed7bc8d1fb94325859258e97a931776d20ad7c410d3581bd7094b540` |
+
+The 47 wallet-enabled assets grew from 986,174 to 988,319 bytes. Proposed primary manifest SHA-256 `918264f91229e7a3cba3bb1e277d3386788f59586d06bc738e691b13c768f6b7`. The restricted fallback grew from 685,295 to 685,751 bytes, 44 files. Embedded website serialization is 484,119 compressed bytes and 645,492 Base64 characters before the worker wrapper. No experimental palettes enter either release inventory.
+
+Use the [private qualification sequence](../connect/packaging/WINDOWS.md#first-installable-candidate-preparation). Keep the old approval refusal and the older website packet visible until separate reviews. Neither installing a lab MSIX nor a synthetic success can close PH-01 or PH-02.
+
+### Historical proposal for 5d85f61
+
 **15 December 2026 · First installable candidate preparation.** Supersedes the unified viewer proposal. Current master HEAD and index remain at `01d1b0ad74b7afe530adf589a2418b2821124553`. The following values are conditional on the owner's pending source checkpoint. No new binary or installer exists. Historical .49 candidates `114522d8e74855a7` predate the viewer, onboarding and worker changes. Keep both unchanged.
 
 **Single owner decision requested after checkpoint.** Authorize only the eight substitutions below across four files and revalidation against identical LF inputs. Preserve case conventions, including lowercase SHA-256 in the JavaScript report. A different byte, version or route inventory requires new review. No build, signing, installation, native execution, daemon test, production activation or distribution is covered.

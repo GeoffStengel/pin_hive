@@ -251,7 +251,7 @@ export function themedStyles(original) {
   --text:#242334; --muted:#35455a; --accent:#732148; --info:#153d67;
   --signal:#42557b; --action:#ff6f91; --shine:#ff94a2; --mesh:28deg;
   --border:#76a9b6; --edge:#436579; --accent-text:#211d2e; --accent-hover:#601436;
-  --traffic-out:#5a2c76; --danger:#801634; --warning:#65341b;
+  --traffic-out:#5a2c76; --danger:#801634; --warning:#65341b; --cid-ok:#166039;
   --wash:#3055ac0c; --glint:#36376f22;
   --surface-hover:#98dfea; --section-expanded:#b2f5f6;
   --card:linear-gradient(120deg,var(--aqua),var(--surface));
@@ -372,7 +372,7 @@ export function themedStyles(original) {
 :root[data-palette] label:has(input:is([type=checkbox],[type=radio])) {min-height:44px;min-width:44px}
 :root[data-palette] summary {align-content:center}
 :root[data-palette] .button-outline {background-color:var(--surface-raised); border-color:var(--border)}
-:root[data-palette] .button-primary:not([data-pin-feedback]) {
+:root[data-palette] .button-primary:where(:enabled):not([data-pin-feedback]) {
   color:var(--accent-text); background:linear-gradient(117deg,var(--action,var(--accent)) 14%,var(--shine)); border-color:transparent;
 }
 :root[data-palette] :is(input,select,textarea) {border-color:var(--edge); caret-color:var(--accent)}
@@ -524,6 +524,10 @@ export async function openPreview(browser, mode, example, themes = false, { inte
   font-size:.75rem; line-height:1.3; text-align:center; text-wrap:balance;
 }
 .app-status:has(#preview-source) {row-gap:0}
+.viewer-guide[data-step=node]:has(.preview-examples) > :is(h3,p,button),
+.viewer-guide:not([data-step=node]) .preview-examples {display:none}
+.preview-examples p {margin:6px auto}
+.preview-examples button {margin-inline:3px}
 @media (min-width:760px) {
   .app-status:has(#preview-source) {grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1.35fr)}
   #preview-source {grid-area:1/2; border-top:0; padding:3px 6px}
@@ -616,6 +620,49 @@ export async function openPreview(browser, mode, example, themes = false, { inte
     }
     await page.keyboard.press("Escape");
     await page.locator(mode === "verified" ? "#storage-dashboard" : "#personal-access").waitFor();
+    if (mode === "verified") {
+      // Examples stay in this intercepted tab. No host binding or personal file access.
+      const { exampleSite } = await import("../tests/viewer-sites.mjs");
+      const examples = await Promise.all(["PinHive", "MOOP"].map(async name => {
+        const { root, car } = await exampleSite(name);
+        return { name, cid: root.cid.toString(), bytes: [...car] };
+      }));
+      await page.evaluate(examples => {
+        const box = document.createElement("div");
+        box.className = "preview-examples";
+        const heading = document.createElement("h3");
+        heading.textContent = "Offline content inspection";
+        const note = document.createElement("p");
+        note.className = "muted-note";
+        note.textContent = "Try a generated directory. Choosing an example replaces the CID above.";
+        box.append(heading, note);
+        for (const { name, cid, bytes } of examples) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button button-" + (name === "PinHive" ? "primary" : "outline");
+          button.textContent = name + " example";
+          button.addEventListener("click", event => {
+            if (!event.isTrusted) return;
+            const input = document.getElementById("cid-input");
+            input.value = cid;
+            input.dispatchEvent(new Event("input"));
+            document.getElementById("inspect-offline-cid").click();
+            const file = document.querySelector(".viewer-import input");
+            if (!file) return;
+            const data = new DataTransfer();
+            data.items.add(new File([new Uint8Array(bytes)], name + "-synthetic.car"));
+            file.files = data.files;
+            file.dispatchEvent(new Event("change"));
+            document.title = "PinHive · Synthetic " + name + " example";
+            document.getElementById("preview-source").textContent =
+              "Synthetic " + name + " example · Offline. No live retrieval or personal file access.";
+            document.querySelector(".static-viewer h3").textContent = "Synthetic " + name + " example";
+          });
+          box.append(button);
+        }
+        document.getElementById("pin-preview-empty").append(box);
+      }, examples);
+    }
     if (example === "opening") {
       await page.getByRole("button", { name: "Connect", exact: true }).focus();
       return page;
@@ -626,22 +673,10 @@ export async function openPreview(browser, mode, example, themes = false, { inte
         await page.locator("#cid-input").focus();
         return page;
       }
-      const { exampleSite } = await import("../tests/viewer-sites.mjs");
       const name = example === "directory" ? "PinHive" : example;
-      const { root, car } = await exampleSite(name);
-      await page.locator("#cid-input").fill(root.cid.toString());
-      await page.locator("#inspect-offline-cid").click();
-      await page.locator(".static-viewer input").setInputFiles({
-        name: example + "-synthetic.car", mimeType: "application/octet-stream", buffer: car
-      });
+      await page.getByRole("button", { name: name + " example", exact: true }).click();
       const index = page.getByRole("button", { name: "Preview index.html" });
       await index.waitFor();
-      await page.locator("#preview-source").evaluate((notice, name) => {
-        const title = "Synthetic " + name + " example";
-        document.title = "PinHive · " + title;
-        document.querySelector(".static-viewer h3").textContent = title;
-        notice.textContent = title + " · Offline. No live retrieval or personal file access. Replace the CID to leave this example.";
-      }, name);
       if (example === "directory") return page;
       await index.click();
       await page.locator(".static-viewer iframe").waitFor();

@@ -14,6 +14,7 @@ case "${1-guest}" in
   personal) mode=(guest);;
   opening) mode=(guest opening);;
   check) mode=(check);;
+  qualify) mode=(qualify);;
   viewer|directory|PinHive|MOOP) mode=(verified "$1");;
   *) echo 'Choose themes or a preview: guest, insufficient, verified, personal, opening, viewer, directory, PinHive or MOOP.' >&2; exit 2;;
 esac
@@ -30,6 +31,10 @@ check_protection() {
     if (Get-Process -Name "IPFS Desktop","ipfs","kubo","PinHiveConnect" -ErrorAction SilentlyContinue) { throw "Stop Connect and IPFS normally before preview" }
     exit 0'
 }
+if [[ "${mode[0]}" == qualify && ${#options[@]} == 0 ]]; then
+  check_protection
+  exec "$runtime" tools/qualify-offline.mjs --edge
+fi
 check_protection
 if [[ "${mode[0]}" == check ]]; then echo 'Runtime and service preflight passed.'; exit 0; fi
 echo 'Offline preview only. Keep wallets disconnected and protection active. Stop on any alert.'

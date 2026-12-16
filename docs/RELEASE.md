@@ -4,6 +4,32 @@ Current development review names are `release/review-wallet-enabled-v0.9.37-conn
 
 **Primary product: wallet-enabled.** A guest uses this same build without connecting a wallet. MOOP Verified unlocks eligible features for the session. Local node authority remains separate. The restricted-wallet-free profile is for security recovery only. Both use the same source and retain the privileged local interface boundary. No deployment is authorized.
 
+## Offline qualification and source inventory
+
+From the development root in Git Bash, run `bash tools/preview.sh qualify` with IPFS Desktop and Connect closed normally, hardware wallets disconnected and protection enabled. This uses the existing reviewed runtime and offline Edge profiles. On a source-review machine with an already trusted compatible Node and dependencies, `node tools/qualify-offline.mjs` selects the non-browser groups only. Neither command stages, installs or publishes. The scripts use temporary fixtures, including throwaway Git objects for the publication guard.
+
+The report counts passed, failed, skipped and blocked cases separately. Exit 1 means a failure or incomplete run. Exit 2 indicates outstanding gates or skipped cases. A Windows approval mismatch or a retained packet for different website bytes still prevents release. Missing packets must be supplied and verified separately. Native UI, listeners, downloaded publication fixtures, live nodes and actual package generation are outside the command. Do not enable broad Edge or node overrides. A passing offline run cannot authorize publication.
+
+The private source catalog now covers 190 paths including the hook implementation, synthetic tests and offline command. Its canonical SHA-256 is `8517114d6c22bc32961da6b31b4652d3163c377e03221d1a288f6e7fe93e5e53`. Git metadata and checkout attributes remain outside the ZIP. Use the actual checkout for line-ending and installed-hook verification. The existing source-review archive scan still permits only the previously reviewed exact diagnostics line and scans the remaining bytes.
+
+### Baseline publication inspection at 5d85f61
+
+The unchanged guard accepted 189 of 200 tracked blobs. Review of all eleven other paths found one privacy correction and ten non-secret matches. No credential values are recorded. This classification grants no exception to future edits.
+
+| Affected source | Interpretation and disposition |
+|---|---|
+| `connect/DEVELOPMENT.md` | Machine-specific checkout path. Replaced with a repository-root instruction. Old commits retain the original bytes. |
+| `companion/server.mjs` | Runtime authorization function result. |
+| `connect/pinning/operation-review.mjs` | Public MOOP contract reference in the access payload. |
+| `connect/tests/peers.mjs` | Runtime peer authorization reference from a disposable fixture. |
+| `docs/FOUNDING_HIVE.md` and `founding/service.mjs` | Documentation example and implementation use an environment variable reference. |
+| `js/vendor/ethereum-and-cid.js` | Minified authorization assignment. Exact reviewed vendor SHA-256 independently matched. |
+| `tests/companion.test.mjs` and `tests/founding.test.mjs` | Generated header templates with runtime fixture variables. |
+| `tests/diagnostics.test.mjs` | Intentional synthetic redaction input and a reference to it. |
+| `tools/release-evidence.mjs` | The private-key detector expression resembled an assignment. Named the detector separately and expanded PEM coverage with regression tests. |
+
+Nine unchanged baseline files remain sensitively matched. Continue to block their publication when changed until the exact edits pass review. The master hook checks actual changed blobs and outgoing history. The linked Pages tree requires a separately approved deployment selection. No installed guard, remote setting or approval list changed.
+
 ## Download availability
 
 Settings → Downloads is the only place to offer the Connect installer. Storage → Personal, installation help, connection settings and Getting started lead there. The Windows control has no destination and stays disabled. The development version is identified separately from any downloadable version. Do not show a projected size as an actual download. IPFS Desktop links go to the [official installation guide](https://docs.ipfs.tech/install/ipfs-desktop/) in a separate tab. Official availability alone does not establish Connect compatibility. During offline preview, external navigation is blocked.

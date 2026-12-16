@@ -1,0 +1,40 @@
+# Exact-byte release, embedded website and Windows inputs only.
+# New checkouts must match the LF blobs. Do not rewrite existing trees.
+/LICENSE text eol=lf
+/index.html text eol=lf
+/css/style.css text eol=lf
+/js/*.js text eol=lf
+/js/vendor/*.js text eol=lf
+/js/vendor/LICENSES.txt text eol=lf
+/package.json text eol=lf
+/package-lock.json text eol=lf
+/tools/release.mjs text eol=lf
+/tools/pages.mjs text eol=lf
+/tools/publication-hooks.mjs text eol=lf
+/tools/release-source.txt text eol=lf
+/tools/preview.sh text eol=lf
+/companion/bandwidth-history.mjs text eol=lf
+/founding/eligibility.mjs text eol=lf
+/connect/build.ps1 text eol=lf
+/connect/kubo-compatibility.* text eol=lf
+/connect/help/compact.css text eol=lf
+/connect/native/*.cs text eol=lf
+/connect/observer/*.mjs text eol=lf
+/connect/website/*.mjs text eol=lf
+/connect/website/*.js text eol=lf
+/connect/website/*.css text eol=lf
+/connect/website/*.html text eol=lf
+/connect/website/*.js.txt text eol=lf
+/connect/website/*.json text eol=lf
+/connect/packaging/*.ps1 text eol=lf
+/connect/packaging/normalize.mjs text eol=lf
+/connect/packaging/release-record.mjs text eol=lf
+/connect/packaging/operational.json text eol=lf
+/connect/packaging/ATTRIBUTION.txt text eol=lf
+/connect/pinning/car.mjs text eol=lf
+/connect/pinning/contributions.mjs text eol=lf
+/connect/pinning/coordinator.mjs text eol=lf
+/connect/pinning/limits.mjs text eol=lf
+/connect/pinning/operation-review.mjs text eol=lf
+/connect/pinning/records.mjs text eol=lf
+/images/pin_hive_logo_128.png -text

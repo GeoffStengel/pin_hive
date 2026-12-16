@@ -37,6 +37,9 @@ $buildId = if ($LicensedCandidate) { '43c3fd6662f9ccc2' } elseif ($ResourceCandi
 $labVersion = if ($LicensedCandidate) { '0.9.32.40' } else { '0.9.31.40' }
 if ($OperationalCandidate) {
   $buildId = $CandidateLauncherSha256.Substring(0,16).ToLowerInvariant()
+  if ($PrepareReview -and $buildId -ceq '114522d8e74855a7') {
+    throw 'Historical .49 application cannot be staged as a new candidate'
+  }
   $labVersion = '0.9.37.49'
 }
 $app = Join-Path $connect ".build/$buildId"
@@ -345,22 +348,31 @@ $layout = if ($OperationalCandidate) { 'operations' } elseif ($LicensedCandidate
 $runtimeLock = [IO.File]::OpenRead($node)
 try {
   Assert-Hash $node $expected['runtime/node.exe']
-  Assert-Hash $normalizer 'A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566'
-  $hash = & $node $normalizer $layout $package @raw
+  $normalizerLock = [IO.File]::OpenRead($normalizer)
+  try {
+    Assert-Hash $normalizer 'A8D204FC53C0BF2ED6A49F738FF8D6AD9BC05F112593D83FD17A50D56F6A1566'
+    $hash = & $node $normalizer $layout $package @raw
+  } finally { $normalizerLock.Dispose() }
 } finally { $runtimeLock.Dispose() }
 if ($LASTEXITCODE -or $hash -cnotmatch '^[A-F0-9]{64}$') { throw 'Normalization failed' }
 # Only a first private double pack may produce a new review digest.
 # VerifyOnly still requires a separately supplied, previously reviewed pin.
 if ($OperationalCandidate -and $PrepareReview) { $containerHash = $hash }
-Assert-Hash $package $containerHash
-if ($hash -cne $containerHash) { throw 'Unreviewed normalized digest' }
-$verified = Test-LabArchive $package
-try { Test-LabArchive $package -TamperProbe; throw 'Tamper probe accepted' }
-catch { if ($_.Exception.Message -ne 'Block mismatch') { throw } }
-$probe = & $sign verify /pa $package 2>&1
-if ($LASTEXITCODE -eq 0 -or ($probe -join ' ') -notmatch 'No signature found') { throw 'Unexpected signing state' }
+Assert-PlainPath $package
+$packageLock = [IO.File]::OpenRead($package)
+try {
+  Assert-Hash $package $containerHash
+  if ($hash -cne $containerHash) { throw 'Unreviewed normalized digest' }
+  $verified = Test-LabArchive $package
+  try { Test-LabArchive $package -TamperProbe; throw 'Tamper probe accepted' }
+  catch { if ($_.Exception.Message -ne 'Block mismatch') { throw } }
+  $probe = & $sign verify /pa $package 2>&1
+  if ($LASTEXITCODE -eq 0 -or ($probe -join ' ') -notmatch 'No signature found') { throw 'Unexpected signing state' }
+  Assert-Hash $package $containerHash
+  $verifiedLength = $packageLock.Length
+} finally { $packageLock.Dispose() }
 $receipt = [ordered]@{purpose='private read-only rehearsal'; publicRelease=$false; signed=$false; build=$buildId
-  file=[IO.Path]::GetFileName($package); bytes=(Get-Item -LiteralPath $package).Length; sha256=$hash
+  file=[IO.Path]::GetFileName($package); bytes=$verifiedLength; sha256=$hash
   packs=$passes; verified=$verified; payload=$expected; tools=$tools}
 if ($OperationalCandidate) {
   $receipt.purpose = 'private operational candidate awaiting independent review'

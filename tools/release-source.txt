@@ -167,6 +167,7 @@ tests/founding.test.mjs
 tests/node-activity.test.mjs
 tests/pages.test.mjs
 tests/public-candidate.test.mjs
+tests/publication-hooks.test.mjs
 tests/release.test.mjs
 tests/requests.test.mjs
 tests/viewer-fixture.mjs
@@ -181,6 +182,8 @@ tools/preservation-audit.mjs
 tools/preservation-renewal.mjs
 tools/preview-access.mjs
 tools/preview.sh
+tools/publication-hooks.mjs
+tools/qualify-offline.mjs
 tools/release-evidence.mjs
 tools/release-source.txt
 tools/release.mjs

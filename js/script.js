@@ -121,18 +121,46 @@ function selectSharedCid(cid) {
   }
 }
 
+const validationIcon = document.getElementById("cid-validation-icon");
+const validationStatus = document.getElementById("cid-validation-status");
+let validationTimer;
+function paintValidation(state, message = "") {
+  validationIcon.hidden = !state;
+  validationIcon.title = cidInput.title = message;
+  const announcement = state === "valid" ? message : "";
+  if (validationStatus.textContent !== announcement) validationStatus.textContent = announcement;
+  if (!state) {
+    delete cidInput.dataset.validation;
+    return;
+  }
+  cidInput.dataset.validation = state;
+  validationIcon.querySelector("path").setAttribute("d", state === "valid" ?
+    "M4 12l5 5L20 6" : "M12 3 2 21h20L12 3Zm0 7v4m0 3v.3");
+}
+
 // UI gating is advisory. Operations must parse again before using a CID.
-function updateCidActions() {
+function updateCidActions(typing = false) {
   clearPinValidation();
   const value = cidInput.value.trim();
   let parsed;
   if (value) {
     try { parsed = parseCidInput(value); }
     catch {
-      cidInput.setAttribute("aria-invalid", "true");
-      showMessage(pinMessage, "Enter a valid CIDv0, CIDv1, ipfs:// link or IPFS gateway link.", true);
+      const warn = () => {
+        validationTimer = undefined;
+        cidInput.setAttribute("aria-invalid", "true");
+        const message = "Enter a valid CID or IPFS link.";
+        paintValidation("invalid", message);
+        showMessage(pinMessage, message, true);
+      };
+      if (typing && !/\s/.test(value)) {
+        paintValidation();
+        validationTimer = setTimeout(warn, 750);
+      } else warn();
     }
-  }
+    if (parsed) paintValidation("valid", "Valid " + (parsed.cid.startsWith("Qm") ? "CIDv0" : "CIDv1") +
+      " address. " + (parsed.nestedPath ? "Path, content" : "Content") + ", availability and pin status are unverified.");
+  } else paintValidation();
   pinEntryActions.disabled = Boolean(value && !parsed);
   previewButton.disabled = !parsed;
   return parsed;
@@ -683,11 +711,11 @@ function focusRequestStep() {
   else if (!candidateRoot) cidInput.focus();
 }
 
-// Enter validates without starting either a pin or a content read.
+// Only the Inspect CID profiles guide the next step. Never submit a pin by default.
 cidInput.addEventListener("keydown", event => {
   if (event.key !== "Enter" || event.isComposing || pinMode !== "entry") return;
   event.preventDefault();
-  pinEntry.requestSubmit();
+  pinEntry.requestSubmit(inspectOnly && !previewButton.disabled ? previewButton : undefined);
 });
 pinEntry.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -703,17 +731,16 @@ pinEntry.addEventListener("submit", (event) => {
     // The viewer can resolve a path. Never replace it with a broader pin target.
     const target = updateCidActions();
     if (!target) return;
+    if (target.linked && !target.nestedPath) selectSharedCid(target.cid);
     previewDisclosure.open = true;
     const next = guideInspection?.() ?? "Use IPFS Desktop to view the content.";
-    showMessage(pinMessage, "Valid " + (target.cid.startsWith("Qm") ? "CIDv0" : "CIDv1") +
-      " address. No content was fetched. " + next);
+    if (next) showMessage(pinMessage, next);
     return;
   }
   const target = resolveCidInput();
   if (!target) return;
   if (inspectOnly || !event.submitter) {
-    showMessage(pinMessage, "Valid " + (target.cid.startsWith("Qm") ? "CIDv0" : "CIDv1") +
-      " address. No content was fetched. CID health checks require MOOP Access.");
+    showMessage(pinMessage, "No content was fetched. CID health checks require MOOP Access.");
     return;
   }
   if (!access.require()) return;
@@ -727,7 +754,7 @@ requestOperation.addEventListener("click", () => {
   focusRequestStep();
 });
 healthOperation.addEventListener("click", () => inspectHealth(cidInput.value));
-// Enter checks the address. A deliberate click also guides the next local step.
+// The terminal profile's separate preview action can read content. Keep it opt-in.
 if (inspectOnly) previewButton.type = "submit";
 else previewButton.addEventListener("click", () => {
   const target = resolveCidInput();
@@ -736,18 +763,25 @@ else previewButton.addEventListener("click", () => {
   void contentViewer.openCID(target.cid, previewButton, { mount: previewMount });
 });
 function clearPinValidation() {
+  clearTimeout(validationTimer);
+  validationTimer = undefined;
   candidateRoot = null;
   useRoot.hidden = true;
   cidInput.removeAttribute("aria-invalid");
   showMessage(pinMessage, "");
 }
 
+cidInput.addEventListener("blur", event => {
+  // Avoid moving a pointer target between pointerdown and click.
+  if (validationTimer && !event.relatedTarget?.closest("button")) updateCidActions();
+});
 cidInput.addEventListener("input", (event) => {
   if (event.isTrusted && !savedRequest.hidden) {
     closeReview();
     showMessage(formStatus, "");
   }
-  const target = updateCidActions();
+  const target = updateCidActions(event.isComposing || (event.inputType === "insertText" && event.data?.length === 1) ||
+    event.inputType?.startsWith("delete"));
   clearCid.hidden = !cidInput.value;
   contentViewer.inputChanged(cidInput.value);
   if (pinMode === "local") {
@@ -1143,7 +1177,9 @@ access.recheck = async (ticket, requester) => {
   await wallet.checkForSigning(wallet.snapshot());
   access.assert(ticket);
 };
+let verifyingAccess = false;
 guideInspection = initializeViewer({ access, input: cidInput, mount: previewMount, disclosure: previewDisclosure, legacy: previewButton,
+  walletState: () => wallet.current(), requestAccess, openConnection: () => settings.open("connection"),
   preparePreservation(cid) {
     // Explicit selection only. The user must still choose and approve an operation.
     selectSharedCid(cid);
@@ -1153,7 +1189,6 @@ guideInspection = initializeViewer({ access, input: cidInput, mount: previewMoun
   }
 });
 
-let verifyingAccess = false;
 function updateAccess(status, connection, chooseWallet, refreshing) {
   const verified = status === "eligible" && wallet.hasAccess();
   const connected = connection === "connected";
@@ -1170,6 +1205,7 @@ function updateAccess(status, connection, chooseWallet, refreshing) {
     button.textContent = verifyingAccess ? "Verifying…" : !connected ? "Connect Wallet" :
       status === "ineligible" ? "Check balance" : "Verify ownership";
   }
+  guideInspection?.refresh?.(verifyingAccess);
   if (verified && accessDialog.open) accessDialog.close();
   if (privateDashboard.inert === !verified) return;
   const hadFocus = privateDashboard.contains(document.activeElement);
@@ -1188,32 +1224,34 @@ function updateAccess(status, connection, chooseWallet, refreshing) {
 }
 
 for (const button of document.querySelectorAll("[data-verify-access]")) {
-  button.addEventListener("click", async event => {
-    if (!event.isTrusted || verifyingAccess || wallet.hasAccess()) return;
-    if (!wallet.provider()) {
-      if (accessDialog.open) accessDialog.close();
-      if (!document.getElementById("wallet-dropdown").matches(":popover-open")) connectWalletButton.click();
-      return;
-    }
-    if (wallet.current().connection !== "connected") {
-      settingsWalletButton.click();
-      return;
-    }
-    if (wallet.current().status === "ineligible") {
-      checkBalanceButton.click();
-      return;
-    }
-    verifyingAccess = true;
+  button.addEventListener("click", requestAccess);
+}
+async function requestAccess(event) {
+  if (!event.isTrusted || verifyingAccess || wallet.hasAccess()) return;
+  if (!wallet.provider()) {
+    if (accessDialog.open) accessDialog.close();
+    if (!document.getElementById("wallet-dropdown").matches(":popover-open")) connectWalletButton.click();
+    return;
+  }
+  if (wallet.current().connection !== "connected") {
+    settingsWalletButton.click();
+    return;
+  }
+  if (wallet.current().status === "ineligible" ||
+      (event.currentTarget.closest(".viewer-guide") && ["checkFailed", "wrongNetwork"].includes(wallet.current().status))) {
+    checkBalanceButton.click();
+    return;
+  }
+  verifyingAccess = true;
+  updateWalletDisplay(wallet.current());
+  try {
+    await wallet.verifyAccess();
+  } catch {
+    notify("MOOP Access could not be verified.", { type: "warning", key: "moop-access" });
+  } finally {
+    verifyingAccess = false;
     updateWalletDisplay(wallet.current());
-    try {
-      await wallet.verifyAccess();
-    } catch {
-      notify("MOOP Access could not be verified.", { type: "warning", key: "moop-access" });
-    } finally {
-      verifyingAccess = false;
-      updateWalletDisplay(wallet.current());
-    }
-  });
+  }
 }
 function showWalletFailure() {
   if (["connectionDeclined", "connectionPending", "connectionFailed", "checkFailed", "wrongNetwork"].includes(walletStatus)) {

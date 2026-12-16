@@ -15,7 +15,7 @@ export const assembly = version + "." + revision;
 const profile = "wallet-enabled";
 export const reviewLabel = profile + "-v" + version + "-connect" + revision + "-development";
 const catalog = "tools/release-source.txt";
-const catalogPin = "b27bca095fb2f70d3033e07dcefcce98101c5cfff231f4081ea1ad1ead7eb12b";
+const catalogPin = "8517114d6c22bc32961da6b31b4652d3163c377e03221d1a288f6e7fe93e5e53";
 const digest = data => createHash("sha256").update(data).digest("hex");
 const text = data => new TextDecoder("utf8", { fatal: true }).decode(data).replaceAll("\r\n", "\n");
 const json = value => JSON.stringify(value, null, 2) + "\n";
@@ -28,7 +28,7 @@ export function reviewCatalog(bytes) {
   requireEvidence(digest(list) === catalogPin, "Source catalog needs independent review");
   const paths = list.trimEnd().split("\n");
   assertNoPrivateReleasePaths(paths);
-  requireEvidence(paths.length === 187 && paths.every((path, i) =>
+  requireEvidence(paths.length === 190 && paths.every((path, i) =>
     /^[a-zA-Z0-9._/-]+$/.test(path) && (!i || paths[i - 1] < path) &&
     path.split("/").every(name => name && name !== "." && name !== "..")) &&
     new Set(paths.map(path => path.toLowerCase())).size === paths.length, "Invalid review paths");
@@ -38,8 +38,9 @@ export function reviewCatalog(bytes) {
 // Only categories and counts leave this check. A match must be investigated
 // locally. Do not emit context, candidate values or file contents.
 export function riskCategories(input) {
+  const pem = /-----BEGIN[ \t]+(?:(?:OPENSSH|RSA|EC|ENCRYPTED|DSA)[ \t]+)?PRIVATE[ \t]+KEY-----/i;
   const rules = {
-    privateKey: /-----BEGIN (?:OPENSSH |RSA |EC |ENCRYPTED )?PRIVATE KEY-----/,
+    privateKey: pem,
     providerToken: /\b(?:gh[pousr]_[A-Za-z0-9]{32,}|github_pat_[a-zA-Z0-9_]{60,}|AKIA[A-Z0-9]{16})\b/,
     embeddedSecret: /\b(?:privateKey|secretAccessKey|apiKey|mnemonic|recoveryPhrase|operatorToken)\s*[:=]\s*["'][a-zA-Z0-9+/_ =.-]{20,}["']/i,
     credentialURL: /https?:\/\/[^\s/"'<>]{1,128}:[^\s/"'<>]{1,128}@/i,

@@ -5876,6 +5876,9 @@ test("theme preview unifies folder, file and website controls across portrait an
           const area = rect(".viewer-content"), details = rect(".viewer-details");
           const below = details.top >= area.bottom && Math.abs(details.width-area.width)<1;
           const side = details.left >= area.right;
+          const facts = [...panel.querySelectorAll(".viewer-facts > div")].map(el => el.getBoundingClientRect());
+          if (facts.length !== 4 || facts[0].top !== facts[1].top || facts[2].top !== facts[3].top ||
+              facts[2].top < facts[0].bottom || facts[0].left !== facts[2].left) return false;
           return (panel.clientWidth < 608 ? below : side) &&
             [...panel.querySelectorAll(".viewer-content,.viewer-toolbar,.viewer-nav,.viewer-details,.viewer-facts,.viewer-name")]
               .every(el => el.scrollWidth <= el.clientWidth + 1);
@@ -6155,6 +6158,56 @@ test("integrated dashboard reports an interrupted receipt without retry or credi
 });
 /* END: Integrated readings and preservation with synthetic owner decisions */
 
+test("Inspect CID distinguishes signed observation from retrieval authority", async t => {
+  const { tab, state } = await signedBrowser(t, { restricted: true });
+  const { page, visit } = await tab();
+  await visit();
+  await waitForText(page, "#connect-trial-reading", "Node identity verified");
+  await page.keyboard.press("Escape");
+  await page.locator("#pin-tab").click();
+  await page.locator(".viewer-guide").getByRole("button", { name: "Verify Ownership" }).click();
+  await waitForText(page, ".viewer-guide h3", "Retrieval unavailable");
+  assert.ok(await page.locator('[data-connect-action="viewer"]').isHidden());
+  assert.deepEqual(state.calls, []);
+});
+
+test("Inspect CID cancels during recheck, recovers from refused retrieval and drops revoked access", async t => {
+  const { tab, local, root, state } = await signedBrowser(t);
+  const { page, visit, errors } = await tab();
+  await visit();
+  await waitForText(page, "#connect-trial-reading", "Node identity verified");
+  await page.keyboard.press("Escape");
+  await page.locator("#pin-tab").click();
+  await page.locator(".viewer-guide").getByRole("button", { name: "Verify Ownership" }).click();
+  await waitForText(page, ".viewer-guide h3", "Ready to explore");
+  await page.locator("#cid-input").fill(root.cid.toString());
+  const retrieve = page.getByRole("button", { name: "Retrieve Content" });
+  await page.evaluate(() => {
+    const rpc = window.previewRequest;
+    window.previewRequest = async args => {
+      window.previewRequest = rpc;
+      await new Promise(resolve => { window.resumeCheck = resolve; });
+      return rpc(args);
+    };
+  });
+  await retrieve.click();
+  await waitForText(page, ".static-viewer h3", "Retrieving content");
+  await page.waitForFunction(() => Boolean(window.resumeCheck));
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await waitForText(page, "#offline-cid-status", "Inspection cancelled");
+  await page.evaluate(() => window.resumeCheck());
+  assert.deepEqual(state.calls, []);
+  state.consent = () => false;
+  await retrieve.click();
+  await waitForText(page, "#offline-cid-status", "Content unavailable");
+  assert.deepEqual(state.calls, ["consent"]);
+  assert.ok(await retrieve.isVisible());
+  await local.worker.dispatch("revoke");
+  await waitForText(page, ".viewer-guide h3", "Connect your node");
+  assert.ok(await retrieve.isHidden());
+  assert.deepEqual(errors, []);
+});
+
 test("embedded operations use browser signatures and independent CAR checks through the private worker", async t => {
   const { root, state, local, integratedOrigin, tab } = await signedBrowser(t);
   const { page, errors } = await tab();
@@ -6168,11 +6221,15 @@ test("embedded operations use browser signatures and independent CAR checks thro
     await page.keyboard.press("Escape");
     await page.locator("#pin-tab").click();
     await page.locator("#cid-input").fill("ipfs://" + root.cid + "/%2e%2e");
-    await page.getByRole("button", { name: "Retrieve and view" }).click();
+    await page.getByRole("button", { name: "Retrieve Content" }).click();
     await waitForText(page, "#offline-cid-status", "Check the CID and file path");
     assert.deepEqual(state.calls, []);
     const nested = "ipfs://" + root.cid + "/guide/index.html";
     await page.locator("#cid-input").fill(nested);
+    await page.locator("#cid-input").press("Enter");
+    assert.equal(await page.locator("#cid-input").inputValue(), nested);
+    assert.ok(await page.locator('[data-connect-action="cache"]').evaluate(el => el === document.activeElement));
+    assert.deepEqual(state.calls, []);
     await page.locator("#preview-entered-cid").click();
     assert.equal(await page.locator("#cid-input").inputValue(), nested);
     assert.ok(await page.locator('[data-connect-action="cache"]').evaluate(el => el === document.activeElement));
@@ -6182,7 +6239,7 @@ test("embedded operations use browser signatures and independent CAR checks thro
     await waitForText(page, ".static-viewer", "Read from the node cache. Pin status unverified.");
     assert.deepEqual(state.calls, ["consent", "local"]);
     await page.getByRole("button", { name: "Close viewer" }).click();
-    await page.getByRole("button", { name: "Retrieve and view" }).click();
+    await page.getByRole("button", { name: "Retrieve Content" }).click();
     await page.getByText("Folder · guide").waitFor();
     await waitForText(page, ".static-viewer", "Retrieved through Connect and checked against the node cache.");
     assert.deepEqual(state.calls, ["consent", "local", "consent", "retrieve", "local"]);
@@ -6207,6 +6264,24 @@ test("embedded operations use browser signatures and independent CAR checks thro
 });
 
 /* START: Synthetic offline static viewer */
+test("static viewer formats binary units without losing exact byte counts", async t => {
+  const { page } = await fixture(t, { verified: true });
+  const child = await block(Buffer.alloc(1536, 65));
+  const root = await viewerParent([["report.txt", child]]);
+  await page.locator("#cid-input").fill(root.cid.toString());
+  await page.locator("#inspect-offline-cid").click();
+  await page.locator(".viewer-import input").setInputFiles({
+    name: "sizes.car", mimeType: "application/octet-stream", buffer: viewerArchive(root, child)
+  });
+  const size = page.locator(".viewer-bytes");
+  await size.waitFor();
+  assert.match(await size.innerText(), /1[.,]5 KiB/);
+  await page.getByRole("button", { name: "File · report.txt" }).click();
+  await page.locator(".static-viewer pre").waitFor();
+  await page.getByRole("button", { name: "Info", exact: true }).click();
+  assert.match(await page.locator(".viewer-facts").innerText(), /1[.,]5 KiB \(1\D?536 bytes\)/);
+});
+
 test("static viewer saves exact multipart bytes and selects only the inspected child for review", async t => {
   const { page, mock } = await fixture(t, { verified:true });
   const part = await block("This is plain text.\r\n");
@@ -6294,6 +6369,39 @@ test("static viewer bounds history to the open archive and renders thumbnails on
   await control("Save file").click();
   await waitForText(page,".viewer-message","Saving files is disabled");
   assert.deepEqual(traffic,[]);
+});
+
+test("static viewer serializes thumbnail and foreground decoding and drops cancelled waits", async t => {
+  const page = await openPreview(browser, "verified", "directory", true);
+  t.after(() => page.context().close());
+  const viewer = page.locator(".static-viewer");
+  const press = name => viewer.getByRole("button", { name, exact: true }).click();
+  await press("Folder · assets");
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap;
+    window.calls = 0;
+    window.createImageBitmap = async (...args) => {
+      if (++window.calls % 2) await new Promise(resolve => { window.finishThumbnail = resolve; });
+      return decode(...args);
+    };
+  });
+  for (const expected of [1, 3]) {
+    await press("Thumbnails");
+    await page.waitForFunction(n => window.calls === n, expected);
+    await press("File · icon.png");
+    await waitForText(page, "#offline-cid-status", "Preparing the verified preview");
+    assert.equal(await page.evaluate(() => window.calls), expected);
+    if (expected === 3) await press("Cancel inspection");
+    await page.evaluate(() => window.finishThumbnail());
+    if (expected === 1) {
+      await viewer.getByRole("img", { name: "icon.png" }).waitFor();
+      assert.equal(await page.evaluate(() => window.calls), 2);
+      await press("Back");
+    }
+  }
+  await waitForText(page, "#offline-cid-status", "Inspection cancelled");
+  assert.equal(await viewer.count(), 0);
+  assert.equal(await page.evaluate(() => window.calls), 3);
 });
 
 test("static viewer supports keyboard navigation and narrow layouts through nested previews", async t => {
@@ -6426,7 +6534,14 @@ test("offline operator preview accepts manual CID replacement and scoped plain t
   const field = page.locator("#cid-input");
   assert.equal(await field.inputValue(), "");
   assert.equal(await field.evaluate(el => el === document.activeElement), true);
-  await field.pressSequentially(fixtureNode);
+  const icon = page.locator("#cid-validation-icon");
+  assert.ok(await icon.isHidden());
+  await field.pressSequentially("Qm");
+  assert.ok(await icon.isHidden());
+  assert.ok(await page.locator("#preview-entered-cid").isDisabled());
+  await field.pressSequentially(fixtureNode.slice(2));
+  assert.match(await icon.getAttribute("title"), /Valid CIDv0 address.*unverified/);
+  assert.equal(await page.locator("#cid-validation-status").textContent(), await field.getAttribute("title"));
   await field.press("Enter");
   assert.equal(await field.inputValue(), fixtureNode);
   assert.equal(await field.getAttribute("aria-invalid"), null);
@@ -6443,6 +6558,7 @@ test("offline operator preview accepts manual CID replacement and scoped plain t
   for (const value of ["ipfs://" + cid, "https://example.invalid/ipfs/" + cid, "bad input"]) {
     assert.equal(await paste(value), true);
     await page.keyboard.insertText(value);
+    assert.equal(await field.getAttribute("data-validation"), value === "bad input" ? "invalid" : "valid");
     await field.press("Enter");
     assert.equal(await field.inputValue(), value === "bad input" ? value : cid);
     assert.equal(await field.getAttribute("aria-invalid"), value === "bad input" ? "true" : null);
@@ -6464,6 +6580,11 @@ test("offline operator preview accepts manual CID replacement and scoped plain t
   await waitForText(page, ".static-viewer", "Personal file selection is disabled.");
   await field.fill(fixtureNode);
   assert.equal(await page.locator(".static-viewer").count(), 0);
+  await page.locator("#clear-preview-cid").press("Enter");
+  assert.equal(await field.getAttribute("data-validation"), null);
+  assert.ok(await icon.isHidden());
+  assert.equal(await page.locator("#cid-validation-status").textContent(), "");
+  assert.ok(await field.evaluate(el => el === document.activeElement));
   assert.equal(await page.evaluate(() => navigator.onLine), false);
 });
 
@@ -6520,6 +6641,51 @@ async function selectArchive(page) {
   await page.getByRole("button", { name: "Folder · site" }).click();
 }
 
+test("Inspect CID keeps long addresses, validation, keyboard focus and generated actions distinct", { timeout: 90000 }, async t => {
+  const page = await openPreview(browser, "verified", "viewer", true);
+  t.after(() => page.context().close());
+  const input = page.locator("#cid-input");
+  const { root } = await website();
+  const target = "ipfs://" + root.cid + "/" + "long-path/".repeat(7) + "file.txt";
+  const issues = new Set();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await waitForText(page, ".preview-examples h3", "Offline content inspection");
+  for (const size of [...themeWidths.map(themeSize), {width:568,height:320}, {width:844,height:390}]) {
+    await page.setViewportSize(size);
+    for (const [i, name] of themeNames.entries()) {
+      await swatch(page,i).click();
+      const label = name + " " + size.width;
+      for (const value of [target, "invalid input"]) {
+        await input.fill(value);
+        await input.press("End");
+        const result = await input.evaluate(el => {
+          const icon = document.getElementById("cid-validation-icon");
+          const box = icon.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          const light = color => {
+            const [r,g,b] = color.match(/\d+/g).map(x => Number(x)/255)
+              .map(n => n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4);
+            return .2126*r + .7152*g + .0722*b;
+          };
+          const a = light(style.backgroundColor), b = light(getComputedStyle(icon).color);
+          return {
+            contrast: (Math.max(a,b)+.05)/(Math.min(a,b)+.05) >= 4.5,
+            border: style.borderColor === getComputedStyle(icon).color,
+            distinct: box.width >= 18 && box.left >= el.getBoundingClientRect().right - parseFloat(style.paddingRight) &&
+              box.right <= document.getElementById("clear-preview-cid").getBoundingClientRect().left,
+            focus: el.matches(":focus-visible") && parseFloat(style.outlineWidth) >= 2,
+            state: el.dataset.validation
+          };
+        });
+        assert.deepEqual(result, {contrast:true,border:true,distinct:true,focus:true,state:value===target?"valid":"invalid"},
+          label + " " + JSON.stringify(result));
+        await measureTheme(page,label,issues);
+      }
+    }
+  }
+  assert.deepEqual([...issues], []);
+});
+
 test("Inspect CID keeps personal files disabled and focus usable in the offline preview", { timeout: 60000 }, async t => {
   const page = await openPreview(browser, "verified", undefined, true);
   t.after(() => page.context().close());
@@ -6530,7 +6696,8 @@ test("Inspect CID keeps personal files disabled and focus usable in the offline 
   const input = page.locator("#cid-input");
   await input.fill(cid);
   await input.press("Enter");
-  assert.equal(await page.locator(".viewer-import").count(), 0);
+  await waitForText(page, "#pin-cid-message", "Personal file selection is disabled.");
+  assert.ok(await page.locator(".viewer-import input").isDisabled());
   await page.locator("#pin-viewer-heading").click();
   await page.locator("#preview-entered-cid").click();
   await waitForText(page, "#pin-cid-message", "Personal file selection is disabled.");
@@ -6586,7 +6753,8 @@ test("static viewer respects guest, insufficient and wallet-free boundaries", as
     await openWorkspace(page, "Pin");
     await page.locator("#cid-input").fill(cid);
     await page.locator("#preview-entered-cid").click();
-    await waitForText(page, "#pin-cid-message", "Choose a viewing option");
+    assert.equal(await page.locator("#pin-cid-message").textContent(), "");
+    assert.ok(await page.locator(".viewer-guide button:focus").isVisible());
     assert.equal(await page.locator(".static-viewer, #moop-dialog[open]").count(), 0);
     await page.locator("#inspect-offline-cid").click();
     await page.locator("#moop-dialog").waitFor();
@@ -6687,6 +6855,8 @@ test("static viewer cancels interrupted reads and renders raw text without inter
   };
   await load();
   await waitForText(page, ".static-viewer pre", "<svg");
+  assert.equal(await page.locator(".viewer-crumbs [aria-current]").innerText(), "Root file");
+  assert.ok(await page.getByRole("button", { name: "Up one level" }).isDisabled());
   assert.equal(await page.locator(".static-viewer svg").count(), 0);
   await page.getByText("Close viewer").click();
   await page.evaluate(() => {

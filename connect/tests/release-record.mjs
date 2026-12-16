@@ -37,6 +37,13 @@ test("private installer rehearsal pins its restricted description and locks unsi
   assert.ok(lock > 0 && lock < check.indexOf(hash) && check.indexOf(hash) < probe);
   assert.ok(probe < check.lastIndexOf(hash) && check.lastIndexOf(hash) < check.indexOf("$locked.Dispose()"));
   assert.match(source, /\$receipt\['installAuthorized'\] = \$false/);
+  assert.match(source, /\$PrepareReview -and \$buildId -ceq '114522d8e74855a7'/);
+  const held = source.slice(source.indexOf("$normalizerLock ="));
+  assert.ok(held.indexOf("Assert-Hash $normalizer") > 0 &&
+    held.indexOf("Assert-Hash $normalizer") < held.indexOf("& $node $normalizer") &&
+    held.indexOf("& $node $normalizer") < held.indexOf("$normalizerLock.Dispose()"));
+  const packageChecks = held.slice(held.indexOf("$packageLock ="), held.indexOf("$packageLock.Dispose()"));
+  assert.match(packageChecks, /OpenRead\(\$package\)[\s\S]*Assert-Hash \$package[\s\S]*Test-LabArchive \$package -TamperProbe[\s\S]*& \$sign verify[\s\S]*Assert-Hash \$package[\s\S]*\$verifiedLength = \$packageLock.Length/);
 });
 
 test("distribution attribution covers every locked production package and exact installed license", async () => {

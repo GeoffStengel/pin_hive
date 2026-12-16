@@ -3,6 +3,20 @@
 
 All notable project changes are documented here.
 
+## Unreleased · 2026-12-15 · CID feedback and adaptive viewer
+
+- Check the address locally as the CID changes. The checkmark and accessible tooltip identify CIDv0 or CIDv1. Incomplete typing gets a brief grace period. Clearing restores the neutral field. Validation makes no availability, file or pin claim.
+- Guide visitors through wallet connection, ownership verification, balance checks and separate node approval. Reuse the authorized retrieval button and show cancellation while retrieval is pending. A signed observation-only session does not offer retrieval.
+- Keep pin instructions and Hive requests secondary. Retain the full verified directory and file viewer. Offer the generated PinHive and MOOP examples directly in the intercepted verified preview only.
+- Recomputed the [website and private Windows proposals](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal). No new dependencies, approval changes, generated packages or live content operations.
+
+## Unreleased · 2026-12-15 · Independent review follow-up
+
+- Matched Enter with Inspect CID for public and embedded viewers. Preserved nested paths, explicit retrieval consent and the separate preservation decision. Bounded foreground image waits and cancelled stale thumbnail work.
+- Corrected single-file breadcrumbs, accessible review labels, file sizes and list and grid alignment. Verified the four palettes and narrow layouts in intercepted Edge.
+- Added scoped LF checkout rules, a single offline qualification command and three private source-review entries. Removed a machine-specific documentation path. Kept publication guards and historical release pins active.
+- Hardened private package preparation against reuse of the old launcher and file replacement during checks. Updated proposed Windows commitments. No builds, installation or live operations.
+
 ## Unreleased · 2026-12-15 · Windows candidate preparation
 
 - Connected Inspect CID to the appropriate authorized viewer choices. Added installer availability links to setup and help. Kept the installer disabled and clarified the separate public Peer ID and website approval steps.

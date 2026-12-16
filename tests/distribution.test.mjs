@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { dependencyEvidence, reviewCatalog, reviewLabel, riskCategories, packetFiles, windowsPlan } from "../tools/release-evidence.mjs";
 import { APP_VERSION } from "../js/config.js";
-import { assertNoPrivateReleasePaths, fallback, primary, releaseContents } from "../tools/release.mjs";
+import { assertNoPrivateReleasePaths, fallback, primary, primaryFiles, releaseContents } from "../tools/release.mjs";
 import { fileURLToPath } from "node:url";
 import { exampleSite } from "./viewer-sites.mjs";
 import { inspectViewerBytes } from "../js/viewer-archive.js";
@@ -12,6 +13,38 @@ import { staticDocument } from "../js/viewer-static.js";
 import { sourceReview } from "../tools/source-review.mjs";
 
 /* START: Local release and review fixtures */
+test("clean Windows and Linux checkouts bind LF release sources and leave the logo binary", async t => {
+  const cwd = fileURLToPath(new URL("../", import.meta.url));
+  try { await readFile(new URL("../.gitattributes", import.meta.url)); }
+  catch (error) {
+    if (error.code === "ENOENT" && !process.env.PINHIVE_PREVIEW_ONLY) return t.skip("Checkout metadata required");
+    throw error;
+  }
+  const build = await readFile(new URL("../connect/build.ps1", import.meta.url), "utf8");
+  const policy = JSON.parse(await readFile(new URL("../connect/packaging/operational.json", import.meta.url)));
+  const graph = key => [...build.split("$" + key + " = @(")[1].split(")")[0].matchAll(/'([^']+)'/g)].map(m => m[1]);
+  const logo = "images/pin_hive_logo_128.png";
+  const paths = new Set([...primaryFiles, ...policy.sources, ...graph("observerSources"), ...graph("websiteSources"),
+    ...graph("nativeSources").map(n => "connect/native/" + n), "connect/native/OperationalHost.cs",
+    "connect/native/WebsiteConnection.cs", "connect/native/PrivateStorage.cs", "connect/native/StorageBinding.cs",
+    "connect/native/OperationalAccess.cs", "package.json", "package-lock.json", "tools/release.mjs",
+    "connect/build.ps1", "connect/packaging/private-msix.ps1", "connect/packaging/normalize.mjs",
+    "connect/packaging/operational.json", "connect/packaging/verify-runtime.ps1", "connect/packaging/ATTRIBUTION.txt",
+    "connect/website/package-local.mjs", "connect/website/development.mjs", "connect/website/connect-actions.js",
+    "connect/website/status.css", "js/public-pinning.js", "js/vendor/verification.js"]);
+  const git = (args, input) => execFileSync("git", ["--no-optional-locks", ...args], { cwd, input, encoding: "utf8" });
+  const attrs = git(["check-attr", "-z", "--stdin", "text", "eol"], [...paths].join("\0") + "\0").split("\0");
+  for (const path of paths) {
+    assert.deepEqual(attrs.splice(0, 6), [path, "text", path === logo ? "unset" : "set", path, "eol",
+      path === logo ? "unspecified" : "lf"]);
+  }
+  for (const path of ["connect/website/bridge.mjs", "connect/packaging/normalize.mjs", "js/vendor/LICENSES.txt"]) {
+    const lf = (await readFile(new URL("../" + path, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
+    const hash = (auto, input) => git(["-c", "core.autocrlf=" + auto, "hash-object", "--path=" + path, "--stdin"], input);
+    assert.equal(hash("true", lf.replaceAll("\n", "\r\n")), hash("false", lf));
+  }
+});
+
 test("distribution dependency notices and lock records match independently of Windows packaging", async () => {
   const packages = await dependencyEvidence();
   assert.equal(packages.filter(item => !item.development).length, 10);
@@ -37,6 +70,9 @@ test("all website inventories show only the official Desktop guide and an unavai
     const html = (profile === "embedded" ? (await localEntries()).get("/")[1] :
       (await releaseContents(root, APP_VERSION, profile)).get("index.html")).toString("utf8");
     const downloads = html.split('id="settings-downloads"')[1].split("</section>\n    </details>")[0];
+    for (const [, ids] of html.matchAll(/aria-labelledby="([^"]+)"/g)) {
+      for (const id of ids.split(/\s+/)) assert.equal(html.split('id="' + id + '"').length, 2, profile + " " + id);
+    }
     assert.equal(html.split('id="download-connect"').length, 2);
     assert.ok(downloads.includes("Windows 11 x64 · Development version " + policy.assembly));
     assert.match(downloads, /Installer size pending verification/);
@@ -71,6 +107,8 @@ test("distribution source review binds each archived path to the pinned inventor
   assert.equal(archive.readUInt32LE(archive.length - 22), 0x06054b50);
   assert.equal(archive.readUInt16LE(archive.length - 12), files);
   assert.deepEqual(sums.trim().split("\n").map(line => line.slice(66)), catalog);
+  for (const name of ["tests/publication-hooks.test.mjs", "tools/publication-hooks.mjs", "tools/qualify-offline.mjs"])
+    assert.ok(catalog.includes(name));
   assert.ok(catalog.includes("tools/preview.sh") && catalog.includes("js/wallet.js") && catalog.includes("js/viewer.js"));
 });
 test("distribution catalog rejects additions, substitutions and noncanonical paths", async () => {
@@ -83,6 +121,8 @@ test("distribution catalog rejects additions, substitutions and noncanonical pat
 });
 
 test("distribution scan reports only categories for synthetic private material", () => {
+  for (const header of ["DSA ", "EC ", "RSA ", "OPENSSH ", "ENCRYPTED ", ""])
+    assert.ok(riskCategories("-----BEGIN " + header + "PRIVATE KEY-----").includes("privateKey"));
   const example = "test".repeat(12);
   const samples = [
     ["embeddedSecret", "operatorToken = '" + example + "'"],

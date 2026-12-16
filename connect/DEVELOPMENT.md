@@ -815,7 +815,7 @@ Keep the source idle. Allow about 101 MB for the candidate plus scratch. The 150
 ```powershell
 $result = & {
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath 'C:\Users\greenhorn\Desktop\pin_hive_website\pin_hive\pin_hive'
+# Start in the reviewed repository root. Machine-specific checkout path removed.
 if ($env:NODE_OPTIONS -or $env:NODE_PATH -or (Get-PSDrive -Name C).Free -lt 150MB) { throw 'Check environment and space' }
 $inputs = @'
 LICENSE connect/build.ps1 connect/help/compact.css connect/kubo-compatibility.json

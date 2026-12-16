@@ -21,12 +21,43 @@ function readFile(file, signal) {
 
 // Bitmap decoders cannot be interrupted in every browser. Admit only one
 // decode, even when the user closes a panel before the promise settles.
-let decoding = false;
+// Keep one foreground waiter at most. Cancelled waits detach even if the
+// browser never settles the old decode. A thumbnail never queues behind one.
+let decoding = false, resumeDecode;
+function waitForDecoder(signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    if (resumeDecode) return reject(Error("Image decoder busy"));
+    const cancel = () => {
+      resumeDecode = undefined;
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    resumeDecode = () => {
+      signal.removeEventListener("abort", cancel);
+      resumeDecode = undefined;
+      resolve();
+    };
+  });
+}
+
+function viewerSize(bytes, exact = false) {
+  const full = bytes.toLocaleString() + (bytes === 1 ? " byte" : " bytes");
+  if (bytes < 1024) return exact ? full : bytes + " B";
+  const unit = bytes < 1048576 ? 1024 : 1048576;
+  const short = (bytes / unit).toLocaleString(undefined, { maximumFractionDigits: 1 }) +
+    (unit === 1024 ? " KiB" : " MiB");
+  return exact ? short + " (" + full + ")" : short;
+}
+
 async function renderFile(entry, source, signal, thumbnail = false) {
+  signal.throwIfAborted();
   const data = entry.read();
   try {
     const image = raster(data);
     if (image) {
+      if (decoding && !thumbnail) await waitForDecoder(signal);
+      signal.throwIfAborted();
       if (decoding) throw Error("Image decoder busy");
       let bitmap;
       decoding = true;
@@ -43,8 +74,9 @@ async function renderFile(entry, source, signal, thumbnail = false) {
         canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         return { view: canvas, kind: "Image", note: image.width + " × " + image.height + " · " + image.type };
       } finally {
-        decoding = false;
         bitmap?.close();
+        decoding = false;
+        resumeDecode?.();
       }
     }
     if (thumbnail) return null;
@@ -79,20 +111,93 @@ function navButton(label, icon, handle) {
   return button;
 }
 
-export function initializeViewer({ access, input, mount, disclosure, legacy, native, preparePreservation }) {
+function viewerGuide({ mount, disclosure, access, walletState, requestAccess, openConnection }) {
+  const card = mount.querySelector(".preview-empty");
+  const icon = card.querySelector(".preview-empty-icon");
+  const heading = element("h3");
+  heading.setAttribute("aria-live", "polite");
+  const note = element("p", "", "muted-note");
+  const next = action("", event => {
+    if (!event.isTrusted) return;
+    if (card.dataset.step === "node") {
+      if (access.current()) openConnection();
+    } else void requestAccess(event);
+  });
+  next.className = "button button-primary";
+  const badge = element("span", "Content not retrieved", "viewer-progress");
+  disclosure.querySelector("summary").append(badge);
+  card.classList.add("viewer-guide");
+  card.replaceChildren(icon, heading, note, next);
+  // Move the original capability-gated control, retaining its trusted click handler.
+  const retrieve = disclosure.querySelector('[data-connect-action="viewer"]');
+  const node = retrieve && document.getElementById("companion-indicator");
+  const slot = element("span");
+  if (retrieve) {
+    retrieve.textContent = "Retrieve Content";
+    retrieve.className = next.className;
+    slot.append(retrieve);
+    card.append(slot);
+    const changes = new MutationObserver(() => refresh());
+    changes.observe(retrieve, { attributeFilter: ["hidden", "disabled"] });
+    if (node) changes.observe(node, { attributeFilter: ["data-connected"] });
+  }
+  function show(step, path, title, text, label) {
+    card.dataset.step = step;
+    icon.querySelector("path").setAttribute("d", path);
+    if (heading.textContent !== title) heading.textContent = title;
+    note.textContent = text;
+    next.hidden = !label;
+    next.textContent = label || "";
+    slot.hidden = !!label;
+  }
+  let busy = false;
+  function refresh(verifying = busy) {
+    busy = verifying;
+    const verified = access.current();
+    const { status, connection, refreshing } = walletState();
+    next.disabled = busy || refreshing || connection === "connecting" || status === "checking";
+    const wallet = "M20 8H5a2 2 0 0 1 0-4h12v4M3 6v12a2 2 0 0 0 2 2h15V8m0 4h-5v4h5";
+    if (verified) {
+      if (retrieve && !retrieve.hidden && !retrieve.disabled) {
+        show("ready", "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5", "Ready to explore",
+          "Review network retrieval in Connect. Viewing content does not pin it.");
+      } else {
+        const linked = node?.dataset.connected === "true";
+        show("node", "M9 7H7a5 5 0 0 0 0 10h2m6 0h2a5 5 0 0 0 0-10h-2M7 12h10",
+          linked ? "Retrieval unavailable" : "Connect your node",
+          linked ? "Node detected. This session does not currently offer network retrieval." :
+            "See connection settings for IPFS Desktop and PinHive Connect. Retrieval needs separate approval.",
+          linked ? "Review Connection" : "Connect My Node");
+      }
+    } else if (connection !== "connected") {
+      show("wallet", wallet, "Connect your wallet", "Check a CID for free. Viewing files requires MOOP Access.", "Connect Wallet");
+    } else if (["ineligible", "checkFailed", "wrongNetwork"].includes(status)) {
+      show("balance", wallet, "MOOP Access required", status === "wrongNetwork" ?
+        "Switch to Ethereum mainnet and check your balance again." : status === "checkFailed" ?
+        "Balance unavailable. Check your wallet and try again." : "Hold at least 1 MOOP on Ethereum mainnet to view content.", "Check MOOP Balance");
+    } else {
+      show("verify", "M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6", "Verify your access",
+        status === "checking" ? "Checking your MOOP balance…" :
+          (status === "expired" ? "Verification expired. " : "") + "Sign a message for five minutes of access. No gas or node permission.",
+        busy ? "Verifying…" : "Verify Ownership");
+    }
+  }
+  refresh();
+  return { badge, refresh, next };
+}
+
+export function initializeViewer({ access, input, mount, disclosure, legacy, native, preparePreservation,
+  walletState, requestAccess, openConnection }) {
   let session;
   const trigger = action("Inspect offline content", open);
   trigger.id = "inspect-offline-cid";
   trigger.setAttribute("aria-expanded", "false");
-  if (document.documentElement.dataset.localPinInterface === "guest") {
-    mount.querySelector(".muted-note").textContent =
-      "A CID identifies content on IPFS. Inspect CID checks the address for free. Offline file inspection and health checks require MOOP Verified.";
-  }
   const status = element("p", "", "muted-note");
   status.id = "offline-cid-status";
   trigger.setAttribute("aria-describedby", status.id);
   status.setAttribute("role", "status");
-  mount.before(trigger, status);
+  mount.before(status);
+  mount.after(trigger);
 
   function close(message = "", focus = false) {
     const old = session;
@@ -100,9 +205,11 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     if (old) {
       clearInterval(old.watch);
       old.controller.abort();
+      if (old.panel.contains(status)) mount.before(status);
       old.panel.remove();
     }
     trigger.hidden = false;
+    if (guide) guide.badge.hidden = false;
     trigger.setAttribute("aria-expanded", "false");
     status.textContent = message;
     if (focus) trigger.focus();
@@ -123,6 +230,7 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     close();
     mount.dispatchEvent(new Event("pinhive:reset-preview", { bubbles: true }));
     trigger.hidden = true;
+    if (guide) guide.badge.hidden = true;
     trigger.setAttribute("aria-expanded", "true");
     const panel = element("section", "", "content-viewer static-viewer");
     const heading = element("div", "", "preview-heading");
@@ -153,10 +261,11 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     body.append(element("p", "Choose a local CARv1 archive (up to 8 MiB) or the exact IPFS block (up to 2 MiB). " +
       "PinHive checks the CID in memory. No upload, gateway lookup or pin.", "muted-note"), controls);
     format.focus();
-    let archive, cursor = -1, grid = false, detailsOpen = false;
+    let archive, thumbnails, cursor = -1, grid = false, detailsOpen = false;
     const history = [];
     async function display(path, source = false, selected, position = null) {
       if (session !== current || current.busy) return;
+      thumbnails?.abort();
       current.busy = true;
       body.setAttribute("aria-busy", "true");
       exit.textContent = "Cancel inspection";
@@ -176,6 +285,14 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
       try {
         check();
         body.replaceChildren();
+        if (remote === "viewer" && !archive) {
+          const waiting = element("div", "", "viewer-guide");
+          const icon = mount.querySelector(".preview-empty-icon").cloneNode(true);
+          exit.textContent = "Cancel";
+          heading.hidden = true;
+          waiting.append(icon, element("h3", "Retrieving content"), status, exit);
+          body.append(waiting);
+        }
         status.textContent = "Checking MOOP Access…";
         exit.focus();
         await access.recheck(ticket);
@@ -228,10 +345,11 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
         up.disabled = path.length === 1;
         navigation.append(back, forward, up);
         path.forEach((item, depth) => {
-          const name = depth ? item.name : "Root folder";
+          const name = depth ? item.name : item.children ? "Root folder" : "Root file";
           const node = depth === path.length - 1 ? element("strong", name) :
             action(name, () => visit(path.slice(0, depth + 1)));
           node.dir = "auto";
+          if (depth === path.length - 1) node.setAttribute("aria-current", "location");
           if (depth) {
             const separator = element("span", "›");
             separator.setAttribute("aria-hidden", "true");
@@ -256,13 +374,15 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
           }
           arrange(grid);
           options.append(list, tiles);
-          if (!entry.children.length) content.append(element("p", "Empty directory"));
+          if (!entry.children.length) content.append(element("p", "Empty directory. There are no files or folders here.", "muted-note"));
           for (const child of entry.children) {
             const button = action("", () => visit([...path, child]));
             const name = (child.children ? "Folder · " : "File · ") + child.name;
             const fileName = element("span", name, "viewer-name");
             const icon = element("span", "", child.children ? "viewer-folder" : "viewer-file");
-            const size = element("span", child.length.toLocaleString() + " B", "viewer-bytes");
+            const size = element("span", viewerSize(child.length), "viewer-bytes");
+            size.title = viewerSize(child.length, true);
+            button.setAttribute("aria-description", size.title);
             icon.setAttribute("aria-hidden", "true");
             fileName.dir = "auto";
             button.setAttribute("aria-label", name);
@@ -274,15 +394,18 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
             const thumbs = action("Thumbnails", async event => {
               if (!event.isTrusted || !currentView() || thumbs.disabled) return;
               thumbs.disabled = true;
+              feedback.textContent = "Preparing thumbnails… You can open a file at any time.";
+              thumbnails = new AbortController();
+              const batch = AbortSignal.any([signal, thumbnails.signal, AbortSignal.timeout(10000)]);
               let count = 0, budget = viewerLimit / 4;
               const stopAt = performance.now() + 10000;
               // No child lookup or parallel decoding. Only inspect this verified directory.
               for (const { child, icon } of entries.slice(0, 12)) {
-                if (!currentView() || count === 6 || performance.now() >= stopAt) break;
+                if (batch.aborted || !currentView() || count === 6 || performance.now() >= stopAt) break;
                 if (child.length > budget) continue;
                 budget -= child.length;
                 try {
-                  const result = await renderFile(child, false, signal, true);
+                  const result = await renderFile(child, false, batch, true);
                   if (result && currentView() && performance.now() < stopAt) {
                     result.view.setAttribute("aria-hidden", "true");
                     icon.replaceWith(result.view);
@@ -346,7 +469,7 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
         const identity = element("div", "", "viewer-identity");
         identity.append(short, copy);
         const facts = element("dl", "", "viewer-facts");
-        for (const [key,value] of [["Type",kind],[folder ? "File bytes in tree" : "Size",entry.length.toLocaleString() + " bytes"],
+        for (const [key,value] of [["Type",kind],[folder ? "File bytes in tree" : "Size",viewerSize(entry.length, true)],
           ["Integrity","CID verified"],["Preservation","Unverified"]]) {
           const fact = element("div");
           fact.append(element("dt", key), element("dd", value));
@@ -401,6 +524,9 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
           cursor = history.length - 1;
         } else cursor = position;
         status.textContent = "";
+        heading.hidden = false;
+        heading.append(exit);
+        mount.before(status);
         body.replaceChildren(label, navigation, toolbar, feedback, layout);
         body.setAttribute("aria-busy", "false");
         exit.textContent = "Close viewer";
@@ -424,6 +550,8 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     });
   }
   native?.viewer(trigger, open, () => { if (session?.native) close("Connect access ended."); });
+  const guide = document.documentElement.dataset.localPinInterface === "terminal" ? null :
+    viewerGuide({ mount, disclosure, access, walletState, requestAccess, openConnection });
   input.addEventListener("input", () => close());
   legacy.addEventListener("click", () => close());
   window.addEventListener("pagehide", () => close());
@@ -437,22 +565,23 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
   disclosure.addEventListener("toggle", () => { if (!disclosure.open) close(); });
 
   // Inspect CID never selects a remote operation or initiates a wallet prompt.
-  return function guideInspection() {
+  function guideInspection() {
     try { viewerTarget(input.value); }
     catch { return "This viewer requires a supported SHA-256 block or UnixFS path."; }
     const cache = disclosure.querySelector('[data-connect-action="cache"]:enabled:not([hidden])');
     const retrieve = disclosure.querySelector('[data-connect-action="viewer"]:enabled:not([hidden])');
     if (!access.current()) {
-      (cache ?? retrieve ?? trigger).focus();
-      return "Choose a viewing option to verify MOOP Access. A wallet alone cannot grant node access.";
+      (guide?.next ?? trigger).focus();
+      return "";
     }
     if (cache || retrieve) {
       (cache ?? retrieve).focus();
-      return (cache ? "Inspect cached content checks your node locally. " : "") +
-        (retrieve ? "Choose Retrieve and view to request network access in Connect." : "Network retrieval is unavailable.");
+      return cache ? "Inspect cached content checks your node locally." : "";
     }
     open();
     return "Choose a local archive or block below. For node access, use the tab approved in Connect. Live retrieval is unavailable here.";
-  };
+  }
+  guideInspection.refresh = guide?.refresh;
+  return guideInspection;
 }
 /* END: Verified static CID viewer */

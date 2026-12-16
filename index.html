@@ -84,8 +84,10 @@
             <div class="pin-cid-controls">
               <div class="pin-cid-field">
                 <input id="cid-input" name="cid" type="text" placeholder="Example format · ipfs://bafy…" maxlength="4096"
-                       autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pin-cid-message" required>
+                       autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="cid-validation-status pin-cid-message" required>
                 <button id="clear-preview-cid" class="icon-button" type="button" aria-label="Clear CID" title="Clear CID" hidden>×</button>
+                <span id="cid-validation-icon" aria-hidden="true" hidden><svg viewBox="0 0 24 24" focusable="false"><path/></svg></span>
+                <span id="cid-validation-status" class="sr-only" role="status" aria-atomic="true"></span>
               </div>
               <div id="pin-preview-controls" class="request-actions">
                 <button id="preview-entered-cid" class="button button-primary" type="button" aria-expanded="false" disabled>Preview content</button>
@@ -110,7 +112,7 @@
 
         <fieldset id="pin-entry-actions" aria-label="CID actions">
             <div class="pin-choice">
-              <button id="pin-to-device" class="button button-primary" type="submit" form="pin-cid-form" aria-describedby="pin-device-description">
+              <button id="pin-to-device" class="button button-outline" type="submit" form="pin-cid-form" aria-describedby="pin-device-description">
                 <svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="pin-icon-default" d="M11 4.5L19.5 13 M12.6 6.1L8.4 10.3L4.8 10.6L13.4 19.2L13.7 15.6L17.9 11.4 M9.1 14.9L3 21"/><path class="pin-icon-confirmed" d="M4 12.5L9.25 17.75L20 7"/></svg>
                 <span class="pin-button-labels">
                   <span data-pin-label="default">Pin to My Device</span>
@@ -121,7 +123,7 @@
               <p id="pin-device-description" class="muted-note">Use your own IPFS Desktop with separate node approval.</p>
             </div>
             <div class="pin-choice">
-              <button id="request-preservation" class="button button-primary" type="button" aria-controls="request-panel" aria-expanded="false" aria-describedby="request-hive-description"><svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5.5 3H13.5L18.5 8V21H5.5Z M13.5 3V8H18.5 M9 14H15 M12 11V17"/></svg>Request Pin to Hive</button>
+              <button id="request-preservation" class="button button-outline" type="button" aria-controls="request-panel" aria-expanded="false" aria-describedby="request-hive-description"><svg class="pin-choice-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5.5 3H13.5L18.5 8V21H5.5Z M13.5 3V8H18.5 M9 14H15 M12 11V17"/></svg>Request Pin to Hive</button>
               <p id="request-hive-description" class="muted-note" data-public-copy="Save a draft in this browser. Signing and submission are unavailable here.">Ask volunteers to help. Requires a wallet holding at least 1 MOOP.</p>
             </div>
             <button id="open-cid-health" class="button button-outline button-small" type="button" aria-controls="cid-health" aria-expanded="false">Check CID health</button>
@@ -268,8 +270,8 @@
           </form>
 
           <section id="request-review" class="request-review" aria-labelledby="review-heading" hidden>
-            <!-- WALLET ONLY -->
             <h3 id="review-heading" tabindex="-1">Review your pin request</h3>
+            <!-- WALLET ONLY -->
             <p id="review-description">Your wallet signs an EIP-712 message with these details. Signing is gasless and leaves your token balance unchanged.</p>
             <dl id="review-details" class="request-metadata"></dl>
             <p id="hive-review-allowance" class="record-note muted-note" role="status" hidden></p>
