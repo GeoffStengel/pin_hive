@@ -366,7 +366,7 @@ export async function verifyWithdrawal(fetcher, cancellation) {
 /* START: Separate, default-deny static Pages policy */
 // Each grant binds the complete path from the reviewed legacy checkout. A
 // withdrawal cannot put the branch back into the initial launch state.
-const staticApprovals = Object.freeze(["guest-recovery=20a416df6348f2cb499ad3dd9ffbaf975683a6fe0493ef8a936988dacc5a28b1","withdraw-guest=d14eb648ac83211eb413f9c90af840453c9c4998f25af7a22a459d321644f8b2"]);
+const staticApprovals = Object.freeze(["withdraw-guest=d14eb648ac83211eb413f9c90af840453c9c4998f25af7a22a459d321644f8b2","enable-primary=b95904b31c73c6ad55640b60942f95e6c43dce28c7c08223541ed36b8295be93","restore-guest=59f8a031b7db69209966b2737b5ef335742dc5246607ff82c5b4d7377e8f8258","withdraw-primary-direct=35457836a403649649e3dca5afdefda0f7b6dbb36bcda53dd40b413304e32957","withdraw-restored-guest=bfb95909e8dbfe2235725c8836b895e8298ca92d6da97e1b3f9601075585cd75"]);
 const anchor = "17adc9ee37ef4cd2ef1c9d6cc391cb62e99cc458";
 // SHA-256 of path-sorted [path, Git blob ID] pairs after strict 100644 parsing.
 // Target files also require the independently pinned SHA-256 asset inventory.
@@ -380,6 +380,10 @@ const routes = {
   maintenance: ["maintenance"],
   "guest-recovery": ["maintenance", "recovery"],
   "withdraw-guest": ["maintenance", "recovery", "maintenance"],
+  "enable-primary": ["maintenance","recovery","primary"],
+  "restore-guest": ["maintenance","recovery","primary","recovery"],
+  "withdraw-primary-direct": ["maintenance","recovery","primary","maintenance"],
+  "withdraw-restored-guest": ["maintenance","recovery","primary","recovery","maintenance"],
   launch: ["maintenance", "primary"],
   withdraw: ["maintenance", "primary", "maintenance"],
   rollback: ["maintenance", "primary", "recovery"],
