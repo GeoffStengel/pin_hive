@@ -366,7 +366,7 @@ export async function verifyWithdrawal(fetcher, cancellation) {
 /* START: Separate, default-deny static Pages policy */
 // Each grant binds the complete path from the reviewed legacy checkout. A
 // withdrawal cannot put the branch back into the initial launch state.
-const staticApprovals = Object.freeze(["maintenance=05b7a5ae23830acade3c70a0a704bb0fde5f986a1758fd3508c6f40c8d7159f9","launch=4022479041512df7b238f951c6dc48f187e69c5a830ae72d115a4c8aa9acf823","withdraw=3b990b42fd82ba16bf07edc87da38b63325b80a32c02889a27e28ca6aed34b3f"]);
+const staticApprovals = Object.freeze(["guest-recovery=20a416df6348f2cb499ad3dd9ffbaf975683a6fe0493ef8a936988dacc5a28b1","withdraw-guest=d14eb648ac83211eb413f9c90af840453c9c4998f25af7a22a459d321644f8b2"]);
 const anchor = "17adc9ee37ef4cd2ef1c9d6cc391cb62e99cc458";
 // SHA-256 of path-sorted [path, Git blob ID] pairs after strict 100644 parsing.
 // Target files also require the independently pinned SHA-256 asset inventory.
@@ -378,6 +378,8 @@ const layouts = {
 };
 const routes = {
   maintenance: ["maintenance"],
+  "guest-recovery": ["maintenance", "recovery"],
+  "withdraw-guest": ["maintenance", "recovery", "maintenance"],
   launch: ["maintenance", "primary"],
   withdraw: ["maintenance", "primary", "maintenance"],
   rollback: ["maintenance", "primary", "recovery"],
