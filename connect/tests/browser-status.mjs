@@ -16,7 +16,9 @@ function localOnly(page) {
   return page.route("**/*", route => localOrigins.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
 }
 
-async function assertClearedDashboard(page) {
+async function assertClearedDashboard(page, status = "guest") {
+  // The native status grant alone must never populate the MOOP dashboard.
+  assert.equal(await page.locator("#storage-dashboard").evaluate(el => el.hidden && el.inert && !el.open), true);
   assert.equal(await page.locator("#storage-preview").evaluate(el => el.hidden), false);
   const values = await page.locator("#node-activity > .node-readings > div:not(.capacity-panel) > dd").allTextContents();
   assert.deepEqual(values, Array(10).fill("—"));
@@ -25,7 +27,9 @@ async function assertClearedDashboard(page) {
     assert.equal(await page.locator("#node-" + type + "-ring").evaluate(el => parseFloat(el.style.getPropertyValue("--ratio") || "0")), 0);
   }
   assert.equal(await page.locator("#connect-trial-storage-readings").textContent(), "");
-  assert.doesNotMatch(await page.locator("#node-activity-status").textContent(), /Kubo 0\.|Checked/);
+  const summary = await page.locator("#node-activity-status").textContent();
+  if (status === "guest") assert.doesNotMatch(summary, /Kubo 0\.|Checked/);
+  else assert.match(summary, status === "fresh" ? /^Checked .*Kubo 0\.43\.1$/ : /^Historical · Checked .*Kubo 0\.43\.1$/);
 }
 
 // A completed synthetic observation precedes the IPC launch. Windows clocks
@@ -83,7 +87,7 @@ async function packagedWebsite(t, age = sampleAge) {
 test("the installed browser completes the packaged website authorization and revocation with a fixture", { timeout: 20000 }, async t => {
   const worker = await packagedWebsite(t);
   const executablePath = process.env.PINHIVE_BROWSER;
-  const browser = await chromium.launch(executablePath ? { executablePath } : { channel: "msedge" });
+  const browser = await chromium.launch({ chromiumSandbox: true, ...(executablePath ? { executablePath } : { channel: "msedge" }) });
   t.after(() => browser.close());
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -152,8 +156,8 @@ test("the installed browser completes the packaged website authorization and rev
     t.diagnostic("Connected website worker bytes (private / working set): " + sizes.join(" / "));
   }
   await page.getByText(/Node identity verified at/).waitFor({ timeout: 5000 });
-  await page.locator("#personal-storage #node-activity").waitFor({ timeout: 3000 });
-  assert.equal(await page.locator("#storage-preview").isHidden(), true);
+  await page.locator("#personal-access").waitFor({ timeout: 3000 });
+  await assertClearedDashboard(page, "fresh");
   assert.match(await page.locator("#connect-trial-reading").textContent(), /Kubo 0\.43\.1/);
   for (const name of ["drive", "identity", "website"]) {
     assert.equal(await page.locator("#connect-trial-" + name).getAttribute("data-confirmed"), "true");
@@ -162,7 +166,8 @@ test("the installed browser completes the packaged website authorization and rev
   assert.deepEqual(await indicatorColors(), [green, green, green]);
   await assertClearedDashboard(otherTab);
   assert.equal(await otherTab.locator("#setup-state").innerText(), "Awaiting authorization");
-  assert.equal(await otherTab.locator("#node-activity").isVisible(), true);
+  assert.equal(await otherTab.locator("#resource-protection").isVisible(), true);
+  assert.equal(await otherTab.locator("#node-activity").isVisible(), false);
   assert.equal(await otherTab.getByText(cid, { exact: true }).count(), 0);
   await otherTab.locator("#setup-access").click();
   await otherTab.getByText(/Guest browsing/).waitFor();
@@ -208,25 +213,18 @@ test("the installed browser completes the packaged website authorization and rev
   assert.match(await page.locator("#connect-trial-compact-status").textContent(), /2 recursive · 0 direct · 850 bytes/);
   await page.locator("#storage-tab").click();
   await page.locator("#storage-personal-tab").click();
-  await page.locator("#node-activity").getByText("850 bytes", { exact: true }).waitFor();
+  await page.locator("#personal-access").waitFor();
+  await assertClearedDashboard(page, "fresh");
   assert.equal(await page.locator("#planned-contribution").textContent(), "250 MB");
   assert.equal(await page.locator("#storage-measured").textContent(), "—");
-  assert.equal(await page.locator("#node-recursive").textContent(), "2");
-  assert.equal(await page.locator("#node-unique-recursive").textContent(), "1");
   assert.equal(await page.locator(".guest-setup:not([hidden])").count(), 0);
   assert.equal(await page.locator("#node-walkthrough").evaluate(el => el.hidden), true);
-  assert.equal(await page.locator("#node-repository-ring").evaluate(ring => parseFloat(ring.style.getPropertyValue("--ratio"))), 850 / 1_000_000_000 * 100);
-  await page.locator("#node-activity").getByText("Received (sample)", { exact: true }).waitFor();
-  assert.equal(await page.locator("#node-bandwidth-share").textContent(), "100%");
-  assert.equal(await page.locator("#node-rate-out").textContent(), "0 B/s");
+  assert.equal(await page.locator("#node-rate-out").textContent(), "—");
   const statusHeight = () => page.locator(".app-status").evaluate(bar => bar.offsetHeight);
   const freshHeight = await statusHeight();
   await page.clock.fastForward(91_000);
   assert.equal(await statusHeight(), freshHeight);
-  assert.match(await page.locator("#node-activity-status").textContent(), /Historical/);
-  await page.locator("#node-activity").getByText("850 bytes", { exact: true }).waitFor();
-  assert.equal(await page.locator("#node-bytes").evaluate(el => getComputedStyle(el).color), seafoam);
-  await page.getByText("Historical sample", { exact: true }).waitFor();
+  await assertClearedDashboard(page, "historical");
   assert.match(await page.locator("#connect-trial-compact-status").textContent(), /Historical · 2 recursive/);
   assert.equal(await expiration.getAttribute("datetime"), expiresAt);
   assert.equal(await page.locator("#connect-trial-drive").getAttribute("data-freshness"), "historical");
@@ -244,7 +242,7 @@ test("the installed browser completes the packaged website authorization and rev
   assert.equal(await expiration.getAttribute("datetime"), expiresAt);
   assert.deepEqual(await indicatorColors(), [seafoam, seafoam, green]);
   await page.locator("#storage-personal-tab").click();
-  assert.equal(await page.locator("#node-recursive").textContent(), "2");
+  await assertClearedDashboard(page, "historical");
   assert.equal(requests.length, 5);
   await page.locator("#my-hive-tab").click();
   assert.equal(await page.locator("#connect-trial-pins-count").textContent(), "2");
@@ -323,7 +321,7 @@ test("packaged worker returns bounded snapshot diagnostics and can accept a new 
 test("an expired node check is reported while the website remains reachable", { timeout: 15000 }, async t => {
   const worker = await packagedWebsite(t, 87000);
   const waitFrom = Date.now();
-  const browser = await chromium.launch({ channel: "msedge" });
+  const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await localOnly(page);
@@ -335,7 +333,7 @@ test("an expired node check is reported while the website remains reachable", { 
 
 test("cancelling a pending request or reloading a connected document leaves the local site usable", { timeout: 20000 }, async t => {
   const worker = await packagedWebsite(t);
-  const browser = await chromium.launch({ channel: "msedge" });
+  const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await localOnly(page);
@@ -354,7 +352,7 @@ test("cancelling a pending request or reloading a connected document leaves the 
   await worker.frame("connected");
   await page.getByText(/Node identity verified at/).waitFor();
   assert.equal(await page.locator("#connect-trial-pins-count").textContent(), "0");
-  assert.equal(await page.locator("#node-recursive").textContent(), "0");
+  await assertClearedDashboard(page, "fresh");
   assert.equal(await page.locator("#node-total-in").textContent(), "—");
   assert.equal(await page.locator("#connect-trial-inventory-controls").isVisible(), false);
   await page.reload();
@@ -367,13 +365,13 @@ test("cancelling a pending request or reloading a connected document leaves the 
 
 test("guest pages, keyboard access and mobile indicators use the actual packaged PinHive interface", { timeout: 18000 }, async t => {
   const worker = await packagedWebsite(t);
-  const browser = await chromium.launch({ channel: "msedge" });
+  const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
   t.after(() => browser.close());
   const desktop = await browser.newPage({ viewport: { width: 900, height: 840 } });
   await localOnly(desktop);
   const response = await desktop.goto(browserOrigin + "/");
   assert.equal(response.status(), 200);
-  assert.match(await desktop.locator("#pin-preview-empty").textContent(), /Local file previews are unavailable/);
+  assert.match(await desktop.locator("#pin-preview-empty").textContent(), /Viewing files requires MOOP Access/);
   assert.match(await desktop.locator("#cid-input").getAttribute("placeholder"), /Example format/);
   assert.equal(await desktop.locator("#cid-input").inputValue(), "");
   await desktop.locator("#connect-trial-drive").press("Enter");
@@ -386,7 +384,10 @@ test("guest pages, keyboard access and mobile indicators use the actual packaged
   assert.equal(await desktop.locator("#preview-entered-cid").textContent(), "Inspect CID");
   await desktop.locator("#cid-input").fill("bafkreidycgro5yeylomleqkt3b7ybsnoyfbrncw443i3s2f3muodcay4mq");
   await desktop.locator("#cid-input").press("Enter");
-  assert.match(await desktop.locator("#pin-cid-message").textContent(), /Valid CIDv1 address. No content was fetched/);
+  assert.equal(await desktop.locator("#cid-input").getAttribute("data-validation"), "valid");
+  assert.equal(await desktop.locator("#pin-viewer-disclosure").evaluate(el => el.open), true);
+  assert.equal(await desktop.locator("#pin-preview-empty button:focus").innerText(), "Connect Wallet");
+  assert.equal(await desktop.locator("#moop-dialog").isVisible(), false);
   const guestViews = [["#pin-tab", "#cid-input"], ["#explore-tab", "#hive-overview"],
     ["#my-hive-tab", "#connect-trial-inventory-summary"], ["#storage-tab", "#community-storage"],
     ["#storage-personal-tab", "#node-walkthrough"]];
@@ -432,7 +433,8 @@ test("guest pages, keyboard access and mobile indicators use the actual packaged
   await assertClearedDashboard(desktop);
   assert.ok(await desktop.locator("#node-activity").isHidden());
   await desktop.locator("#storage-preview").press("Enter");
-  assert.ok(await desktop.locator("#node-activity").isVisible());
+  assert.ok(await desktop.locator("#resource-protection").isVisible());
+  await assertClearedDashboard(desktop);
   await desktop.locator("#storage-preview").press("Space");
   assert.ok(await desktop.locator("#node-activity").isHidden());
   for (const [i, title] of ["Connect my node", "Open IPFS Desktop", "Open PinHive Connect",
@@ -463,8 +465,8 @@ test("guest pages, keyboard access and mobile indicators use the actual packaged
   await desktop.locator("#setup-skip").press("Enter");
   assert.ok(await desktop.locator("#node-activity").isHidden());
   await desktop.locator("#storage-preview").click();
-  assert.equal(await desktop.locator("#node-activity").isVisible(), true);
-  assert.match(await desktop.locator("#node-activity-status").textContent(), /contribution plan/);
+  assert.equal(await desktop.locator("#node-activity").isVisible(), false);
+  assert.match(await desktop.locator("#storage-preview").textContent(), /Contribution plan/);
   await assertClearedDashboard(desktop);
   assert.equal(await desktop.locator("#node-live-history").isVisible(), false);
   assert.equal(await desktop.locator("#resource-protection").isVisible(), true);
@@ -490,18 +492,25 @@ test("guest pages, keyboard access and mobile indicators use the actual packaged
   async function headerFits() {
     return mobile.locator(".app-header").evaluate(header => {
       const rect = header.getBoundingClientRect();
-      const parts = [".brand", ".connect-icons", ".app-header-actions"].map(selector => header.querySelector(selector).getBoundingClientRect());
-      return parts.every(part => part.x >= rect.x && part.right <= rect.right) &&
-        parts[0].right <= parts[1].left && parts[1].right <= parts[2].left;
+      const box = selector => header.querySelector(selector).getBoundingClientRect();
+      const parts = [".brand-name", ".brand-tagline", ".connect-icons", ".app-header-actions"].map(box);
+      const [name, tagline, icons, actions] = parts;
+      const brandEnd = Math.max(name.right, tagline.right);
+      // The approved phone layout moves the indicators onto their own row.
+      return parts.every(part => part.left >= rect.left && part.right <= rect.right) &&
+        name.bottom <= tagline.top && Math.abs(icons.left + icons.right - rect.left - rect.right) <= 1 &&
+        (innerWidth <= 429 ? brandEnd <= actions.left && Math.max(tagline.bottom, actions.bottom) <= icons.top &&
+          icons.bottom <= box(".app-status").top : brandEnd <= icons.left && icons.right <= actions.left);
     });
   }
-  for (const width of [320, 375, 390, 430, 480, 481, 539, 540, 619, 620, 768, 1024, 1440]) {
+  for (const width of [320, 375, 390, 429, 430, 480, 481, 539, 540, 619, 620, 768, 1024, 1440]) {
     await mobile.setViewportSize({ width, height: 720 });
     assert.equal(await headerFits(), true, `Header overlaps at ${width}px`);
   }
   const frame = () => mobile.evaluate(() => [
     scrollY, document.querySelector(".app-frame").scrollTop,
-    ...[".app-header", ".site-scroll-area", ".app-footer"].map(selector => {
+    // In the phone layout the footer scrolls with the content. Tabs form the fixed bottom row.
+    ...[".app-header", ".site-scroll-area", innerWidth < 760 ? ".app-tabs" : ".app-footer"].map(selector => {
       const { top, height } = document.querySelector(selector).getBoundingClientRect();
       return [top, height];
     })
@@ -529,7 +538,7 @@ test("guest pages, keyboard access and mobile indicators use the actual packaged
 
 test("loss of the connection service during launch gives actionable recovery", { timeout: 15000 }, async t => {
   const worker = await packagedWebsite(t);
-  const browser = await chromium.launch({ channel: "msedge" });
+  const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await localOnly(page);
@@ -546,7 +555,7 @@ test("loss of the connection service during launch gives actionable recovery", {
 
 test("desktop exit clears an authorized browser without another request", { timeout: 15000 }, async t => {
   const worker = await packagedWebsite(t);
-  const browser = await chromium.launch({ channel: "msedge" });
+  const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await localOnly(page);
@@ -567,7 +576,7 @@ test("desktop exit clears an authorized browser without another request", { time
 
 test("unexpected stream loss clears a shared inventory and records only a transport warning", { timeout: 15000 }, async t => {
   const worker = await packagedWebsite(t);
-  const browser = await chromium.launch({ channel: "msedge" });
+  const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await localOnly(page);
@@ -594,7 +603,7 @@ test("unexpected stream loss clears a shared inventory and records only a transp
 
 test("absolute authorization expiry clears counts-only historical readings", { timeout: 15000 }, async t => {
   const worker = await packagedWebsite(t);
-  const browser = await chromium.launch({ channel: "msedge" });
+  const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.clock.install();
@@ -609,8 +618,8 @@ test("absolute authorization expiry clears counts-only historical readings", { t
   await page.getByText(/Node identity verified at/).waitFor();
   await page.clock.fastForward(91_000);
   assert.equal(await page.locator("#connect-trial-pins-count").textContent(), "14");
-  assert.equal(await page.locator("#node-recursive").textContent(), "14");
-  assert.equal(await page.locator("#node-unique-recursive").textContent(), "12");
+  await assertClearedDashboard(page, "historical");
+  assert.match(await page.locator("#connect-trial-compact-status").textContent(), /Historical · 14 recursive/);
   assert.equal(await page.locator("#node-total-in").textContent(), "—");
   assert.equal(await page.locator(".connect-inventory-row").count(), 0);
   await page.clock.fastForward(8 * 60 * 60_000);

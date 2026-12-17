@@ -4,16 +4,45 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, generateKeyPa
 import { compareInspection, compareInstalledState, compareUnsignedBuilds, compareDownloadChannels,
   reviewPayloadInputs, verifyReleaseRecord, verifyInstallerFile, reviewDownloadPanel,
   bindInstallerCheck, signedInspectionInputs, prepareReleaseRecord, prepareWebsiteMetadata, verifyWebsiteInstaller, operationalManifest,
-  signingInputPins, prepareDownloadIntegration } from "../packaging/release-record.mjs";
+  signingInputPins, prepareDownloadIntegration, previewDownloadIntegration, releasePublicKey, releaseRoot,
+  verifyPinHiveDownload, compareApplicationFolders } from "../packaging/release-record.mjs";
 import { readFile, readdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { block, parent } from "../../tests/viewer-fixture.mjs";
 
+test("application comparisons refuse aliases, incomplete trees and unrelated files before packaging", async t => {
+  const left = await mkdtemp(join(tmpdir(),"pinhive-layout-"));
+  const right = await mkdtemp(join(tmpdir(),"pinhive-layout-"));
+  t.after(async () => {
+    for (const folder of [left,right]) await rm(folder,{recursive:true,force:true});
+  });
+  await assert.rejects(compareApplicationFolders(left,left),/Untrusted release/);
+  await assert.rejects(compareApplicationFolders(left,right),/Untrusted release/);
+  await writeFile(join(left,"unrelated.txt"),"Not a package");
+  await assert.rejects(compareApplicationFolders(left,right),/Untrusted release/);
+  await assert.rejects(compareApplicationFolders("relative",right),/Untrusted release/);
+});
+
 test("release input pins agree on the retained runtime and original project license", async () => {
   const source = path => readFile(new URL("../../" + path, import.meta.url), "utf8");
   const builder = await source("connect/build.ps1");
   const inspector = await source("connect/packaging/private-msix.ps1");
+  // A/B share the master source, never Git metadata or a second checkout.
+  assert.match(inspector,/\[ValidateSet\('A','B'\)\]\[string\]\$ComparedBuild/);
+  assert.ok(inspector.includes("!$SigningInput -or $VerifyOnly -or $ComparedBuild -cnotin @('A','B')"));
+  assert.ok(inspector.includes(".build/qualified/$Version/$ComparedBuild/$buildId"));
+  assert.ok(inspector.includes(".build/$labVersion/$ComparedBuild/$buildId"));
+  assert.ok(builder.includes("Join-Path $buildRoot 'qualified'"));
+  assert.ok(builder.includes("foreach ($part in @($assemblyVersion,$ComparedBuild))"));
+  assert.ok(builder.includes("Operational pass directory is not empty."));
+  assert.ok(builder.includes("$OperationalCandidate -and $ComparedBuild -cnotin @('A','B')"));
+  assert.doesNotMatch(inspector,/\.git\/|Stage\d+-disposable/);
+  assert.ok(inspector.includes("$sdk = Join-Path $connect '.build/sdk/bin/10.0.26100.0/x64'"));
+  assert.ok(inspector.includes("$art = Join-Path $connect '.build'"));
+  const scope = inspector.indexOf("if ($wanted.Count -ne 9)");
+  assert.ok(scope > 0 && scope < inspector.indexOf("& $proof -Distribution"));
+  assert.ok(inspector.includes("$relative -cnotin $wanted -or $item.LinkType"));
   const inputs = [
     ["runtime/node.exe", "0F5ADBD4CE3862A1E2105A32F0EEEF8343CE57292547CA2E41B2F82FFB86DC73"],
     ["notices/Node-LICENSE.txt", "CBC91DBA25C546898544155E1C0FCE897F00E3F1DF0AFC795B8DA891D38F92D9"]
@@ -157,7 +186,9 @@ test("private package pins the exact compatibility matrix, recovery implementati
     const changed = rows.map(row => row.path === path ? { ...row, sha256: "0".repeat(64) } : row);
     await assert.rejects(windowsPlan(changed), /Unreviewed Connect source inputs/, path);
   }
-  assert.equal(plan.assembly, "0.9.38.49");
+  assert.equal(plan.assembly, "0.9.40.52");
+  assert.equal(plan.executionAuthorized,false);
+  assert.equal(plan.productionApproved,false);
   assert.equal(plan.windowsX64.ownerLocalExportQualified, false);
   assert.equal(plan.windowsX64.cacheGrantEnforcesOffline, false);
   assert.equal(plan.windowsX64.ownerImportQualified, false);
@@ -399,6 +430,9 @@ test("non-lab manifest binds the publisher, immutable tiles and exact worker inv
   const review = entries => reviewPayloadInputs(entries, Buffer.from(text), sha(text), "operational-v1");
   assert.throws(() => review(replaced("Assets/StoreLogo.png", sha("different"))));
   for (const hash of ["114522d8e74855a72407689e5a45ca9a65acf769eea9f5a3ec805bd2cdf01f11",
+    "29e7283778e10b6c03d8af3cb104fb732ec5cf45c48b7efab9e4ece5c1dda255",
+    "8eae6aff678035db625762c517b8a97dd6a0244da779b49f0420abd37787c168",
+    "c65c4b2b764f2364845863288a9d9e9e90d06bdc5fbabe3badf5aa63002905d8",
     "42c8a0e6fb43d62b3d9ac342fdf165ffcff05ea7ec635cd3857e243083e22309"])
     assert.throws(() => review(replaced("PinHiveConnect.exe", hash)));
 });
@@ -450,6 +484,11 @@ test("public proof and separately saved asset re-enter Windows inspection withou
   const {pins} = prepareWebsiteMetadata(review, policy, floor, now);
   const response = copies[1];
   const options = { pins, publicKey, trust:policy, floor, now, clock:()=>now };
+  assert.equal(sha(releasePublicKey().export({type:"spki",format:"der"})),releaseRoot);
+  assert.equal(releaseRoot,"1d94f742f5961b08618006c1d2e76f12083ea96a60b98ad13b848f5324e8e37a");
+  assert.throws(() => verifyPinHiveDownload(path,response,options));
+  await assert.rejects(verifyPinHiveDownload(path,response,{...options,pins:{...pins,root:releaseRoot},
+    trust:{...policy,root:releaseRoot}}));
   const verified = await verifyWebsiteInstaller(path, response, options);
   assert.equal(verified.requiresWindowsVerification, true);
   assert.equal(signedInspectionInputs(verified, staging, policy, floor, now).PackageSha256, sha(source));
@@ -474,7 +513,10 @@ test("public proof and separately saved asset re-enter Windows inspection withou
 test("download integration binds the real startup, released file, independent website proof and inert controls", async () => {
   const fixture = await downloadFixture();
   const entry = (await readFile(new URL("../../tools/pages-start.js",import.meta.url),"utf8")).replaceAll("\r\n","\n");
-  const prepare = changes => prepareDownloadIntegration({...fixture, entry, now, floor, ...changes});
+  const prepare = changes => previewDownloadIntegration({...fixture, entry, now, floor, ...changes});
+  assert.throws(() => prepareDownloadIntegration({...fixture, entry, now, floor}));
+  assert.throws(() => prepareDownloadIntegration({...fixture, entry, now, floor,
+    policy:{...fixture.policy,root:releaseRoot}}));
   const result = prepare();
   assert.equal(result.publicationApproved, false);
   assert.equal(result.installAuthorized, false);
@@ -532,7 +574,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") test("offline Edge follows the ex
   const {html, review, copies, policy, url} = await downloadFixture(time);
   const {panel, pins, metadata} = reviewDownloadPanel(html, review, copies, policy, floor, time);
   const entry = (await readFile(new URL("../../tools/pages-start.js",import.meta.url),"utf8")).replaceAll("\r\n","\n");
-  const prepared = prepareDownloadIntegration({html, entry, review, copies, policy, floor, now:time});
+  const prepared = previewDownloadIntegration({html, entry, review, copies, policy, floor, now:time});
   const binding = prepared.entry.match(/^  void bindInstallerCheck\(.+\);$/m)[0] + "\n" +
     prepared.entry.slice(prepared.entry.lastIndexOf("async function bindInstallerCheck"));
   const controls = prepared.html.match(/<section class="download-entry" aria-labelledby="connect-download-name">[\s\S]*?<\/section>/)[0];

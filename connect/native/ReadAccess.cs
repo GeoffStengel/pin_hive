@@ -131,16 +131,20 @@ sealed class ReadAccess : IDisposable {
   }
 #if WEBSITE_TRIAL
   internal Task<byte[]> Export(string root,bool local,int limit,string fingerprint,long stamp,ConnectedOwner held,
-      System.Threading.CancellationToken cancel,Action guard){
-    if(!BuildIdentity.Operational||!BuildIdentity.OwnerLocalExportQualified||
+      System.Threading.CancellationToken cancel,Action guard,OperationalAccess session){
+    if(!BuildIdentity.Operational||(!BuildIdentity.OwnerLocalExportQualified&&!session.TestGrant(fingerprint,stamp,held))||
+       guard==null||
        !System.Text.RegularExpressions.Regex.IsMatch(root,@"\A[a-zA-Z0-9]{32,160}\z")||limit<1||limit>8388608)
       throw new InvalidDataException();
-    return Exchange("dag/export?arg="+root+(local?"&offline=true":"")+"&timeout=25s",
+    // Kubo's local-only export can omit missing descendants. The caller
+    // must still validate the complete DAG against the requested root.
+    return Exchange("dag/export?arg="+root+(local?"&local-only=true&offline=true":"")+"&timeout=25s",
       fingerprint,stamp,held,cancel,limit,null,null,true,guard);
   }
   internal async Task Import(byte[] car,string digest,string root,string fingerprint,long stamp,ConnectedOwner held,
-      System.Threading.CancellationToken cancel,Action guard){
-    if(!BuildIdentity.Operational||!BuildIdentity.OwnerLocalExportQualified||!BuildIdentity.OwnerImportQualified||
+      System.Threading.CancellationToken cancel,Action guard,OperationalAccess session){
+    if(!BuildIdentity.Operational||((!BuildIdentity.OwnerLocalExportQualified||!BuildIdentity.OwnerImportQualified)&&
+       !session.TestGrant(fingerprint,stamp,held))||guard==null||
        !System.Text.RegularExpressions.Regex.IsMatch(root,@"\A[a-zA-Z0-9]{32,160}\z")||
        car.Length<1||car.Length>8388608||PrivateStorage.Digest(car)!=digest)throw new InvalidDataException();
     string boundary="ph"+Guid.NewGuid().ToString("N");

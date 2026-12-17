@@ -1448,8 +1448,14 @@ test("private Windows content gates bind Desktop policy to both native CAR entry
   }
   const exporting = read.slice(read.indexOf("Task<byte[]> Export("), read.indexOf("Task Import("));
   const importing = read.slice(read.indexOf("Task Import("));
-  assert.match(exporting, /if\(!BuildIdentity\.Operational\|\|!BuildIdentity\.OwnerLocalExportQualified\|\|[^;]*throw new InvalidDataException\(\);\s+return Exchange\("dag\/export/);
-  assert.match(importing, /if\(!BuildIdentity\.Operational\|\|!BuildIdentity\.OwnerLocalExportQualified\|\|!BuildIdentity\.OwnerImportQualified\|\|[^;]*PrivateStorage\.Digest\(car\)!=digest\)throw new InvalidDataException\(\);/);
+  assert.ok(exporting.includes("if(!BuildIdentity.Operational||(!BuildIdentity.OwnerLocalExportQualified&&!session.TestGrant(fingerprint,stamp,held))||"));
+  assert.ok(exporting.includes('local?"&local-only=true&offline=true":""'));
+  assert.match(importing, /if\(!BuildIdentity\.Operational\|\|\(\(!BuildIdentity\.OwnerLocalExportQualified\|\|!BuildIdentity\.OwnerImportQualified\)&&\s+!session\.TestGrant\(fingerprint,stamp,held\)\)\|\|guard==null\|\|[^;]*PrivateStorage\.Digest\(car\)!=digest\)throw new InvalidDataException\(\);/);
+  const owner = await source("native/OperationalHost.cs"), access = await source("native/OperationalAccess.cs");
+  assert.match(owner, /#if DEVELOPMENT_CANDIDATE[\s\S]*MessageBoxDefaultButton\.Button2[\s\S]*!OwnerMatches\(\)\|\|stamp!=ownerStamp[\s\S]*!ReferenceEquals\(grant,owner.ApprovedRead\(stamp\)\)/);
+  assert.ok(access.includes("developmentApproved&&Node==node&&stamp==owner&&ReferenceEquals(process,held)&&CanPreserve"));
+  assert.ok(access.includes("if(testGrant!=null)throw new InvalidDataException();"));
+  assert.ok(access.includes("developmentApproved=false;"));
   assert.ok(importing.includes('Exchange("dag/import?pin-roots=true&offline=true'));
   assert.doesNotMatch(read, /pin\/add/);
 });
@@ -1927,7 +1933,7 @@ test("Windows request filters and receipt grammar match a complete offline opera
   assert.doesNotMatch(broker, /case "socket"|SocketProof|\.Release\(/);
   assert.match(broker, /sampleOrder=\{"version","identity","traffic","version","identity"\}/);
   assert.ok((await native("WebsiteConnection")).includes("!CanReviewPreservation(fields,write)"));
-  assert.match(await native("OperationalAccess"), /BuildIdentity\.Operational&&BuildIdentity\.OwnerImportQualified&&\s+BuildIdentity\.OwnerLocalExportQualified/);
+  assert.match(await native("OperationalAccess"), /BuildIdentity\.Operational&&\(developmentApproved&&!disposed\|\|\s+BuildIdentity\.OwnerImportQualified&&BuildIdentity\.OwnerLocalExportQualified\)/);
   assert.ok(broker.includes('await InspectCar("commit",stage,held,token,reserve)'));
   assert.ok(broker.includes("decisionId==transferId&&fields[3]!=transferId"));
   assert.ok(broker.includes('fields[7]=="-"&&walletNonce!=null'));

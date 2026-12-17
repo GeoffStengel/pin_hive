@@ -1,7 +1,7 @@
 // Private source-only export. Never walk an operator's filesystem or run a builder.
 import { createHash } from "node:crypto";
 import { crc32, deflateRawSync } from "node:zlib";
-import { lstat, realpath, writeFile } from "node:fs/promises";
+import { lstat, mkdir, realpath, writeFile } from "node:fs/promises";
 import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assembly, inspectSources, reviewedSourceText, reviewLabel, riskCategories, version } from "./release-evidence.mjs";
@@ -79,11 +79,21 @@ export async function sourceReview() {
 
 async function run() {
   const [, , action, folder] = process.argv;
-  ensure(process.argv.length === 4 && ["prepare", "verify"].includes(action));
-  ensure((await lstat(folder)).isDirectory());
-  const out = await realpath(folder);
+  ensure([3,4].includes(process.argv.length) && ["prepare", "verify"].includes(action));
+  let local = await realpath(root);
+  if (folder === undefined) {
+    local = join(local,"release");
+    if (action === "prepare") {
+      try { await mkdir(local); } catch (error) { if (error.code !== "EEXIST") throw error; }
+    }
+    ensure((await lstat(local)).isDirectory() && await realpath(local) === local);
+  }
+  const destination = folder ?? local;
+  ensure((await lstat(destination)).isDirectory());
+  const out = await realpath(destination);
   const distance = relative(await realpath(root), out);
-  ensure(isAbsolute(distance) || distance === ".." || distance.startsWith(".." + sep));
+  ensure(folder === undefined ? out === local :
+    isAbsolute(distance) || distance === ".." || distance.startsWith(".." + sep));
   const { archive, sums, files, counts } = await sourceReview();
   const payload = [[label + ".zip", archive], [label + ".sha256", Buffer.from(sums)]];
   for (const [name, data] of payload) {

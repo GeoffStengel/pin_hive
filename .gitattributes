@@ -11,9 +11,10 @@
 /tools/release.mjs text eol=lf
 /tools/pages.mjs text eol=lf
 /tools/pages-distribution.mjs text eol=lf
-/tools/publication-hooks.mjs text eol=lf
+/tools/publication-check.mjs text eol=lf
 /tools/release-source.txt text eol=lf
 /tools/preview.sh text eol=lf
+/tools/sign-connect.sh text eol=lf
 /companion/bandwidth-history.mjs text eol=lf
 /founding/eligibility.mjs text eol=lf
 /connect/build.ps1 text eol=lf

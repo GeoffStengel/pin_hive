@@ -28,7 +28,7 @@ test("clean Windows and Linux checkouts bind LF release sources and leave the lo
     ...graph("nativeSources").map(n => "connect/native/" + n), "connect/native/OperationalHost.cs",
     "connect/native/WebsiteConnection.cs", "connect/native/PrivateStorage.cs", "connect/native/StorageBinding.cs",
     "connect/native/OperationalAccess.cs", "package.json", "package-lock.json", "tools/release.mjs",
-    "tools/pages.mjs", "tools/pages-distribution.mjs", "tools/publication-hooks.mjs",
+    "tools/pages.mjs", "tools/pages-distribution.mjs", "tools/publication-check.mjs",
     "connect/build.ps1", "connect/packaging/private-msix.ps1", "connect/packaging/normalize.mjs",
     "connect/packaging/operational.json", "connect/packaging/verify-runtime.ps1", "connect/packaging/ATTRIBUTION.txt",
     "connect/website/package-local.mjs", "connect/website/development.mjs", "connect/website/connect-actions.js",
@@ -115,7 +115,7 @@ test("distribution source review binds each archived path to the pinned inventor
   assert.equal(archive.readUInt32LE(archive.length - 22), 0x06054b50);
   assert.equal(archive.readUInt16LE(archive.length - 12), files);
   assert.deepEqual(sums.trim().split("\n").map(line => line.slice(66)), catalog);
-  for (const name of ["tests/publication-hooks.test.mjs", "tools/publication-hooks.mjs", "tools/qualify-offline.mjs"])
+  for (const name of ["tests/publication-check.test.mjs", "tools/publication-check.mjs", "tools/qualify-offline.mjs"])
     assert.ok(catalog.includes(name));
   assert.ok(catalog.includes("tools/preview.sh") && catalog.includes("js/wallet.js") && catalog.includes("js/viewer.js"));
 });
@@ -156,7 +156,15 @@ test("Windows development review reports both commitments without authorizing a 
   assert.equal(review.inputs.length, 60);
   assert.equal(review.workerInputs, 34);
   assert.equal(review.assetCount, 49);
+  assert.equal(review.matchesSourcePin, true);
+  assert.equal(review.matchesAssetPin, true);
   const hash = data => createHash("sha256").update(data).digest("hex");
+  assert.equal(review.folderInputs.length,99);
+  assert.equal(review.inputList,hash(review.folderInputs.map(row => row.sha256 + "  " + row.path + "\n").join("")));
+  for (const path of ["connect/build.ps1","connect/packaging/operational.json","connect/website/connect-actions.js",
+    "connect/packaging/verify-runtime.ps1",...primaryFiles]) assert.ok(review.folderInputs.some(row => row.path === path));
+  assert.equal(review.packaging.length,3);
+  assert.ok(review.packaging.every(row => !review.folderInputs.includes(row)));
   assert.equal(review.sourceHash, hash(review.inputs.map(row =>
     row.path + " " + row.sha256.toUpperCase()).join("\n")).toUpperCase());
   const { localEntries } = await import("../connect/website/package-local.mjs");
@@ -206,11 +214,12 @@ test("distribution packet matches exact website, recovery inventory, notices and
   const site = JSON.parse(packet.get("website.json"));
   const windows = JSON.parse(packet.get("windows-history.json"));
   const plan = JSON.parse(packet.get("windows-plan.json"));
-  assert.equal(plan.assembly, site.version + ".49");
-  assert.equal(plan.built, false);
+  assert.equal(plan.assembly, site.version + ".52");
+  assert.equal(plan.executionAuthorized, false);
+  assert.equal(plan.productionApproved, false);
   assert.equal(plan.productionWrites, false);
-  assert.equal(plan.retrievalRoute, false);
-  assert.equal(plan.operational.packaged, false);
+  assert.equal(plan.retrievalRoute, "native-consent");
+  assert.equal(plan.profile, "development");
   assert.equal(plan.operational.qualifiedForLiveUse, false);
   const { verifiedAssets } = await import("../connect/observer/operations.mjs");
   const { localEntries } = await import("../connect/website/package-local.mjs");
@@ -220,7 +229,7 @@ test("distribution packet matches exact website, recovery inventory, notices and
   assert.notDeepEqual(entries.get("/js/connect-actions.js"), approved.get("/js/connect-actions.js"));
   assert.throws(() => verifiedAssets(entries, plan.operational.assetDigest), /Unapproved/);
   assert.ok(plan.operational.includedInPlan);
-  assert.equal(plan.operational.activation, "private-acceptance-only");
+  assert.equal(plan.operational.activation, "private-development-consent");
   assert.equal(plan.operational.inputs.length, 34);
   assert.equal(plan.native.length, 15);
   assert.ok(plan.operational.inputs.some(row => row.path === "connect/pinning/coordinator.mjs"));
@@ -230,14 +239,15 @@ test("distribution packet matches exact website, recovery inventory, notices and
   assert.ok(plan.assets.some(row => row.route === "/connect-status.js"));
   await assert.rejects(windowsPlan(plan.source.filter(row => row.path !== "connect/native/Launcher.cs")),
     /Missing native source/);
-  assert.equal(site.bytes, 964155);
+  assert.equal(site.bytes, 796254);
   assert.equal(site.profile, "wallet-enabled");
-  assert.equal(site.rollback.profile, "restricted-wallet-free");
-  assert.equal(site.pages.length, 49);
-  const manifest = JSON.parse(await readFile(new URL("../release/pinhive-wallet-enabled-v0.9.37/manifest.json", import.meta.url)));
+  assert.equal(site.rollback.profile, "wallet-enabled");
+  assert.equal(site.rollback.version,"0.9.39");
+  assert.equal(site.pages.length, 10);
+  const manifest = JSON.parse(await readFile(new URL("../release/pinhive-wallet-enabled-v0.9.40-pages-candidate/manifest.json", import.meta.url)));
   assert.deepEqual(packet.get("site.sha256").trim().split("\n").sort(),
     manifest.files.map(file => file.sha256 + "  " + file.path).sort());
-  assert.equal(site.rollback.pages.length, 46);
+  assert.equal(site.rollback.pages.length, 10);
   assert.equal(site.productionApproved, false);
   assert.equal(windows.gateA.files.length, 8);
   assert.equal(windows.currentWindowsCandidate, null);

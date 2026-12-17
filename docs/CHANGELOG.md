@@ -5,6 +5,17 @@ All notable project changes are documented here.
 
 ## 0.9.40 · prepared, pending publication
 
+- Retire the shared Git publication hooks and release selectors. Keep manual checks for staged files, outgoing commits and website integrity.
+
+- Build and compare the private .52 portable ZIP and unsigned MSIX. Distinguish an expired node check from an identity change. Verify .51 Desktop pairing, protected shell startup, exit and removal. Add the separate Ed25519 ZIP record, owner commands and fail-closed Downloads proposal. See [portable evidence](PORTABLE_WINDOWS.md).
+
+- Check discovery against disposable IPFS Desktop, verify real CAR reconstruction and recursive readback, and measure a minute of private loopback bandwidth. Interactive write acceptance and live wallet verification remain outstanding.
+- Add Git Bash identity checks, Microsoft signing preparation, versioned HTTPS download verification, and an optional loopback Live Server preview. Check older review fixtures directly from the qualification archive.
+
+- Build and compare the private Windows x64 0.9.40.51 application and unsigned MSIX. Separate compilation, explicit development consent, Windows signing and distribution.
+- Verify local-only CAR exports, recursive import and independent readback with disposable Kubo peers. Keep the narrow terminal header stable when a measurement changes.
+- Pin the owner-approved Ed25519 release identity and add local signing and download verification commands. The public installer remains unavailable.
+
 - Start the verified Digital Network site on its dark background without routine startup text. Preserve the inert shell, release verification, connection indicators, bounded retry and failure guidance.
 - Link IPFS Desktop downloads directly to official releases. Keep the Windows installation guide in Help.
 - Prepare the separate Connect operational build and authenticated GitHub download integration. Activation remains closed pending witnessed Windows, daemon and signing evidence.

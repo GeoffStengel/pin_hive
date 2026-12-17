@@ -16,12 +16,13 @@ const nonce = "a".repeat(64);
 const hash = value => createHash("sha256").update(value).digest("hex");
 const signatureFormat = { dsaEncoding: "ieee-p1363" };
 
-async function exercise(t, snapshot, requestReading) {
+async function exercise(t, snapshot, requestReading, operations) {
   const events = new EventEmitter();
   let time = 0;
   const site = snapshot ? integratedOrigin : websiteOrigin;
   const bridge = await openStatusBridge({
-    site, port: 0, version, snapshot, requestReading, report: state => events.emit(state.state, state), now: () => time, wall: () => observedAt + time
+    site, port: operations ? undefined : 0, operations, nodeHash:operations?.nodeHash,
+    version, snapshot, requestReading, report: state => events.emit(state.state, state), now: () => time, wall: () => observedAt + time
   });
   t.after(() => bridge.close());
   const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -236,6 +237,17 @@ test("a missing, overbroad or expired snapshot cannot be used to approve a local
   advance(1500);
   bridge.decide("allow", shown.id);
   assert.equal((await decision).status, 412);
+});
+
+test("an expired operation grant ends with signed expiry and never alleges an identity change", { timeout: 7000 }, async t => {
+  const operations = { nodeHash: nonce, bind: () => ({ capabilities: ["contribute"] }) };
+  const snapshot = { observedAt, remainingMs: 90000, kuboVersion: "0.43.1" };
+  const { advance, send, signed, connect, terminal } = await exercise(t, snapshot, undefined, operations);
+  const { id, reader } = await connect();
+  assert.deepEqual((await (await send("/status", signed("status", id, 1))).json()).operations, ["contribute"]);
+  advance(89000);
+  assert.equal((await send("/status", signed("status", id, 2))).status, 401);
+  await terminal(reader, id, "readings-expired");
 });
 
 test("approved metadata is page-bound and cannot outlive its freshness when the identity is refreshed", { timeout: 7000 }, async t => {

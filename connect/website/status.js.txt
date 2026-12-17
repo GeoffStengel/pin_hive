@@ -36,6 +36,7 @@
     "browser-disconnected": "Website access was disconnected.",
     "native-revoked": "Website access was ended in PinHive Connect.",
     "desktop-exit": "PinHive Connect was closed.",
+    "readings-expired": "The node check expired. Website access ended.",
     "node-changed": "IPFS Desktop changed or stopped."
   };
 
@@ -121,7 +122,9 @@
     } else {
       reconnect.querySelector("p").textContent = lastTermination === "node-changed"
         ? "Your node changed. Check the Peer ID in Connect settings before reconnecting."
-        : "Private readings cleared. Choose Connect to PinHive in the app and approve a new tab.";
+        : lastTermination === "readings-expired"
+          ? "The node check expired. Choose Verify and connect in PinHive Connect and compare the new code."
+          : "Private readings cleared. Choose Connect to PinHive in the app and approve a new tab.";
       if (reconnect.getClientRects().length) {
         reconnect.scrollIntoView({ block: "nearest" });
       }

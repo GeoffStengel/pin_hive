@@ -3122,7 +3122,8 @@ test("all four workspaces meet the header or navigation without an idle notifica
       const dimensions = await page.evaluate(() => {
         const tabs = document.querySelector("[aria-label='Main navigation']").getBoundingClientRect();
         const main = document.getElementById("main-content");
-        const firstRow = main.querySelector(".workspace:not([hidden]) :is(.storage-tabs, h1:not(.sr-only), #pin-cid-form)").getBoundingClientRect();
+        const firstRow = [...main.querySelectorAll(".workspace:not([hidden]) :is(.storage-tabs, #hive-welcome, h1:not(.sr-only), #pin-cid-form)")]
+          .find(row => row.getClientRects().length).getBoundingClientRect();
         const compact = innerWidth < 760;
         const start = compact ? document.querySelector(".app-header").getBoundingClientRect().bottom : tabs.bottom;
         const area = main.getBoundingClientRect();
@@ -5371,7 +5372,7 @@ async function checkApprovedPopovers(page, paths) {
     assert.equal(await page.locator("#connect-trial-reconnect").isVisible(), false);
     if (key === "drive" && process.env.PINHIVE_UI_REVIEW === "1") {
       const { mkdir, writeFile } = await import("node:fs/promises");
-      const output = new URL("../../PinHive-Review/Website-0.9.39-Header/", new URL("../", import.meta.url));
+      const output = new URL("test-results/header/", new URL("../", import.meta.url));
       await mkdir(output, {recursive:true});
       await writeFile(new URL("approved-fixture-" + page.viewportSize().width + ".png", output),
         await page.screenshot({animations:"disabled"}));

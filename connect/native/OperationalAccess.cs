@@ -31,27 +31,29 @@ sealed class OperationalAccess : IDisposable {
   readonly long stamp;
   StorageBinding storage;
   bool disposed,discoveryAttempted;
-  // No live calls in the restricted build. Unlock only after provider review.
+  // The private test profile also requires the native development decision.
 #if REVIEWED_PROVIDERS
   static readonly bool ProvidersQualified=true;
 #else
   static readonly bool ProvidersQualified=false;
 #endif
+  readonly bool developmentApproved;
+  bool ProviderChecksEnabled {get{return ProvidersQualified||developmentApproved&&!disposed;}}
   static readonly Uri Primary=new Uri("https://ethereum-rpc.publicnode.com/");
   static readonly Uri Second=new Uri("https://eth.drpc.org/");
   internal readonly string Node;
   internal readonly PrivateStorage Store;
   internal readonly bool Continuous;
-  internal bool CanSample {get{return ProvidersQualified&&Current;}}
+  internal bool CanSample {get{return ProviderChecksEnabled&&Current;}}
   // Authorize only Connect's fixed routes. Stock mode requires separate
   // acceptance of the owner, offline inspection and transfer accounting.
-  static bool ContentQualified {get{return BuildIdentity.Operational&&BuildIdentity.OwnerImportQualified&&
-    BuildIdentity.OwnerLocalExportQualified;}}
+  bool ContentQualified {get{return BuildIdentity.Operational&&(developmentApproved&&!disposed||
+    BuildIdentity.OwnerImportQualified&&BuildIdentity.OwnerLocalExportQualified);}}
   internal bool CanPreserve {get{return ContentQualified&&
     Continuous&&(approved.Stock||keys.ContainsKey("import"))&&Current;}}
   internal long Epoch {get{return process.EpochMilliseconds/1000;}}
   internal string Capabilities {get{
-    return (CanPreserve?"write":"read")+(ProvidersQualified?" chain":" local")+(Continuous?" ready":" hold");
+    return (CanPreserve?(developmentApproved?"trial":"write"):"read")+(ProviderChecksEnabled?" chain":" local")+(Continuous?" ready":" hold");
   }}
   internal bool Current {
     get{
@@ -121,7 +123,7 @@ sealed class OperationalAccess : IDisposable {
     if(!Observation.IsFingerprint(node)||owner==0||Desktop.Owner()!=owner)throw new InvalidDataException();
     return LoadKey("PinHive.Connect/v1/"+node+"/read",node,owner,new HashSet<string>());
   }
-  internal OperationalAccess(string node,long owner,ReadAccess verifiedRead){
+  internal OperationalAccess(string node,long owner,ReadAccess verifiedRead,ReadAccess testGrant=null){
     if(!Observation.IsFingerprint(node)||owner==0)throw new InvalidDataException();
     Node=node.ToLowerInvariant();stamp=owner;
     int pid;
@@ -133,6 +135,13 @@ sealed class OperationalAccess : IDisposable {
       // grant a replacement credential a new eight-hour lifetime.
       approved=verifiedRead;
       approved.Require(Node,stamp);
+#if DEVELOPMENT_CANDIDATE
+      if(!ReferenceEquals(approved,testGrant))throw new InvalidDataException();
+      developmentApproved=true;
+#else
+      if(testGrant!=null)throw new InvalidDataException();
+      developmentApproved=false;
+#endif
       if(!approved.Stock&&approved.EnrollmentDigest==null)throw new InvalidDataException();
       if(!approved.Stock&&ContentQualified){
         var seen=new HashSet<string>{approved.EnrollmentDigest};
@@ -154,11 +163,14 @@ sealed class OperationalAccess : IDisposable {
   }
   internal Task<byte[]> Export(string cid,bool local,int limit,CancellationToken cancel,Action guard){
     if(!CanPreserve)throw new InvalidDataException();
-    return (approved.Stock?approved:keys[local?"cache":"retrieve"]).Export(cid,local,limit,Node,stamp,process,cancel,guard);
+    return (approved.Stock?approved:keys[local?"cache":"retrieve"]).Export(cid,local,limit,Node,stamp,process,cancel,guard,this);
   }
   internal Task Import(byte[] car,string digest,string cid,CancellationToken cancel,Action guard){
     if(!CanPreserve)throw new InvalidDataException();
-    return (approved.Stock?approved:keys["import"]).Import(car,digest,cid,Node,stamp,process,cancel,guard);
+    return (approved.Stock?approved:keys["import"]).Import(car,digest,cid,Node,stamp,process,cancel,guard,this);
+  }
+  internal bool TestGrant(string node,long owner,ConnectedOwner held){
+    return developmentApproved&&Node==node&&stamp==owner&&ReferenceEquals(process,held)&&CanPreserve;
   }
   internal async Task<byte[]> Document(string operation,CancellationToken cancel){
     var data=await Read(operation,cancel);

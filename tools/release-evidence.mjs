@@ -4,7 +4,7 @@ import { lstat, mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertNoPrivateReleasePaths, primaryFiles, readPublicFile, verifyRelease, verifyReleaseSource, viewerFiles } from "./release.mjs";
-import { loadReviewSite } from "./pages.mjs";
+import { loadReviewSite, staticSite } from "./pages.mjs";
 import { localEntries } from "../connect/website/package-local.mjs";
 
 /* START: Pinned local release review inventory */
@@ -15,11 +15,11 @@ export const assembly = "0.9.38.49";
 const profile = "wallet-enabled";
 export const reviewLabel = profile + "-v" + version + "-website-development";
 const catalog = "tools/release-source.txt";
-// Source review inventory only. Keep the previous 190 paths pinned independently.
-const originalCatalog = "8517114d6c22bc32961da6b31b4652d3163c377e03221d1a288f6e7fe93e5e53";
-const pagesCatalog = "1e40200de2e75f591fbc8298dee996fb68e2c34d20d05bce39bebdc859cfdbcd";
-const rehearsalCatalog = "9ac059d7dd6bda14d79156473d0cb3de415cb39aec336db6623758194d181f7f";
-const catalogPin = "cbe2131819c0d4cee6a99692554bcafdb48688e6cf491a41310c24cdff4ae334";
+// Source review inventory only. The same 190 base paths include the renamed manual scanner and its tests.
+const originalCatalog = "81ac64f97e9e30d09c0d32e37991b810dfa7355b964f2a5907ad4219a48dc7ab";
+const pagesCatalog = "c24835b9f6e01e7486d9c361abd26b98544922662ff5eefd896dabf9800e8dc4";
+const rehearsalCatalog = "650b407364701b6e170440b479c2ff9ee1cbee39d8fb2ef373ce48537e36a46f";
+const catalogPin = "0df63786d21657b600374e42b5a9f1a58141b64549855666ac70fe742a44b2be";
 const digest = data => createHash("sha256").update(data).digest("hex");
 const text = data => new TextDecoder("utf8", { fatal: true }).decode(data).replaceAll("\r\n", "\n");
 const json = value => JSON.stringify(value, null, 2) + "\n";
@@ -202,6 +202,21 @@ export async function websiteEvidence() {
       manifestSha256: previousPin, pages: rows(fallback) }, productionApproved: false };
 }
 
+// Direct Pages releases have their own exact manifests. The earlier
+// multi-file manifest and rollback checker above must continue to reject them.
+async function directWebEvidence() {
+  requireEvidence(version === "0.9.40", "Check the archived Pages evidence version");
+  const rows = files => [...files].map(([path,buffer]) => ({path,bytes:buffer.length,sha256:digest(buffer)}));
+  const pages = rows(await staticSite(root,"current"));
+  const prior = rows(await staticSite(root,"rollback"));
+  const manifest = await readPublicFile(root,"release/pinhive-wallet-enabled-v0.9.40-pages-candidate/manifest.json");
+  requireEvidence(digest(manifest) === "bb64f7b87f37fa096d2529019c3d3ed2ec23a5e0ca8e1e8d1500cc7bc3d152f7" &&
+    pages.length === 10 && prior.length === 10, "Direct release inventory");
+  return { version,profile,pages,manifestSha256:digest(manifest),files:8,
+    bytes:pages.reduce((n,row)=>n+row.bytes,0)-Buffer.byteLength("pinhive.xyz"),
+    rollback:{version:"0.9.39",profile,pages:prior},productionApproved:false };
+}
+
 // Mirror the declared WinForms and worker graph without invoking the compiler,
 // Windows SDK, package inspector, native launcher or a local web server.
 // Enumerate the private static imports independently of the two Windows
@@ -233,7 +248,7 @@ async function operationalInputs(rows) {
     [...dependencies].every(name => /^node:(?:http|crypto|events|zlib|stream|timers\/promises)$/.test(name)),
     "Unexpected operational package graph");
   return { entry, includedInPlan: true, activation: "private-acceptance-only", output: policy.output,
-    assetDigest: policy.assetDigest, packaged: false, qualifiedForLiveUse: false, dependencies: [...dependencies].sort(),
+    assetDigest: policy.assetDigest, qualifiedForLiveUse: false, dependencies: [...dependencies].sort(),
     inputs: [...files].sort().map(path => inventory.get(path)) };
 }
 
@@ -307,11 +322,24 @@ export async function windowsSourceReview() {
   requireEvidence(!findings.length, "Review source findings before computing inputs");
   const { assets, operational, sourceHash, paths, build } = await inspectWindowsInputs(rows);
   const inputs = rows.filter(row => paths.includes(row.path));
+  // Derive the complete folder-build inventory from master, including the
+  // website assets, notices and build driver outside the worker graph.
+  const required = new Set([...paths, ...primaryFiles, "connect/build.ps1",
+    "connect/packaging/operational.json", "connect/packaging/verify-runtime.ps1",
+    "connect/packaging/ATTRIBUTION.txt","connect/website/status.css","connect/website/connect-actions.js"]);
+  const folderInputs = rows.filter(row => required.has(row.path));
+  requireEvidence(folderInputs.length === required.size, "Missing folder build inputs");
+  const packaging = ["private-msix.ps1","release-record.mjs","normalize.mjs"].map(name => {
+    const row = rows.find(item => item.path === "connect/packaging/" + name);
+    requireEvidence(row, "Missing packaging input");
+    return row;
+  });
   const assetDigest = digest(JSON.stringify(assets));
   return { websiteVersion:version, approvedPrivateAssembly:assembly, sourceHash, assetDigest,
+    folderInputs, inputList:digest(checksums(folderInputs)), packaging,
     inputs, assetCount:assets.length, workerInputs:operational.inputs.length,
     matchesSourcePin:build.includes("$sourceHash -cne '" + sourceHash + "'"),
-    matchesAssetPin:assetDigest === operational.assetDigest,
+    matchesAssetPin:build.includes("$operational.assetDigest = '" + assetDigest + "'"),
     buildAuthorized:false, productionApproved:false };
 }
 
@@ -349,8 +377,12 @@ export async function windowsPlan(rows) {
     await inspectWindowsInputs(rows);
   requireEvidence(build.includes("$sourceHash -cne '" + sourceHash + "'"),
     "Unreviewed Connect source inputs");
-  requireEvidence(assembly.startsWith(version + "."), "Separate website and Connect checkpoints");
-  requireEvidence(operational.assetDigest === digest(JSON.stringify(assets)), "Recheck embedded asset digest");
+  const candidate = version + ".52";
+  requireEvidence(build.includes("$operational.assembly = '" + candidate + "'") &&
+    build.includes("[switch]$DevelopmentCandidate") && build.includes("ExecutionAuthorized = $false") &&
+    build.includes("Private development candidate"), "Separate website and Connect checkpoints");
+  const assetDigest = digest(JSON.stringify(assets));
+  requireEvidence(build.includes("$operational.assetDigest = '" + assetDigest + "'"), "Recheck embedded asset digest");
   const policyRow = source.find(row => row.path === "connect/packaging/operational.json");
   for (const name of ["native/OperationalAccess.cs", "native/StorageBinding.cs",
     "native/OperationalHost.cs", "native/WebsiteConnection.cs", "native/PrivateStorage.cs",
@@ -363,18 +395,19 @@ export async function windowsPlan(rows) {
   const msix = text(await readPublicFile(root, "connect/packaging/private-msix.ps1"));
   requireEvidence([build, msix].every(script => script.includes(verifier.sha256.toUpperCase()) &&
     script.includes("& $proof -Distribution $RuntimeDistribution")) &&
-    msix.includes("$labVersion = '" + assembly + "'"), "Missing runtime evidence check");
+    msix.includes("$labVersion = '" + candidate + "'"), "Missing runtime evidence check");
   requireEvidence(build.includes(policyRow.sha256.toUpperCase()) && build.includes("Build-OperationalWorker") &&
     build.includes("[switch]$OperationalAcceptance,") && build.includes("ProductionApproved = $false"),
     "Unpinned operational build inputs");
-  return { assembly, profile: "local-read-v1", built: false, installer: null, operational,
-    productionWrites: false, retrievalRoute: false, native, observer, website, source, assets, policy, windowsX64,
+  return { assembly:candidate, profile:"development", executionAuthorized:false, productionApproved:false,
+    operational:{...operational,assetDigest,activation:"private-development-consent"},
+    productionWrites: false, retrievalRoute: "native-consent", native, observer, website, source, assets, policy, windowsX64,
     runtimeProvenance: "authenticated-zip-member-recheck-required" };
 }
 
 export async function packetFiles() {
   const sources = await inspectSources();
-  const website = await websiteEvidence();
+  const website = await directWebEvidence();
   const packages = await dependencyEvidence();
   const windows = await historicalWindows();
   const files = new Map([
@@ -399,6 +432,12 @@ export async function packetFiles() {
 }
 
 async function run(command) {
+  if (command === "windows-inputs") {
+    const {folderInputs,inputList,sourceHash,assetDigest,packaging} = await windowsSourceReview();
+    console.log(json({inputCount:folderInputs.length,inputList,sourceHash,assetDigest,packaging,
+      buildAuthorized:false,productionApproved:false}));
+    return;
+  }
   requireEvidence(["check", "prepare", "verify"].includes(command), "Select check, prepare or verify");
   const files = await packetFiles();
   if (command === "prepare") {

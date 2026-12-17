@@ -1,6 +1,7 @@
 #Requires -Version 7.4
 param([switch]$Repeat, [switch]$ResourceCandidate, [switch]$LicensedCandidate, [string]$VerifyOnly, [string]$InspectSigned,
   [switch]$OperationalCandidate, [switch]$PrepareReview, [switch]$SigningInput, [string]$RuntimeDistribution,
+  [ValidateSet('A','B')][string]$ComparedBuild,
   [string]$CandidateLauncherSha256, [string]$CandidateObserverSha256,
   [string]$CandidateWebsiteSha256, [string]$CandidateOperationsSha256, [string]$CandidateContainerSha256,
   [long]$PackageBytes, [long]$RecordExpiresMs,
@@ -17,7 +18,8 @@ if (!$InspectSigned -and ($PackageSha256 -or $SignerSha256 -or $ProjectLicenseSh
 }
 # START: Private, unsigned, read-only Stage 40 rehearsal. No installer execution.
 $connect = Split-Path -Parent $PSScriptRoot
-$workspace = (Resolve-Path (Join-Path $connect '../../..')).Path
+$development = $OperationalCandidate -and $PSBoundParameters.ContainsKey('ComparedBuild')
+$developmentLauncher = '29E7283778E10B6C03D8AF3CB104FB732EC5CF45C48B7EFAB9E4ECE5C1DDA255'
 if (($InspectSigned -and ($ResourceCandidate -or $LicensedCandidate)) -or ($ResourceCandidate -and $LicensedCandidate)) {
   throw 'Choose exactly one private or signed profile'
 }
@@ -50,16 +52,34 @@ $buildId = if ($LicensedCandidate) { '43c3fd6662f9ccc2' } elseif ($ResourceCandi
 $labVersion = if ($LicensedCandidate) { '0.9.32.40' } else { '0.9.31.40' }
 if ($OperationalCandidate -or $SigningInput) {
   $buildId = $CandidateLauncherSha256.Substring(0,16).ToLowerInvariant()
-  if ($SigningInput -and $buildId -in @('114522d8e74855a7','42c8a0e6fb43d62b')) { throw 'Private launcher' }
+  if ($SigningInput -and $buildId -in @('114522d8e74855a7','42c8a0e6fb43d62b','c65c4b2b764f2364','8eae6aff678035db','29e7283778e10b6c')) { throw 'Private launcher' }
   if ($PrepareReview -and $buildId -ceq '114522d8e74855a7') {
     throw 'Historical .49 application cannot be staged as a new candidate'
   }
   $labVersion = '0.9.38.49'
+  if ($development) {
+    if ($CandidateLauncherSha256 -ne $developmentLauncher -or
+        $CandidateObserverSha256 -ne '1076C2F3327667A1A6A0B7C7CCE85F9D71F39D94DC1F06C62F2862E86E7FAA72' -or
+        $CandidateWebsiteSha256 -ne '7046AF278182BAC730BF002164E28EC8107A2C53B8D816509E6DDFAF35AAA483' -or
+        $CandidateOperationsSha256 -ne '8FFF7CA12D77AE3B235E8E946A31A8A9712172C8770EE15DCA8CA09D4FA320F3') {
+      throw 'Unreviewed private development payload'
+    }
+    $labVersion = '0.9.40.52'
+  }
   if ($SigningInput) { $labVersion = $Version }
 }
 $app = Join-Path $connect ".build/$buildId"
-$art = Join-Path $workspace 'PinHive-Connect-Stage13-disposable/window'
-$sdk = Join-Path $workspace 'PinHive-Connect-Stage12-disposable/sdk/bin/10.0.26100.0/x64'
+# The compiler and packer agree on a pair of generated folders under master.
+if ($development) {
+  $app = Join-Path $connect ".build/$labVersion/$ComparedBuild/$buildId"
+} elseif ($PSBoundParameters.ContainsKey('ComparedBuild')) {
+  if (!$SigningInput -or $VerifyOnly -or $ComparedBuild -cnotin @('A','B')) {
+    throw 'Compared output requires release input preparation'
+  }
+  $app = Join-Path $connect ".build/qualified/$Version/$ComparedBuild/$buildId"
+}
+$art = Join-Path $connect '.build'
+$sdk = Join-Path $connect '.build/sdk/bin/10.0.26100.0/x64'
 $tools = [ordered]@{
   'makeappx.exe' = '58D5E69FD0322F960AFBE34AFED0EDA66A5D001811EE838D1C7165130C3D55E5'
   'signtool.exe' = '0D0189AF3356554A462C2A60D0D59F6006B68D743F5C0CC93C530B083706F075'
@@ -124,7 +144,12 @@ $manifest = @"
  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
 </Package>
 "@
-if ($OperationalCandidate) {
+if ($development) {
+  $manifest = $manifest.Replace('PinHive.Connect.Stage40.Lab','PinHive.Connect.Development.Lab').
+    Replace('PinHive Connect Experimental Placeholder','PinHive Connect Development').
+    Replace('(Private Lab)','(Private Development)').
+    Replace('Read-only local node status.', 'Private testing only.')
+} elseif ($OperationalCandidate) {
   $manifest = $manifest.Replace('PinHive.Connect.Stage40.Lab','PinHive.Connect.Operations.Lab').
     Replace('(Private Lab)','(Private Operations)').
     Replace('Read-only local node status.', 'Private node checks only. Content operations disabled.')
@@ -209,9 +234,12 @@ function Test-LabArchive([string]$path, [switch]$TamperProbe, [switch]$SignedCan
           $digest = $whole.GetHashAndReset()
           $hex = [Convert]::ToHexString($digest)
           if ($SignedCandidate -and $name -ceq 'PinHiveConnect.exe' -and
-              $hex.Substring(0,16) -in @('114522D8E74855A7','42C8A0E6FB43D62B')) { throw 'Private launcher' }
+              $hex.Substring(0,16) -in @('114522D8E74855A7','42C8A0E6FB43D62B','C65C4B2B764F2364')) { throw 'Private launcher' }
           if ((!$SignedCandidate -or $name.StartsWith('notices/') -or $name -ceq 'runtime/node.exe') -and
               $hex -cne $expected[$name]) { throw "Payload mismatch: $name" }
+          if ($name -ceq 'PinHiveConnect.exe' -and $SignedCandidate -and $hex -in @($developmentLauncher,'8EAE6AFF678035DB625762C517B8A97DD6A0244DA779B49F0420ABD37787C168')) {
+            throw 'Development executable is ineligible for release'
+          }
           $inventory.Add($name, $hex.ToLowerInvariant())
           $extra = $file.SelectSingleNode("*[local-name()='FileHash']")
           if ($extra -and $extra.Hash -cne [Convert]::ToBase64String($digest)) { throw 'File hash mismatch' }
@@ -345,6 +373,22 @@ if ($InspectSigned) {
   return
 }
 if (!$RuntimeDistribution) { throw 'Runtime distribution required for package creation' }
+if ($SigningInput -or $development) {
+  Assert-PlainPath $app
+  $wanted = @($expected.Keys | Where-Object { $_ -cne 'AppxManifest.xml' -and !$_.StartsWith('Assets/') })
+  if ($wanted.Count -ne 9) { throw 'Expected the full application' }
+  foreach ($dir in '','runtime','notices') {
+    $parent = if ($dir) { Join-Path $app $dir } else { $app }
+    Assert-PlainPath $parent
+    foreach ($item in Get-ChildItem -Force -LiteralPath $parent) {
+      Assert-PlainPath $item.FullName
+      $relative = if ($dir) { "$dir/$($item.Name)" } else { $item.Name }
+      if ($item.PSIsContainer) {
+        if ($relative -cnotin @('runtime','notices')) { throw 'Unexpected application directory' }
+      } elseif ($relative -cnotin $wanted -or $item.LinkType) { throw 'Unexpected application file or link' }
+    }
+  }
+}
 if ($env:NODE_OPTIONS -or $env:NODE_PATH -or $env:NODE_V8_COVERAGE -or $env:NODE_COMPILE_CACHE -or
     $env:OPENSSL_CONF -or $env:OPENSSL_MODULES -or $env:NODE_EXTRA_CA_CERTS) { throw 'Clean build environment required' }
 $normalizer = Join-Path $PSScriptRoot 'normalize.mjs'
@@ -366,6 +410,11 @@ foreach ($name in $expected.Keys) {
 if ($SigningInput) {
   $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($inputs['PinHiveConnect.exe'])
   if ($info.FileVersion -cne $Version -or $info.Comments -cne 'PinHive Connect') { throw 'Release launcher required' }
+} elseif ($development) {
+  $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($inputs['PinHiveConnect.exe'])
+  if ($info.FileVersion -cne $labVersion -or $info.Comments -cne 'Private development candidate') {
+    throw 'Development launcher required'
+  }
 } elseif ($OperationalCandidate) {
   $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($inputs['PinHiveConnect.exe'])
   if ($info.FileVersion -cne $labVersion -or $info.Comments -cne 'Private operational acceptance only') {

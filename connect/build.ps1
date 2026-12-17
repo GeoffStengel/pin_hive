@@ -5,6 +5,8 @@ param(
   [switch]$VerifyReproducibility,
   [switch]$OperationalAcceptance,
   [switch]$OperationalCandidate,
+  [switch]$DevelopmentCandidate,
+  [ValidateSet('A','B')][string]$ComparedBuild,
   [switch]$IncludeWebsiteTrial = $true
 )
 
@@ -12,6 +14,18 @@ $ErrorActionPreference = 'Stop'
 # Separate from the historical .49 approval. Never take this pin from an
 # argument, the release record, the environment or the policy being checked.
 $candidateCommitment = ''
+# A development build pins the actual source and embedded website, without
+# asserting public qualification, approved providers or release authority.
+if ($DevelopmentCandidate -and ($OperationalCandidate -or $OperationalAcceptance -or
+    !$VerifyReproducibility -or !$IncludeWebsiteTrial -or $ComparedBuild -cnotin @('A','B'))) {
+  throw 'Use a separate reproducible development pass A or B.'
+}
+if ($OperationalCandidate -and $ComparedBuild -cnotin @('A','B')) {
+  throw 'Choose an independent application output, A or B.'
+}
+if (!$OperationalCandidate -and !$DevelopmentCandidate -and $PSBoundParameters.ContainsKey('ComparedBuild')) {
+  throw 'Compared outputs are reserved for operational builds.'
+}
 if ($OperationalCandidate -and ($OperationalAcceptance -or !$IncludeWebsiteTrial -or
     !$VerifyReproducibility -or $candidateCommitment -cnotmatch '\A[A-F0-9]{64}\z')) {
   throw 'No reviewed operational candidate. Require witnessed Desktop evidence and a separate source approval.'
@@ -153,10 +167,10 @@ if ($IncludeWebsiteTrial) {
   foreach ($file in $websiteSources) { Assert-PlainPath (Join-Path $project $file) }
   # Re-review any change to provider destinations, activation or volume authority.
   if (!$OperationalCandidate) {
-    Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalAccess.cs') '3A62BBE340D2594707D1A18A4C90935B9371132D4A5083ECEB9DA5B5990EBBA9'
-    Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalHost.cs') 'AF3DBAB7442575D83A8F9DCBAA8E0C2C30DF80F4DBE7A908C3D6E47EFE3A1438'
-    Assert-Digest (Join-Path $PSScriptRoot 'observer/windows-host.mjs') '68327B486EB70E2951CD257B606BFDC427A27194A032BE7CDF3270881F70501F'
-    Assert-Digest (Join-Path $PSScriptRoot 'observer/operations.mjs') '76961F759FBEF268455A3E3EF1A75A6A7C8E148F15F1F0D28BEEFB090DE6578A'
+    Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalAccess.cs') 'D96791857409EE5086765B05485DB8A3FCAA6F36E715DE942ADDC498AB1FB8BD'
+    Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalHost.cs') '1ACBE0647708E66A15AC3070857CCD8F5C0983E8ACD8CD039AD32497670BD375'
+    Assert-Digest (Join-Path $PSScriptRoot 'observer/windows-host.mjs') 'E46F34F48D237628DDB615AD4D6250FE4BB7053D0FA217F0EBB7E7CACA9DA47E'
+    Assert-Digest (Join-Path $PSScriptRoot 'observer/operations.mjs') 'F74CEFE517F0876933D2994AE1D7E7EB28B11030558E8DF31E3B215B8121F734'
   }
   Assert-Digest (Join-Path $PSScriptRoot 'native/StorageBinding.cs') '041EAAF5A07A3675CB418AD6945DF52FA54F697219FE80C127AD58E4B3A6BC2F'
   Assert-Digest (Join-Path $PSScriptRoot 'native/WebsiteConnection.cs') '4374278AD5314E886CA769F33E0DB4788E46F086ADCDCE9639F9561AB59644DB'
@@ -168,10 +182,12 @@ if ($IncludeWebsiteTrial) {
   $definitionBytes = [IO.File]::ReadAllBytes($definition)
   $operational = [Text.Encoding]::UTF8.GetString($definitionBytes) | ConvertFrom-Json
   $matrix = Join-Path $PSScriptRoot 'kubo-compatibility.json'
-  if ($OperationalCandidate) {
+  if ($OperationalCandidate -or $DevelopmentCandidate) {
     Assert-PlainPath $matrix
     # Authenticate the policy before interpreting any of its source paths.
     $matrixBytes = [IO.File]::ReadAllBytes($matrix)
+  }
+  if ($OperationalCandidate) {
     $commit = 'PinHive.Operational.v1' + "`n" + (Bytes-Hash $definitionBytes) + "`n" + (Bytes-Hash $matrixBytes)
     if ((Bytes-Hash ([Text.Encoding]::UTF8.GetBytes($commit))) -cne $candidateCommitment) {
       throw 'Unreviewed operational policy or Desktop matrix.'
@@ -198,12 +214,19 @@ if ($IncludeWebsiteTrial) {
   $sourceHash = Bytes-Hash ([Text.Encoding]::UTF8.GetBytes(($rows -join "`n")))
   if ($OperationalCandidate) {
     if ($inputs.Count -ne 60 -or $sourceHash -cne $operational.sourceHash) { throw 'Unreviewed operational graph' }
+  } elseif ($DevelopmentCandidate) {
+    if ($inputs.Count -ne 60 -or $sourceHash -cne '5DC7F795F2058D696EF2FBDA648CA9D7EC7139A6CC2C844432BBD8CC87BCACD8') {
+      throw 'Unreviewed development graph'
+    }
+    $operational.assembly = '0.9.40.52'
+    $operational.assetDigest = '89608fb64b8510ee40c63404a612696ae3d474b7e6124264cde217db5e213660'
   } elseif ($sourceHash -cne '8FB49164C2431F555F9631A513F4A1026833413A07614950537997928B7FBCD1') {
     throw 'Unreviewed Connect source inputs.'
   }
 }
 $version = (Get-Content -LiteralPath (Join-Path $project 'package.json') -Raw | ConvertFrom-Json).version
-$assemblyVersion = if (!$OperationalCandidate) { "$version.49" }
+$assemblyVersion = if ($DevelopmentCandidate) { "$version.52" }
+  elseif (!$OperationalCandidate) { "$version.49" }
   elseif ($operational.providersQualified) { "$version.51" } else { "$version.50" }
 if ($IncludeWebsiteTrial -and ($operational.assembly -cne $assemblyVersion -or $operational.production -ne $false)) { throw 'Unexpected operational policy' }
 if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Unexpected application version.' }
@@ -276,7 +299,8 @@ function Build-WebsiteTrial([string]$output, [string]$graph) {
 }
 
 function Build-OperationalWorker([string]$output, [string]$graph) {
-  & $tools $operational.entry '--bundle' '--platform=node' '--target=node26' '--format=cjs' '--minify' '--tree-shaking=true' '--define:PINHIVE_PACKAGED=true' "--outfile=$output" "--metafile=$graph"
+  $development = ([bool]$DevelopmentCandidate).ToString().ToLowerInvariant()
+  & $tools $operational.entry '--bundle' '--platform=node' '--target=node26' '--format=cjs' '--minify' '--tree-shaking=true' '--define:PINHIVE_PACKAGED=true' "--define:PINHIVE_DEVELOPMENT=$development" "--outfile=$output" "--metafile=$graph"
   if ($LASTEXITCODE) { throw 'Operational worker bundling failed.' }
   Assert-BundleGraph $graph $operational.sources $operational.builtins
   $assets = Get-VerifiedWebsiteAssets
@@ -302,12 +326,17 @@ function Compile-Native([string]$observerHash, [string]$websiteHash) {
         $parse = $parse.WithPreprocessorSymbols([string[]]@('WEBSITE_TRIAL','REVIEWED_DESKTOP','REVIEWED_PROVIDERS'))
       }
     }
+    if ($DevelopmentCandidate) {
+      $enabled = 'true'
+      $parse = $parse.WithPreprocessorSymbols([string[]]@('WEBSITE_TRIAL','REVIEWED_DESKTOP','DEVELOPMENT_CANDIDATE'))
+    }
     $identity = $identity.TrimEnd('}') + "internal static readonly bool OwnerLocalExportQualified = $($desktop.ownerLocalExportQualified.ToString().ToLowerInvariant()), OwnerImportQualified = $($desktop.ownerImportQualified.ToString().ToLowerInvariant()); }"
     $identity = $identity.TrimEnd('}') + "internal const string Operations = `"$operationsHash`"; internal static readonly bool Operational = $enabled; }"
     $identity = $identity.TrimEnd('}') + "internal const string Website = `"$websiteHash`"; internal const int ApprovalMs = $([int]$policy.approvalMs); }"
   }
   [Microsoft.CodeAnalysis.SyntaxTree[]]$trees = @(
     $description = if ($OperationalAcceptance) { 'Private operational acceptance only' } else { 'Read-only local observer' }
+    if ($DevelopmentCandidate) { $description = 'Private development candidate' }
     if ($OperationalCandidate) {
       $description = if ($operational.providersQualified) { 'PinHive Connect' } else { 'Contribution qualification only' }
     }
@@ -363,6 +392,23 @@ function Assert-Payload([string]$directory, $hashes) {
 $buildRoot = Join-Path $PSScriptRoot '.build'
 if (!(Test-Path -LiteralPath $buildRoot)) { New-Item -ItemType Directory -Path $buildRoot | Out-Null }
 Assert-PlainPath $buildRoot $true
+if ($OperationalCandidate -or $DevelopmentCandidate) {
+  # Independent compiler processes read the same verified checkout. Only
+  # their output directories differ. Never reuse a previous pass.
+  if ($OperationalCandidate) {
+    $buildRoot = Join-Path $buildRoot 'qualified'
+    if (!(Test-Path -LiteralPath $buildRoot)) { New-Item -ItemType Directory -Path $buildRoot | Out-Null }
+    Assert-PlainPath $buildRoot $true
+  }
+  foreach ($part in @($assemblyVersion,$ComparedBuild)) {
+    $buildRoot = Join-Path $buildRoot $part
+    if (!(Test-Path -LiteralPath $buildRoot)) { New-Item -ItemType Directory -Path $buildRoot | Out-Null }
+    Assert-PlainPath $buildRoot $true
+  }
+  # A changed development graph gets a different content-addressed folder.
+  # Never overwrite an older pass or mix test outputs into release folders.
+  if ($OperationalCandidate -and (Get-ChildItem -Force -LiteralPath $buildRoot)) { throw 'Operational pass directory is not empty.' }
+}
 $scratch = Join-Path $buildRoot ([Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
 Push-Location -LiteralPath $project
@@ -383,7 +429,7 @@ try {
     $operationsHash = File-Hash $operations
   }
   $launcher = Compile-Native $observerHash $websiteHash
-  if ($OperationalCandidate) {
+  if ($OperationalCandidate -or $DevelopmentCandidate) {
     Assert-Digest $definition (Bytes-Hash $definitionBytes)
     Assert-Digest $matrix (Bytes-Hash $matrixBytes)
     foreach ($file in $inputs) {
@@ -413,7 +459,7 @@ try {
   $hashes = $runtimeFiles + $noticeHashes + [ordered]@{'observer.cjs' = $observerHash; 'PinHiveConnect.exe' = $launcherHash}
   if ($IncludeWebsiteTrial) { $hashes['website.cjs'] = $websiteHash }
   if ($IncludeWebsiteTrial) { $hashes['operations.cjs'] = $operationsHash }
-  if (($OperationalAcceptance -or $OperationalCandidate) -and (Test-Path -LiteralPath $payload)) { throw 'Fresh private output required.' }
+  if (($OperationalAcceptance -or $OperationalCandidate -or $DevelopmentCandidate) -and (Test-Path -LiteralPath $payload)) { throw 'Fresh private output required.' }
   if (!(Test-Path -LiteralPath $payload)) {
     $staging = Join-Path $scratch 'payload'
     New-Item -ItemType Directory -Path $staging | Out-Null
@@ -441,6 +487,8 @@ try {
     OperationsSHA256 = $operationsHash
     PrivateAcceptance = [bool]$OperationalAcceptance
     OperationalCandidate = [bool]$OperationalCandidate
+    DevelopmentCandidate = [bool]$DevelopmentCandidate
+    ExecutionAuthorized = $false
     AssemblyVersion = $assemblyVersion
     ProductionApproved = $false
   }

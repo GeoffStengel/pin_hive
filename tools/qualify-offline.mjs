@@ -11,7 +11,7 @@ if (process.argv.length !== (edge || pages ? 3 : 2) || Object.keys(process.env).
   throw Error("Check arguments and runtime overrides");
 
 // Compare the primary release with the last pinned primary without writing either
-// tree. These values are review evidence only. The hooks decide what can ship.
+// tree. These values are review evidence only.
 if (pages) {
   const { createHash } = await import("node:crypto");
   const { preparePagesReview } = await import("./pages-static.mjs");
@@ -100,7 +100,7 @@ group("Recovery", connect("pinning"), only([
 group("Website source", connect("website development-status status-bridge"),
   only("retained website schema|an opener, frame|launch diagnostics"));
 group("Release", tests("release pages"), omit("the release allowlist excludes|Pages uses only"));
-group("Publication", tests("publication-hooks"));
+group("Publication", tests("publication-check"));
 group("Distribution", tests("distribution"), omit("distribution packet matches"));
 group("Packaging", connect("release-record"), omit("private package pins"));
 group("Windows approval", connect("release-record"), only("private package pins"),

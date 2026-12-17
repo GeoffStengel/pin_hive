@@ -298,6 +298,11 @@ export async function verifyOwnerPacket(packet, now = Date.now()) {
 // Retrieval, publication and all preservation checks depend on safe local export.
 function reviewedDesktop(request, epoch, scope) {
   const { windowsX64 } = compatibility;
+  // Only the separately pinned development worker contains this branch.
+  // The owner requires an additional decision before issuing a binding.
+  if (typeof PINHIVE_DEVELOPMENT !== "undefined" && PINHIVE_DEVELOPMENT === true &&
+      scope === "trial" && windowsX64.desktop === "0.50.1" && windowsX64.kubo === "0.43.1")
+    return preservationDesktop(request, epoch);
   check(scope === "read" || windowsX64.ownerLocalExportQualified === true, "Unqualified daemon capability");
   if (scope === "read") return nativeDesktop(request, epoch);
   check(scope === "write" && windowsX64.ownerImportQualified === true &&
@@ -363,7 +368,7 @@ export function windowsController(control, createDesktop = reviewedDesktop) {
       if (pipe) check(pipe.accept(line), "Unexpected owner reply");
       return;
     }
-    const bind = /^owner ([0-9a-f]{64}) ([1-9][0-9]{9,12}) (read|cache|retrieve|write) (local|chain) (ready|hold)$/.exec(line);
+    const bind = /^owner ([0-9a-f]{64}) ([1-9][0-9]{9,12}) (read|cache|retrieve|write|trial) (local|chain) (ready|hold)$/.exec(line);
     check(!line.startsWith("owner ") || bind, "Incomplete owner binding");
     if (bind) {
       await close(false);
@@ -378,6 +383,11 @@ export function windowsController(control, createDesktop = reviewedDesktop) {
       pipe = ownerPipe(control.send, signal);
       check(FOUNDING_PUBLICATION_SOURCE.checkpoint === checkpointCid, "Unreviewed publisher checkpoint");
       const desktop = createDesktop(pipe.request, Number(bind[2]), bind[3]);
+      if (bind[3] === "trial") {
+        check(typeof PINHIVE_DEVELOPMENT !== "undefined" && PINHIVE_DEVELOPMENT === true &&
+          bind[4] === "chain" && bind[5] === "ready", "Private owner required");
+        bind[3] = "write";
+      }
       if (bind[3] !== "write") delete desktop.authorizePin;
       if (bind[3] === "cache" || bind[3] === "read") delete desktop.authorizeRetrieval;
       if (bind[3] === "read") delete desktop.authorizeCache;

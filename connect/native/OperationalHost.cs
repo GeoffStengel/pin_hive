@@ -78,7 +78,26 @@ sealed partial class WebsiteConnection {
     if(!BuildIdentity.Operational)return true;
     EndOwner();
     try{
+#if DEVELOPMENT_CANDIDATE
+      // Test participation never follows from starting the application,
+      // approving status, or possession of a website or wallet session.
+      long stamp=ownerStamp;
+      var grant=owner.ApprovedRead(stamp);
+      if(!SnapshotRecent||!OwnerMatches()||!owner.Visible||
+         System.Windows.Forms.MessageBox.Show(owner,
+           "Development build · Use only a disposable test node and test wallet.\n\n"+
+           owner.OperationFingerprint+"\n\nAllow testing on this node for this connection? "+
+           "Wallet checks can send a public address to PublicNode and dRPC. Retrieval and permanent storage still require separate decisions.",
+           "PinHive Connect · Private testing",System.Windows.Forms.MessageBoxButtons.YesNo,
+           System.Windows.Forms.MessageBoxIcon.Warning,System.Windows.Forms.MessageBoxDefaultButton.Button2)
+             !=System.Windows.Forms.DialogResult.Yes||
+         !owner.Visible||!SnapshotRecent||!OwnerMatches()||stamp!=ownerStamp||
+         !ReferenceEquals(grant,owner.ApprovedRead(stamp))||phase!=Phase.Idle)
+        throw new InvalidDataException();
+      access=new OperationalAccess(owner.OperationFingerprint,stamp,owner.ApprovedRead(stamp),grant);
+#else
       access=new OperationalAccess(owner.OperationFingerprint,ownerStamp,owner.ApprovedRead(ownerStamp));
+#endif
       if(!SnapshotRecent||!access.Current)throw new InvalidDataException();
       if(!access.Continuous){
         System.Windows.Forms.MessageBox.Show(owner,

@@ -184,7 +184,7 @@ export async function openStatusBridge({ site = websiteOrigin, port = bridgePort
     if (pending && !active(pending)) revoke(408);
     if (session && !active(session)) revoke(401, "absolute-expiry");
     // Refresh cannot revive an operation after the prior owner proof lapsed.
-    if (session?.host && stale()) revoke(401, "node-changed");
+    if (session?.host && stale()) revoke(401, "readings-expired");
   }
 
   function decide(action, id, readings) {

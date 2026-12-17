@@ -1,4 +1,4 @@
-// Offline candidate only. No deployment selection, hook update or worktree writes.
+// Offline candidate only. No deployment or worktree writes.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { lstat, mkdir, readdir, writeFile } from "node:fs/promises";
@@ -87,8 +87,7 @@ export async function readPagesCandidate(parent = releases, profile = primary, v
   return { files, manifest };
 }
 
-// Hooks use the reviewed release transforms and byte commitments only. Never
-// import or execute the checkout's bundler, preview or application in a hook.
+// Verify stored assets without running the bundler, preview or application.
 export async function verifyCandidateSource(source, manifest, profile, expectedVersion = "0.9.40") {
   inventory(manifest, profile, expectedVersion);
   const { hosting, version, builder, revision } = JSON.parse(manifest);

@@ -52,8 +52,16 @@ test("the retained .37 walkthrough stays distinct from the current public previe
   try {
     await readFile(join(retained, "manifest.json"));
   } catch (error) {
-    if (error.code === "ENOENT") return t.skip("Historical packet not retained in this checkout");
-    throw error;
+    if (error.code !== "ENOENT") throw error;
+    const {archivedRelease} = await import("./archived-release.mjs");
+    const past = await archivedRelease("0.9.37").catch(e => {
+      if (e.code !== "ENOENT") throw e;
+    });
+    if (!past) return t.skip("Historical packet not retained in this checkout");
+    assert.deepEqual(JSON.parse(past.headers),productionHeaders);
+    assert.equal(JSON.parse(past.manifest).files.find(file => file.path === "js/local-pinning.js").sha256,
+      "74704cc434cc9720534958b571325a860aef51361e46c88c2a904d43bcd1a2f2");
+    return;
   }
   const record = await verifyRelease(retained, "0.9.37", primary);
   assert.equal(record.files.find(file => file.path === "js/local-pinning.js").sha256,

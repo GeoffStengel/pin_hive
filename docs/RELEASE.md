@@ -1,23 +1,62 @@
 # PinHive release and rollback
 
+See the [portable Windows workflow](PORTABLE_WINDOWS.md) for the ZIP, private evidence, Git Bash signing commands and activation requirements. Keep the existing .40 publication separate. The portable path does not need Microsoft enrollment.
+
+The currently prepared website remains wallet-enabled with no Connect installer link. Run `./tools/sign-connect.ps1 -Identity` to verify the public Ed25519 fingerprint. See [the Windows workflow](../connect/packaging/WINDOWS.md#owner-release-command) for the separate signed package, canonical metadata and download checks. Generated proof files stay outside Pages until the signed distribution and its website integration are verified.
+
+## Local maintenance
+
+Run from the master folder in PowerShell. The owner controls every Git write.
+
+From Git Bash, use `powershell.exe -NoProfile -File ./tools/website.ps1 -LiveServer` to use the reviewed engine installed with VS Code Live Server 5.7.10. The launcher binds 127.0.0.1:5501 and watches source edits. It serves only the approved in-memory public preview and uses the revision endpoint for automatic refresh. The extension's ordinary Go Live button does not apply this isolation. If the installed engine changes, choose `-Preview` for the built-in watcher. Use `-Check` instead for the read-only Pages check. [Historical archive inventory](RELEASE_ARCHIVE.md).
+
+1. **Edit.** Close IPFS Desktop and Connect normally. Keep protection active. Run `.\tools\website.ps1 -Preview` and open [the local site](http://127.0.0.1:5501/) in a browser without wallet extensions. Save the original HTML, CSS or JS files in master. The tab reloads on changes. Stop with Ctrl+C. This mode excludes injected wallet discovery, live services and native control. For synthetic wallet states keep using tools/preview.sh.
+2. **Scope.** The command reads master directly, serves only an in-memory allowlist on loopback and keeps no preview copy. Never serve master, Git metadata, an archive or a workspace parent through the VS Code Go Live button. The installed extension can bind all interfaces and fall back to serving the workspace.
+3. **Review.** Use `.\tools\website.ps1 -Review` to calculate the manifest and tree in memory. Keep the previous site in the ignored release directory for direct rollback.
+4. **Prepare.** For an already prepared site use `.\tools\website.ps1 -Check` to compare the Pages commit, index and working files with the local snapshots. To rebuild from clean master, run `.\tools\website.ps1` without arguments. It targets only the existing sibling pinhive-pages directory. Use `-Rollback` to prepare the retained older site when needed. Never copy preview files to Pages.
+5. **Publish.** The owner runs ordinary Git commands in each directory. No PinHive Git hooks, release selectors or installation step are required. Review the changes before publishing. Keep private signing material outside the repository.
+
+From the master root in Git Bash, the optional read-only checks are
+
+```bash
+powershell.exe -NoProfile -File ./tools/website.ps1 -Check
+N=./connect/.build/67307f9192097c41/runtime/node.exe
+"$N" tools/publication-check.mjs staged
+"$N" tools/publication-check.mjs outgoing
+```
+
+The master scanner reads staged objects or local commits since origin/master, including commit messages. It uses the local tracking ref and does not fetch. Inspect any matches privately. These checks use patterns and size limits and can miss secrets or flag test data. They never run automatically.
+
+For publication, start in master. Review each result before continuing.
+
+```bash
+git add .
+git commit -m "Prepare PinHive updates and retire publication hooks"
+git push
+cd ../pinhive-pages
+git add .
+git commit -m "Publish PinHive v0.9.40"
+git push origin gh-pages
+```
+
 ## Current direct replacement · v0.9.40
 
-The existing wallet-enabled Digital Network service is v0.9.39 at `5ca8ab87c7adcd0d41eb5a1eeaf0516cb2a68eb5`. Keep it online during preparation. The owner approved only the direct `publish-40` and `rollback-39` paths and the exact matching six shared artifacts after a clean owner master commit. No maintenance, scheduled trial, wallet access or Connect installer publication is included.
+The prepared wallet-enabled Digital Network update retains v0.9.39 for rollback. It does not activate a Connect download.
 
 | Wallet-enabled release | Application bytes | Manifest SHA-256 | Ten-file Pages tree SHA-256 |
 |---|---:|---|---|
 | 0.9.40 | 796254 | bb64f7b87f37fa096d2529019c3d3ed2ec23a5e0ca8e1e8d1500cc7bc3d152f7 | f43fbd8c10e502aef8fd99dff81fa20549d7cb59918bbb3ee7e659da48a3b509 |
 | 0.9.39 rollback | 795502 | f9c8968e470ee633bcbaf2960c6d189d43b9de768788e2a0c180a0b74ee7f03b | c43d8d3369d062a784959cc1f7d480561c9582bead53f558e24ec8352a341ca1 |
 
-The owner performs all Git writes. Prepare master, both directions, review copies and hook comparisons in the same assignment. Keep CNAME and .nojekyll exact. After the owner checkpoint verify clean master, committed inputs, local and remote branch tips, approved grants, matching prior hook bytes and the independent distribution comparison. Preserve the prior hooks before the six-file refresh. Run the existing static check and prepare with publish-40 from master. Compare the unstaged Pages folder against all ten files before the owner uses the ordinary add, commit and push workflow in gh-pages. Stop on any mismatch. Never copy the review folder to Pages manually.
-
-After publication use static verify-live with publish-40, then confirm desktop and mobile startup and refresh, wallet-disconnected controls, downloads and setup. Check the retired namespace and account for the observed 600-second cache. If withdrawal is needed, use rollback-39 through the same workflow. Never rebuild the old website from new sources. The earlier provider coverage limitations continue. The Windows distribution is a [separate gate](../connect/packaging/WINDOWS.md#v0940-operational-build-and-signing).
+Keep CNAME and .nojekyll exact. After publication the optional `"$N" tools/pages.mjs static verify-live current ../pinhive-pages` compares the hosted files with the release. Use `rollback` in place of `current` after restoring .39. Check desktop and mobile startup, refresh, wallet-disconnected controls, downloads and setup after caches expire. The [Windows distribution](../connect/packaging/WINDOWS.md#v0940-operational-build-and-signing) retains its own signature and integrity requirements.
 
 ## Historical releases · previous commands superseded
 
+The following sections retain historical evidence. Disregard older hook, approval and transition instructions. Use [Local maintenance](#local-maintenance) for the current workflow.
+
 ## Ongoing website service
 
-16 December 2026. The owner published wallet-enabled Digital Network v0.9.38 at `50e3cb0c54a4ca448b8174e873453e13f8a5c4b4`. Leave it online. Recorded observation in PinHive-Review/Pages-0.9.38-trial-4102866/PRIMARY-LIVE.md covers 73/73 HTTPS checks from one edge, exact responses for eight assets, startup and reload in desktop and mobile Edge. Local ownership success, rejection and sign-out stand. Provider switching, expiry, threshold and RPC recovery have incomplete real HTTPS coverage, accepted for .38. No new signing is requested.
+16 December 2026. The owner published wallet-enabled Digital Network v0.9.38 at `50e3cb0c54a4ca448b8174e873453e13f8a5c4b4`. Leave it online. Recorded observation in release/PinHive-qualification-through-0.9.40.zip#/Pages-0.9.38-trial-4102866/PRIMARY-LIVE.md covers 73/73 HTTPS checks from one edge, exact responses for eight assets, startup and reload in desktop and mobile Edge. Local ownership success, rejection and sign-out stand. Provider switching, expiry, threshold and RPC recovery have incomplete real HTTPS coverage, accepted for .38. No new signing is requested.
 
 ### Development review and direct replacement
 
@@ -209,7 +248,6 @@ Use `withdraw-recovery` from recovery, `restore` from recovery to primary, or `r
 N=./connect/.build/67307f9192097c41/runtime/node.exe
 P=../pinhive-pages
 A=maintenance
-"$N" tools/publication-hooks.mjs check &&
 "$N" tools/pages-distribution.mjs verify wallet-enabled &&
 "$N" tools/pages-distribution.mjs verify restricted-wallet-free
 ```
@@ -375,35 +413,6 @@ Settings → Downloads is the only place to offer the Connect installer. Storage
 Before any offer, require independently trusted signed metadata, publisher, version, architecture, SHA-256, measured bytes, expiry and release sequence. The release-record comparison includes these display fields, checks independent copies and rejects time regression after a channel review. It never authorizes distribution. The private49 staging profile is restricted to unsigned folder-to-package comparison. Keep the lab identity, restricted content build and experimental themes out of public delivery. See [installer preparation](../connect/packaging/WINDOWS.md#first-installable-candidate-preparation).
 
 Before enabling downloads, independently verify the approved signed package and its release record, actual installation, removal, authenticated updates, downgrade protection, the supported Desktop and Kubo pair, and the delivery channels. Update the status and verification instructions together. Never point the control at a private folder or rehearsal MSIX. See the [current Windows proposal](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal).
-
-## Local publication guards
-
-**Active on this machine since 15 December 2026.** The main checkout and linked Pages directory use the same Git hooks directory. No extra command is needed for ordinary add, commit and push. For this installation run only the check command below. The install command is for separately authorized setup on a new checkout. Run from the reviewed master root in Git Bash. Keep the approved Node runtime and protection intact. Check for existing local customizations before installing. Do not use a copy supplied by an untrusted branch.
-
-```bash
-bash tools/preview.sh check &&
-./connect/.build/67307f9192097c41/runtime/node.exe tools/publication-hooks.mjs check
-```
-
-Only after approval of the exact guard, Pages and release modules, the owner can install and recheck with
-
-```bash
-bash tools/preview.sh check &&
-./connect/.build/67307f9192097c41/runtime/node.exe tools/publication-hooks.mjs install &&
-./connect/.build/67307f9192097c41/runtime/node.exe tools/publication-hooks.mjs check
-```
-
-Setup writes two executable shell hooks and three pinned source copies under the shared Git hooks directory. It uses exclusive creation, rechecks installed bytes, accepts identical copies and refuses conflicting hooks, links or a hooks-path override. Other hooks and Git configuration stay untouched. Partial installation is possible on interruption. Re-run check before use. For an update or removal, stop publication and have the owner compare the installed files with the prior reviewed set. Preserve unrelated hooks and local evidence. Never delete mismatched files automatically.
-
-After activation retain the usual add, commit and push sequence for master. The first guard examines changed index objects, including forced additions and rename destinations. The second reads the advertised destination and every new commit on the exact linear fast-forward from the known origin tip, including messages and content subsequently removed. Messages are checked at push time. Inspect messages yourself before committing. No-op pushes, custom indexes, new branches, tags, multiple updates, merges, stale tracking tips, remote rewrites, symlinks and unknown formats require review. Refresh stale tracking information through the owner's normal trusted process before retrying.
-
-The guard checks up to 100 commits, 1,000 changes and 32 MiB of changed blobs per revision, with a 4 MiB individual bound. It rejects unusual paths, credential patterns, private state, diagnostics, package files, executable modes and unreviewed binaries. Only three hash-pinned PNGs are recognized. Git for Windows, its shell utilities and the retained Node runtime must remain available. On refusal inspect changes privately. Never paste the diff or credentials into a ticket. A real exposure requires stopping publication and rotating affected credentials.
-
-For Pages, continue using the separate linked tree and verified artifact instructions below. Both the hook's fixed production selection and the independent Pages approval must match. Both remain closed. A future authorized release must satisfy the exact manifest, current source or approved rollback, primary profile, complete site tree, CNAME, empty .nojekyll and parent checks. Update reviewed local copies when retiring an approval. A valid-looking tree alone cannot authorize publication. No deployment is authorized here.
-
-**Limits.** Hooks depend on local installation, trusted Git and an uncompromised computer. They can be removed, skipped, disabled or redirected and do not cover web edits, other clones or arbitrary secret formats. They do not retroactively scan history or interpret disguised data. Inspect high-risk changes independently. After a fresh clone check setup again. No CI or remote settings have been changed.
-
-For owner approval, enable [GitHub repository push protection](https://docs.github.com/en/code-security/concepts/secret-security/push-protection) for supported secrets and restrict bypass where available. This is a server-side refusal after transmission. A [push-triggered workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push) can detect a bad push only after GitHub receives it. Prefer a pinned, read-only check from an independently trusted revision, with complete history, no repository secrets, no execution of proposed code and no artifact uploads. Compare changed objects and deployment inventory independently. [Required checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) can gate a protected merge but may require changing the direct push workflow. Do not let CI publish or treat a post-push check as a Pages gate.
 
 ## Synthetic MOOP preview
 

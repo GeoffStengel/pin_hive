@@ -1,5 +1,11 @@
 # PinHive Connect development
 
+## Private Windows development candidate 0.9.40.52
+
+See [portable distribution and verified hashes](../docs/PORTABLE_WINDOWS.md). The latest launcher distinguishes expired readings from node replacement. The .51 browser pairing preceded that fix.
+
+Use [the current build and signing guide](packaging/WINDOWS.md#v0940-operational-build-and-signing) and [local acceptance](tests/NATIVE-ACCEPTANCE.md#first-run-and-first-witnessed-pin-on-the-msi). Earlier holds and assembly numbers below describe earlier builds. The current executable uses the operational worker, a separate developer decision for the verified session, native consent, fixed providers, bounded CAR validation and independent readback. Its launcher digest is denied by both release verifiers. Neither an application build nor its MSIX authorizes execution, installation or distribution.
+
 ## Private Windows candidate 0.9.37.49
 
 **Build review · December 14.** The owner confirmed the Barys block of NativeChecks.exe and could not relocate the separate Pantera notification. [Incident record](packaging/WINDOWS.md#bitdefender-review-worksheet) · [Tool evidence and proposed two-build authorization](packaging/WINDOWS.md#build-only-security-decision). No clearance granted. Both test mechanisms stay retired. The native driver source survives outside the product. The launcher and worker sources are unchanged in this review.
@@ -267,7 +273,7 @@ The uninterrupted original intercepted suite completed in 340.667 seconds on Edg
 
 The exact offline tests used the pinned Node and the two browser files from the preceding record with no test overrides or live integrations. The final distribution, release and Pages test files passed 19/19 together in an isolated temporary directory including scratch profile builds, mocked Git and HTTPS responses. No retained fallback rebuilt. Git Bash checks covered syntax, rejected mode and runtime/service preflight. Edge UI testing used the intercepted headless harness. The interactive launcher was left for operator review.
 
-New manifests bind profile, target, exact site files and header policy. The new primary packet verifies the 0.9.35 restricted snapshot separately. Source-only review excludes both historical images with provenance chunks, both Git ignore files and the five earlier local exceptions. The remaining 167 files account for all other visible paths. The exact synthetic diagnostics fixture accounts for the single credential URL category. Windows ZIP reader compared every file digest and name with the source inventory and disk without extraction. For the retained checkout, verify with the checked runtime and tools/source-review.mjs verify ../../PinHive-Review under read-only access to those paths. Never upload automatically.
+New manifests bind profile, target, exact site files and header policy. The new primary packet verifies the 0.9.35 restricted snapshot separately. Source-only review excludes both historical images with provenance chunks, both Git ignore files and the five earlier local exceptions. The remaining 167 files account for all other visible paths. The exact synthetic diagnostics fixture accounts for the single credential URL category. Windows ZIP reader compared every file digest and name with the source inventory and disk without extraction. Compare retained archives with their own adjacent checksum files in `release/`. Use a matching historical checkout for any reproduction. Never upload automatically.
 
 Carry forward the [recorded licensing and runtime inputs](packaging/WINDOWS.md#current-local-inputs-and-rights-inventory). The previous local evidence and issuer leaf do not establish upstream signed-list verification. Gate B remains deferred and unpassed. Carry both antivirus investigations, independent assessment, final live integration, trusted signing, clean install and host response checks into the release decision.
 

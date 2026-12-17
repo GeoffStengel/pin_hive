@@ -428,6 +428,18 @@ export function initializeLocalPinning({
     document.documentElement.dataset.connectStatus === "local-read-v1";
   const supported = !statusOnly && location.protocol === "http:" && location.hostname === COMPANION_HOST && Boolean(location.port);
   document.documentElement.dataset.localPinInterface = supported ? "terminal" : statusOnly ? "native" : "guest";
+  if (supported) {
+    // Keep the terminal header steady when a measurement wraps before
+    // confirmation and becomes a shorter unknown-size result afterwards.
+    const compact = matchMedia("(max-width: 375px)");
+    const indicator = get("frame-contributions").parentElement;
+    const reserveLines = () => {
+      if (compact.matches) indicator.style.minHeight = "max(44px, round(up, 3lh + 8px, 1px))";
+      else indicator.style.removeProperty("min-height");
+    };
+    compact.addEventListener("change", reserveLines);
+    reserveLines();
+  }
   if (!supported) {
     const steps = get("node-setup-template").content;
     get("my-pins-guest").after(steps.cloneNode(true));

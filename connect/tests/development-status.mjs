@@ -7,7 +7,7 @@ import { Script } from "node:vm";
 import { gunzipSync } from "node:zlib";
 import { integratedOrigin, clientPath, developmentClient } from "../website/development.mjs";
 import { openLocalSite } from "../website/site.mjs";
-import { publicFiles } from "../../tools/release.mjs";
+import { localEntries } from "../website/package-local.mjs";
 
 test("opt-in development PinHive serves the status UI at its exact origin and removes legacy loopback access", { timeout: 7000 }, async t => {
   process.env.PINHIVE_DEV_PORT = "49770";
@@ -100,13 +100,20 @@ test("local server isolates every response and refuses an occupied port", async 
 });
 
 if (process.env.PINHIVE_CONNECT_TEST_BUILD) {
+  const { version } = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
   async function packagedEntries() {
     const worker = await readFile(join(process.env.PINHIVE_CONNECT_TEST_BUILD, "website.cjs"), "utf8");
     const archive = /^const PINHIVE_LOCAL_SITE = "([A-Za-z0-9+/=]+)";/.exec(worker);
     assert.ok(archive);
     const entries = new Map(JSON.parse(gunzipSync(Buffer.from(archive[1], "base64"), { maxOutputLength: 3_000_000 }))
       .map(([route, mime, encoded]) => [route, [mime, Buffer.from(encoded, "base64")]]));
-    assert.deepEqual([...entries.keys()].sort(), [...publicFiles.map(file => file === "index.html" ? "/" : "/" + file), clientPath].sort());
+    const expected = await localEntries();
+    assert.equal(entries.size, 49);
+    assert.deepEqual([...entries.keys()].sort(), [...expected.keys()].sort());
+    for (const [route, [mime, bytes]] of expected) {
+      assert.equal(entries.get(route)[0], mime);
+      assert.ok(bytes.equals(entries.get(route)[1]), route);
+    }
     assert.deepEqual(entries.get("/LICENSE")[1], await readFile(new URL("../../LICENSE", import.meta.url)));
     return entries;
   }
@@ -116,12 +123,12 @@ if (process.env.PINHIVE_CONNECT_TEST_BUILD) {
     const { bridgePort, openStatusBridge } = await import("../website/bridge.mjs");
     const site = await openLocalSite(entries, Number(new URL(integratedOrigin).port), true);
     t.after(() => site.close());
-    const browser = await chromium.launch({ channel: "msedge" });
+    const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
     t.after(() => browser.close());
     const page = await browser.newPage({ serviceWorkers: "block" });
     page.setDefaultTimeout(6000);
     const pending = Promise.withResolvers();
-    const bridge = await openStatusBridge({ site: site.origin, port: bridgePort, version: "0.9.32",
+    const bridge = await openStatusBridge({ site: site.origin, port: bridgePort, version,
       snapshot: { observedAt: Date.now() - 100, remainingMs: 89900, kuboVersion: "0.43.1" },
       report(state) { if (state.state === "approval") pending.resolve(state); } });
     t.after(() => bridge.close());
@@ -132,7 +139,7 @@ if (process.env.PINHIVE_CONNECT_TEST_BUILD) {
       return [site.origin, bridge.api].includes(url.origin) ? route.continue() : route.abort();
     });
     await page.goto(site.origin + "/");
-    await page.locator("#app-version").filter({ hasText: "0.9.32" }).waitFor({ state: "attached" });
+    await page.locator("#app-version").filter({ hasText: version }).waitFor({ state: "attached" });
     assert.deepEqual(paths, []);
     await page.goto("about:blank");
     await page.goto(site.origin + "/#connect=" + bridge.point + "." + bridge.launch);
@@ -173,7 +180,7 @@ if (process.env.PINHIVE_CONNECT_TEST_BUILD) {
     const { checkpointBytes, checkpointCid } = await import("../../js/founding-checkpoint.js");
     const site = await openLocalSite(await packagedEntries(), Number(new URL(integratedOrigin).port), true);
     t.after(() => site.close());
-    const browser = await chromium.launch({ channel: "msedge" });
+    const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
     t.after(() => browser.close());
     const page = await browser.newPage({ serviceWorkers: "block" });
     page.setDefaultTimeout(6000);

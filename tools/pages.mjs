@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, readdir, realpath, rmdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { candidateIdentity, readPagesCandidate, verifyCandidateSource } from "./pages-distribution.mjs";
+import { readPagesCandidate, verifyCandidateSource } from "./pages-distribution.mjs";
 import { artifactName, primary, fallback, primaryFiles, viewerFiles,
   assertNoPrivateReleasePaths, filesForRelease, productionHeaders, publicFiles, readPublicFile,
   releaseMediaType, verifyRelease, verifyReleaseSource } from "./release.mjs";
@@ -55,21 +55,10 @@ function isOlderVersion(candidate, current) {
   return false;
 }
 
-/* START: Deployment selection is independent of the build and command line */
-// Empty until the operator separately approves an exact revision and hosted policy.
-// No CLI argument, built manifest or environment variable can grant approval.
-const approvals = Object.freeze([]);
 export function checkSelection(target, profile) {
   if (!((target === "production" && profile === primary) ||
         (target === "recovery" && profile === fallback))) throw Error("Website profile does not match deployment target.");
 }
-export function requireDeployment(target, profile, version, sha256, rollback) {
-  checkSelection(target, profile);
-  if (!approvals.some(pin => pin.origin === siteUrl && pin.target === target && pin.profile === profile &&
-      pin.version === version && pin.sha256 === sha256 && pin.rollback === rollback))
-    throw Error("No independent deployment approval for this origin, target, profile, version, digest and action.");
-}
-/* END: Deployment selection is independent of the build and command line */
 
 export async function loadReviewSite(root, version, expectedDigest, { profile, target, rollback = false, retained = false } = {}) {
   checkSelection(target, profile);
@@ -363,191 +352,60 @@ export async function verifyWithdrawal(fetcher, cancellation) {
 }
 /* END: Public response policy and offline withdrawal rehearsal */
 
-/* START: Separate, default-deny static Pages policy */
-// Each grant binds the complete path from the reviewed legacy checkout. A
-// withdrawal cannot put the branch back into the initial launch state.
-const staticApprovals = Object.freeze(["publish-40=5444c2549e39f7eb44268c39751b22a539a66495c074402c9dd0d82807936ac8","rollback-39=07a5c38e7f8912597a48c50834bb1d3feaf5d8312631edf4db67f5baa0724951"]);
-const anchor = "17adc9ee37ef4cd2ef1c9d6cc391cb62e99cc458";
-const published38 = "50e3cb0c54a4ca448b8174e873453e13f8a5c4b4";
-const published39 = "5ca8ab87c7adcd0d41eb5a1eeaf0516cb2a68eb5";
-// SHA-256 of path-sorted [path, Git blob ID] pairs after strict 100644 parsing.
-// Target files also require the independently pinned SHA-256 asset inventory.
-const layouts = {
-  legacy: "427ae685c672e566ce9eb76c0acff59b65444a6dc4759d8c5762ce922973df90",
-  maintenance: "493951008731cbe397bb5c3744eb7955e83d8548f0dd3d5369b470a15fa2accd",
-  primary: "8642cb87104736f6633a786e0acc6499beae8da13f63041c4096d7680a7638a4",
-  recovery: "91cae2c8ffccc37c51dac4c71373e13ddfb4d9c3b0fb66e2a0c42bd4bc00f5e0"
-};
-const directLayouts = { ...layouts, primary39: "1e513c44d56236f565b81dbc58a981598ff8b72a634405987fcdb16d1e0edac7" };
-const nextLayouts = { ...directLayouts, primary40: "006e6a75c6a9181c695618404c6ee83462d9446ab8f23af0ee45e803267e1701" };
-const routes = {
-  "publish-40": ["maintenance","recovery","primary","primary39","primary40"],
-  "rollback-39": ["maintenance","recovery","primary","primary39","primary40","primary39"],
-  "publish-39": ["maintenance","recovery","primary","primary39"],
-  "rollback-38": ["maintenance","recovery","primary","primary39","primary"],
-  maintenance: ["maintenance"],
-  "guest-recovery": ["maintenance", "recovery"],
-  "withdraw-guest": ["maintenance", "recovery", "maintenance"],
-  "enable-primary": ["maintenance","recovery","primary"],
-  "restore-guest": ["maintenance","recovery","primary","recovery"],
-  "withdraw-primary-direct": ["maintenance","recovery","primary","maintenance"],
-  "withdraw-restored-guest": ["maintenance","recovery","primary","recovery","maintenance"],
-  launch: ["maintenance", "primary"],
-  withdraw: ["maintenance", "primary", "maintenance"],
-  rollback: ["maintenance", "primary", "recovery"],
-  "withdraw-recovery": ["maintenance", "primary", "recovery", "maintenance"],
-  restore: ["maintenance", "primary", "recovery", "primary"],
-  reopen: ["maintenance", "primary", "maintenance", "primary"],
-  "withdraw-restored": ["maintenance", "primary", "recovery", "primary", "maintenance"],
-  "withdraw-reopened": ["maintenance", "primary", "maintenance", "primary", "maintenance"]
-};
+/* START: Optional Pages integrity checks and local preparation */
 function ensureStatic(ok) {
-  if (!ok) throw Error("Static Pages release refused. Check approval, exact history, inventory and checkout.");
-}
-function layoutOf(tree) {
-  const stamp = digest(JSON.stringify([...tree].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
-  const layout = Object.keys(nextLayouts).find(key => nextLayouts[key] === stamp);
-  ensureStatic(layout);
-  return layout;
-}
-export function staticGrant(action) {
-  ensureStatic(Object.hasOwn(routes, action));
-  if (routes[action].includes("primary40"))
-    return action + "=" + digest(JSON.stringify(["github-pages-static-review-v1", siteUrl, primary,
-      anchor, published38, published39, nextLayouts, candidateIdentity(primary, "0.9.39").pin,
-      candidateIdentity(primary, "0.9.40").pin, action, routes[action]]));
-  if (routes[action].includes("primary39"))
-    return action + "=" + digest(JSON.stringify(["github-pages-static-review-v1", siteUrl, primary,
-      anchor, published38, directLayouts, candidateIdentity(primary, "0.9.38").pin,
-      candidateIdentity(primary, "0.9.39").pin, action, routes[action]]));
-  return action + "=" + digest(JSON.stringify(["github-pages-static-review-v1", siteUrl, "0.9.38",
-    anchor, layouts, candidateIdentity(primary, "0.9.38").pin, candidateIdentity(fallback, "0.9.38").pin, action, routes[action]]));
-}
-function approved(action) {
-  const grant = staticGrant(action);
-  ensureStatic(staticApprovals.includes(grant));
-  return grant;
+  if (!ok) throw Error("Check the Pages files, index and linked checkout.");
 }
 
-// Read-only qualification works without a publication grant. Never use the
-// legacy deployment loader for these manifests or trust a caller-supplied path.
-export async function staticSite(root, action) {
-  staticGrant(action);
-  const layout = routes[action].at(-1);
-  let files;
-  if (layout === "maintenance") {
-    files = new Map([["index.html", Buffer.from(withdrawalDocument)]]);
-  } else if (routes[action].includes("primary39")) {
-    // Require both directions before touching either worktree. The rollback is
-    // the exact published tree, never a rebuild using newer source files.
-    const latest = routes[action].includes("primary40");
-    const version = latest ? "0.9.40" : "0.9.39";
-    const upgrade = latest ? "primary40" : "primary39";
-    const current = await readPagesCandidate(join(root, "release"), primary, version);
-    const prior = await readPagesCandidate(join(root, "release"), primary, latest ? "0.9.39" : "0.9.38");
-    await verifyCandidateSource(root, current.manifest, primary, version);
-    for (const [stored, expected] of [[current, upgrade], [prior, latest ? "primary39" : "primary"]]) {
-      const complete = new Map(stored.files).set(marker, Buffer.alloc(0)).set(cname, Buffer.from(domain));
-      ensureStatic(layoutOf(candidateTree(complete, "sha1")) === expected);
-    }
-    files = layout === upgrade ? current.files : prior.files;
-  } else {
-    const profile = layout === "primary" ? primary : fallback;
-    const stored = await readPagesCandidate(join(root, "release"), profile, "0.9.38");
-    await verifyCandidateSource(root, stored.manifest, profile, "0.9.38");
-    files = stored.files;
-  }
-  files.set(marker, Buffer.alloc(0));
-  files.set(cname, Buffer.from(domain));
-  ensureStatic(layoutOf(candidateTree(files, "sha1")) === layout);
-  return files;
+// Manifest checks protect the contents of local release folders. No commit,
+// branch history or authorization list selects which version Git may publish.
+export async function staticSite(root, variant) {
+  ensureStatic(variant === "current" || variant === "rollback");
+  const { files, manifest } = await readPagesCandidate(join(root, "release"), primary,
+    variant === "rollback" ? "0.9.39" : undefined);
+  if (variant === "current") await verifyCandidateSource(root, manifest, primary);
+  return files.set(marker, Buffer.alloc(0)).set(cname, Buffer.from(domain));
 }
 
-export function staticTransition(target, base, output, staged, runGit = git) {
-  const history = [layoutOf(parseTree(output, staged))];
-  const ancestry = [];
-  let prior;
-  for (let id = base; ; ) {
-    ensureStatic(/^[a-f0-9]{40}$/.test(id) && history.length <= Math.max(...Object.values(routes).map(path => path.length)));
-    const tree = parseTree(runGit(target, ["ls-tree", "-rz", id]), false);
-    prior ??= tree;
-    const layout = layoutOf(tree);
-    if (id === anchor) {
-      ensureStatic(layout === "legacy");
-      break;
-    }
-    history.unshift(layout);
-    ancestry.unshift(id);
-    const row = runGit(target, ["rev-list", "--parents", "-n", "1", id]).trim().split(" ");
-    ensureStatic(row.length === 2 && row[0] === id);
-    id = row[1];
-  }
-  const action = Object.keys(routes).find(key => routes[key].join("/") === history.join("/"));
-  ensureStatic(action);
-  if (history.includes("primary39")) ensureStatic(ancestry[2] === published38);
-  if (history.includes("primary40")) ensureStatic(ancestry[3] === published39);
-  return { action, prior };
+export async function verifyStaticFiles(target, files, format = "sha1") {
+  await verifyWorktreeFiles(target, candidateTree(files, format), format);
 }
 
-export async function verifyStaticHook(root, target, base, output, staged, selections, runGit = git) {
-  const { action } = staticTransition(target, base, output, staged, runGit);
-  ensureStatic(selections.includes(approved(action)));
-  const files = await staticSite(root, action);
-  verifyGitSnapshot(output, files, "sha1", staged);
-  await verifyWorktreeFiles(target, candidateTree(files, "sha1"), "sha1");
+async function prepareStaticFiles(target, files, prior, state) {
+  const {head, remote, format} = state;
+  ensureStatic(head && head === remote);
+  // Only replace the full known previous site, with a clean matching index.
+  verifyGitSnapshot(git(target, ["ls-tree", "-rz", head]), prior, format);
+  verifyGitSnapshot(git(target, ["ls-files", "--stage", "-z"]), prior, format, true);
+  await verifyStaticFiles(target, prior, format);
+  await replacePages(target, files, candidateTree(prior, format), format);
 }
 
-async function staticCommand([command, action, directory, ...extra]) {
+async function staticCommand([command, variant, directory, ...extra]) {
   ensureStatic(["check", "prepare", "verify-staged", "verify-commit", "verify-live"].includes(command) &&
-    directory && !extra.length && !Object.keys(process.env).some(k => /^GIT_(DIR|COMMON_DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|GRAFT_FILE|SHALLOW_FILE)$/i.test(k)));
-  const grant = approved(action);
+    directory && !extra.length && !Object.keys(process.env).some(k => /^GIT_(DIR|COMMON_DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|GRAFT_FILE|SHALLOW_FILE)$/.test(k)));
   ensureStatic(await realpath(process.cwd()) === await realpath(project));
   await verifyDevelopment(project);
   const target = resolve(directory);
   const state = await verifyPagesWorktree(project, target);
-  const { head, remote, format } = state;
-  ensureStatic(head && remote && format === "sha1");
-  const { verifyInstallation } = await import("./publication-hooks.mjs");
-  await verifyInstallation(project, grant);
-  const files = await staticSite(project, action);
-  const live = command === "verify-live";
-  const committed = command === "verify-commit" || live;
-  const index = git(target, ["ls-files", "--stage", "-z"]);
-  const expected = candidateTree(files, format);
-  let base = head;
-  if (committed) {
-    const row = git(target, ["rev-list", "--parents", "-n", "1", head]);
-    base = live ? row.trim().split(" ")[1] : remote;
-    verifyParents(row, { head, remote: base });
-    verifyGitSnapshot(git(target, ["ls-tree", "-rz", head]), files, format);
-  }
-  ensureStatic(command === "verify-commit" || head === remote);
-  const proposed = [...expected].map(([name, oid]) => "100644 blob " + oid + "\t" + name + "\0").join("");
-  const transition = staticTransition(target, base, proposed, false);
-  ensureStatic(transition.action === action);
-  if (command === "check" || command === "prepare") {
-    ensureStatic(sameTree(parseTree(index, true), transition.prior));
-    await verifyWorktreeFiles(target, transition.prior, format);
-    if (command === "prepare") await replacePages(target, files, transition.prior, format);
+  const { head, format } = state;
+  const files = await staticSite(project, variant);
+  if (command === "prepare") {
+    const prior = await staticSite(project, variant === "rollback" ? "current" : "rollback");
+    await prepareStaticFiles(target, files, prior, state);
   } else {
-    verifyGitSnapshot(index, files, format, true);
-    await verifyWorktreeFiles(target, expected, format);
+    await verifyStaticFiles(target, files, format);
+    if (command !== "check") verifyGitSnapshot(git(target, ["ls-files", "--stage", "-z"]), files, format, true);
+    if (command === "verify-commit" || command === "verify-live")
+      verifyGitSnapshot(git(target, ["ls-tree", "-rz", head]), files, format);
+    if (command === "verify-live") {
+      const { verifyDirectReview } = await import("./pages-static.mjs");
+      await verifyDirectReview(fetch, variant === "rollback");
+    }
   }
-  if (live && routes[action].includes("primary40")) {
-    const { verifyDirectReview } = await import("./pages-static.mjs");
-    await verifyDirectReview(fetch, action === "rollback-39");
-  } else if (live) {
-    const { preparePagesReview, verifyPagesReview } = await import("./pages-static.mjs");
-    const layout = routes[action].at(-1);
-    const [current, other] = layout === "recovery" ? [fallback, primary] : [primary, fallback];
-    const review = await preparePagesReview(current);
-    const previous = await preparePagesReview(other);
-    ensureStatic(review.sha256 === candidateIdentity(current, "0.9.38").pin && previous.sha256 === candidateIdentity(other, "0.9.38").pin);
-    await verifyPagesReview(review, fetch, { previous, withdrawal: layout === "maintenance" });
-  }
-  console.log("Static Pages " + action + " " + command + " verified at " + head);
+  console.log("Pages " + variant + " " + command + " completed at " + head);
 }
-/* END: Separate static Pages policy */
+/* END: Optional Pages integrity checks and local preparation */
 
 async function main() {
   if (process.argv[2] === "static") return staticCommand(process.argv.slice(3));
@@ -556,11 +414,11 @@ async function main() {
   if (rollback) args.pop();
   const live = command === "verify-live";
   const check = command === "check";
-  if (!["check", "prepare", "verify-staged", "verify-commit", "verify-live"].includes(command) ||
+  if (!["check", "verify-staged", "verify-commit", "verify-live"].includes(command) ||
       !version || !expectedDigest || args.length !== (live || check ? 0 : 1)) {
     throw new Error("Use node tools/pages.mjs <command> <target> <profile> <version> <manifest-sha256> [worktree] [--rollback].");
   }
-  requireDeployment(destination, profile, version, expectedDigest, rollback);
+  checkSelection(destination, profile);
   if (["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
     "GIT_ALTERNATE_OBJECT_DIRECTORIES"].some((key) => process.env[key] !== undefined)) {
     throw new Error("Run from a normal Git Bash shell without Git repository or index overrides.");
@@ -579,11 +437,6 @@ async function main() {
   }
   const target = resolve(args[0]);
   const state = await verifyPagesWorktree(project, target);
-  if (command === "prepare") {
-    await replacePages(target, files, await planPages(target, files, state), state.format);
-    console.log("Prepared the verified site, .nojekyll and approved CNAME. Review and stage in the publishing worktree.");
-    return;
-  }
   await verifyWorktreeFiles(target, candidateTree(files, state.format), state.format);
   if (command === "verify-staged") {
     if (state.head !== state.remote) throw new Error("Refresh the publishing branch from origin before committing.");

@@ -1069,7 +1069,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     fixture.address = null;
     const capture = async name => {
       if (process.env.PINHIVE_UI_REVIEW !== "1") return;
-      const output = join(root, "../../PinHive-Review/Website-0.9.39-Header");
+      const output = join(root, "test-results/header");
       await mkdir(output, {recursive:true});
       await writeFile(join(output, name + "-" + width + ".png"), await page.screenshot({animations:"disabled"}));
     };

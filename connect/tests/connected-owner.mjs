@@ -7,7 +7,7 @@ import { pristineConnection } from "../pinning/transport.mjs";
 // In-memory test host for the native class. Only port numbers cross its
 // request pipe. One pending proof, one response, never reuse after failure.
 const shellHash = "f2833e07a5a7d59153ffc63db83bd6b62f6c63ffd8b5b5099a2feadf6b605336";
-export async function holdOwner(pid, port, image, hash, session) {
+export async function holdOwner(pid, port, image, hash, session, activity = false) {
   const shell = process.env.PINHIVE_TEST_PWSH;
   session.throwIfAborted();
   if (!shell || await realpath(shell) !== shell ||
@@ -15,7 +15,7 @@ export async function holdOwner(pid, port, image, hash, session) {
     throw Error("Unverified test runtime");
   const child = spawn(shell, ["-NoProfile", "-NonInteractive", "-File",
     fileURLToPath(new URL("./connected-owner.ps1", import.meta.url)), String(pid), String(port), image, hash],
-    { windowsHide: true, timeout: 45000, stdio: ["pipe", "pipe", "pipe"] });
+    { windowsHide: true, timeout: activity ? 85000 : 45000, stdio: ["pipe", "pipe", "pipe"] });
   let pending, failed = false, sequence = 0, line = "";
   const stop = () => {
     if (failed) return;

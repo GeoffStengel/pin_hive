@@ -14,8 +14,9 @@ import { Readable } from "node:stream";
 import { confirmLoopbackOwner } from "../pinning/transport.mjs";
 import { holdOwner } from "./connected-owner.mjs";
 import { openResourceReview } from "../observer/history.mjs";
-import { unpack } from "../observer/status.mjs";
+import { counters, inventory, snapshot, unpack } from "../observer/status.mjs";
 import { observerPaths } from "../observer/read.mjs";
+import { inspectViewerBytes } from "../../js/viewer-archive.js";
 
 /* START: Two disposable repositories. Explicit modes only. */
 const execute = promisify(execFile);
@@ -141,6 +142,11 @@ async function configure(peer, swarmKey, receiver, bound = false) {
     settings.API.Authorizations.export = { AuthSecret: "bearer:" + exportKey, AllowedPaths: ["/api/v0/dag/export"] };
     peer.exportAuth = "Bearer " + exportKey;
   }
+  if (peer.preserve) {
+    const importKey = randomBytes(32).toString("hex");
+    settings.API.Authorizations.import = { AuthSecret: "bearer:" + importKey, AllowedPaths: ["/api/v0/dag/import"] };
+    peer.importAuth = "Bearer " + importKey;
+  }
   if (peer.observerTest) {
     // Synthetic server fixture only. Never accept a real credential.
     const readKey = randomBytes(32).toString("hex");
@@ -162,10 +168,15 @@ async function configure(peer, swarmKey, receiver, bound = false) {
 
 // Fixed routes only. Never follow redirects, read proxy settings or accept
 // a user-selected URL, repository, peer, credential or CID.
-async function rpc(peer, route, signal, { authorized = true, cap = 8192, review, controlOnly = false, observer = false } = {}) {
+async function rpc(peer, route, signal, { authorized = true, cap = 8192, review, controlOnly = false, observer = false, upload } = {}) {
   signal.throwIfAborted();
-  check(peer.child.exitCode === null && !peer.child.killed && ++peer.requests <= 18, "API scope");
+  // The monitored path uses 18 reads including one anonymous refusal.
+  // Reserve the last authenticated socket proof exclusively for shutdown.
+  check(peer.child.exitCode === null && !peer.child.killed &&
+    ++peer.requests <= (peer.monitored && route === "shutdown" ? 19 : 18), "API scope");
   const port = peer.port;
+  if (upload) check(peer.preserve && peer.owner && peer.importAuth && authorized && route === importPath &&
+    upload.body.length < 8192 && !peer.uploaded, "one disposable import");
   if (observer) check(peer.observerTest && peer.owner && peer.observerAuth && authorized, "observer trial");
   const result = await new Promise((resolve, reject) => {
     const lifetime = AbortSignal.any([signal, AbortSignal.timeout(4500)]);
@@ -175,8 +186,8 @@ async function rpc(peer, route, signal, { authorized = true, cap = 8192, review,
     let reviewing = false;
     const req = request({ host: "127.0.0.1", port, method: "POST", path: "/api/v0/" + route,
       agent: false, maxHeaderSize: 4096, signal: lifetime,
-      headers: { Connection: "close", "Content-Length": "0", "Accept-Encoding": "identity",
-        ...(authorized && !bound ? { Authorization: peer.auth } : {}) } }, res => {
+      headers: { Connection: "close", "Content-Length": upload?.body.length ?? 0, "Accept-Encoding": "identity",
+        ...(upload ? { "Content-Type": "multipart/form-data; boundary=" + upload.boundary } : {}) } }, res => {
       const chunks = [];
       let length = 0;
       const fail = () => { res.destroy(); reject(Error("Unexpected response")); };
@@ -212,12 +223,13 @@ async function rpc(peer, route, signal, { authorized = true, cap = 8192, review,
       }
       res.once("end", () => {
         if (!res.complete) return fail();
-        resolve({ status: res.statusCode, bytes: Buffer.concat(chunks),
+        resolve({ status: res.statusCode, bytes: Buffer.concat(chunks), type: res.headers["content-type"],
           streamError: Boolean(res.trailers["x-stream-error"] || res.headers["x-stream-error"]) });
       });
     });
     req.on("error", error => { if (!reviewing) reject(error); });
     if (!bound) {
+      if (authorized) req.setHeader("Authorization", peer.auth);
       sent = true;
       req.end();
       return;
@@ -239,9 +251,10 @@ async function rpc(peer, route, signal, { authorized = true, cap = 8192, review,
         const duration = performance.now() - started;
         if (peer.owner) peer.proofs.push(duration);
         else console.log("Verified server process before export, ms", Math.round(duration));
-        req.setHeader("Authorization", observer ? peer.observerAuth : exporting ? peer.exportAuth : peer.auth);
+        req.setHeader("Authorization", upload ? peer.importAuth : observer ? peer.observerAuth : exporting ? peer.exportAuth : peer.auth);
         sent = true;
-        req.end();
+        if (upload) peer.uploaded = true;
+        req.end(upload?.body);
       } catch {
         req.destroy(Error("Unverified export endpoint"));
       }
@@ -258,7 +271,7 @@ async function launch(exe, peer, signal, offline) {
   const child = spawn(exe, ["--repo-dir=" + peer.repo, ...(offline ? ["--offline"] : []),
     "daemon", "--routing=none", "--migrate=false", "--enable-gc=false"], {
     env: { ...peer.env, LIBP2P_FORCE_PNET: "1", IPFS_CHECK_FOR_UPDATES: "false" },
-    cwd: peer.root, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 30000
+    cwd: peer.root, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: peer.activity ? 80000 : 30000
   });
   peer.child = child;
   peer.closed = new Promise(resolve => {
@@ -291,7 +304,7 @@ async function launch(exe, peer, signal, offline) {
   check(peer.port > 1024 && peer.port <= 65535 && peer.port !== 5001, "loopback endpoint");
   if (peer.monitored) {
     const started = performance.now();
-    peer.owner = await holdOwner(child.pid, peer.port, exe, binaryHash, signal);
+    peer.owner = await holdOwner(child.pid, peer.port, exe, binaryHash, signal, peer.activity);
     peer.proofs = [];
     console.log("Held image and test host setup ms", Math.round(performance.now() - started));
   }
@@ -408,6 +421,64 @@ async function monitoredProfile(peer, preferences, signal) {
   };
 }
 
+// Explicit loopback-only trial of the actual Windows RPC options. No host
+// repository, UI approval, personal identity or arbitrary input is accepted.
+const importPath = "dag/import?pin-roots=true&offline=true&fast-provide-root=false&fast-provide-dag=false&timeout=20s";
+async function preserve(receiver, graph, limits, signal) {
+  const path = "dag/export?arg=" + nestedCid;
+  const local = path + "&local-only=true&offline=true&timeout=25s";
+  const miss = await rpc(receiver, local, signal);
+  check((miss.status !== 200 || miss.streamError || miss.bytes.length < limits.archiveBytes) &&
+    (await receiver.inventory()).length === 1, "native cache miss without fetching");
+  const verify = async result => {
+    check(result.status === 200 && !result.streamError && result.bytes.length === limits.archiveBytes, "complete CAR");
+    check(["application/octet-stream","application/vnd.ipld.car"].includes(result.type), "native CAR content type");
+    const parser = createArchiveCheck(nestedCid, {blocks:8, encodedBytes:6258, archiveBytes:6621}, signal, graph.blocks);
+    parser.push(result.bytes);
+    check(parser.finish().equals(graph.bytes), "known graph bytes");
+    const review = await reviewPreservationInput(nestedCid, Readable.from([result.bytes]), limits, signal);
+    check(!review.exceedsVerificationBudget && review.summary.files === 3 &&
+      review.summary.blocks === 8 && review.summary.encodedBytes === 6258, "preservation input");
+    return result.bytes;
+  };
+  const car = await verify(await rpc(receiver, path + "&timeout=25s", signal));
+  // Exercise the shipped inert viewer against the daemon response. Save to
+  // a fixed scratch path, never to a path derived from a directory entry.
+  for (const [index,file] of graph.files.entries()) {
+    const view = await inspectViewerBytes("ipfs://" + nestedCid + file.suffix,Buffer.from(car),signal);
+    try {
+      const saved = join(receiver.root,"verified-" + index + ".txt");
+      await writeFile(saved,view.path.at(-1).read(),{flag:"wx"});
+      check((await readFile(saved)).equals(file.bytes),"viewer saved bytes");
+    } finally { view.dispose(); }
+  }
+  console.log("Inert viewer reconstructed and saved three files from two directory levels");
+  check((await verify(await rpc(receiver, local, signal))).equals(car), "pre-import local readback");
+  const pins = async () => (await rpc(receiver, observerPaths.roots.slice(8), signal, { observer:true }));
+  const listed = async () => {
+    const result = await pins();
+    check(result.status === 200 && !result.streamError, "recursive inventory");
+    return Object.hasOwn(unpack(result.bytes).Keys, nestedCid);
+  };
+  check(!await listed(), "retrieval did not pin");
+  const boundary = "ph" + randomBytes(16).toString("hex");
+  check(!car.includes("--" + boundary), "multipart boundary");
+  const body = Buffer.concat([Buffer.from("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"verified.car\"\r\nContent-Type: application/octet-stream\r\n\r\n"),
+    car, Buffer.from("\r\n--" + boundary + "--\r\n")]);
+  const reply = await rpc(receiver, importPath, signal, { upload: { body, boundary } });
+  const expected = JSON.stringify({Root:{Cid:{"/":nestedCid},PinErrorMsg:""}});
+  check(reply.status === 200 && !reply.streamError && /^application\/json(?:; *charset=utf-8)?$/i.test(reply.type) &&
+    [expected,expected+"\n"].includes(reply.bytes.toString()), "native import acknowledgement");
+  check(await listed() && (await verify(await rpc(receiver, local, signal))).equals(car), "independent recursive readback");
+  const stats = await rpc(receiver, "repo/stat?offline=true&timeout=2s", signal, { observer:true });
+  const state = unpack(stats.bytes);
+  check(stats.status === 200 && !stats.streamError && state.RepoPath === receiver.repo &&
+    createHash("sha256").update(await readFile(join(receiver.repo,"datastore_spec"))).digest("hex") ===
+      "cb1f1e3c29472474de76bb5210dcd3f2500e91c8d88e3a709d519a754ee2eb6e" &&
+    state.Version === "fs-repo@18" && state.RepoSize >= graph.bytes.length && state.StorageMax > 0, "repository reading");
+  console.log("Authenticated retrieval, import, inventory and re-export passed", car.length, "CAR bytes", state.RepoSize, "repo bytes");
+}
+
 async function transfer(exe, source, receiver, mode, controller) {
   const { signal } = controller;
   const graph = await nestedGraph();
@@ -439,6 +510,23 @@ async function transfer(exe, source, receiver, mode, controller) {
     await topology(receiver, source, signal);
     await topology(source, receiver, signal);
     const limits = { archiveBytes: cap, encodedBytes: 6258, blocks: 8, verificationBytes: cap * 3, milliseconds: 3000 };
+    if (receiver.preserve) {
+      await preserve(receiver, graph, limits, signal);
+      await topology(receiver, source, signal);
+      await shutdown(receiver, signal);
+      await shutdown(source, signal);
+      check(receiver.proofs.length === receiver.requests - 1, "all credentialed requests bound");
+      await receiver.offline(["repo","gc"]);
+      check((await receiver.text(["pin","ls","--type=recursive","-q",nestedCid])) === nestedCid, "recursive after GC");
+      const parser = createArchiveCheck(nestedCid, {blocks:8, encodedBytes:6258, archiveBytes:6621}, signal, graph.blocks);
+      parser.push(await receiver.offline(["dag","export","--local-only",nestedCid]));
+      check(parser.finish().equals(graph.bytes), "independent offline CAR after GC");
+      for (const file of graph.files) {
+        check((await receiver.offline(["cat",nestedCid + file.suffix])).equals(file.bytes), "offline file comparison");
+      }
+      console.log("Reopened offline after GC, all 3 files matched. Bound RPCs",receiver.proofs.length);
+      return;
+    }
     const profile = receiver.monitored ? await monitoredProfile(receiver, limits, signal) : null;
     const before = profile ? await profile.sample() : await bandwidth(receiver, source, signal);
     const start = performance.now();
@@ -593,6 +681,7 @@ async function checkObserver(exe, peer, signal, offline) {
   const denied = await rpc(peer, "swarm/peers", signal, { observer: true });
   check([401,403].includes(denied.status), "observer route restriction");
   let failures = 0;
+  let first, roots;
   for (const [key, path] of Object.entries(observerPaths)) {
     check(path.startsWith("/api/v0/"), "observer path");
     const result = await rpc(peer, path.slice(8), signal, { observer: true });
@@ -605,6 +694,22 @@ async function checkObserver(exe, peer, signal, offline) {
     const body = unpack(result.bytes);
     if (key === "version") check(body.Version === "0.43.1", "observer version binding");
     if (key === "identity") check(body.ID === peer.id, "observer identity binding");
+    if (key === "traffic") first = counters(body);
+    if (key === "roots") roots = inventory(body);
+    if (key === "repository") check(Number.isSafeInteger(body.RepoSize) && body.RepoSize > 0 &&
+      Number.isSafeInteger(body.StorageMax) && body.StorageMax >= body.RepoSize, "repository counters");
+  }
+  if (peer.activity) {
+    check(first && roots === 1 && !failures, "observer baseline");
+    await delay(Math.max(0, 60020 - (performance.now() - first.at)), undefined, { signal });
+    const read = async key => {
+      const result = await rpc(peer, observerPaths[key].slice(8), signal, {observer:true});
+      check(result.status === 200 && !result.streamError, "activity read");
+      return unpack(result.bytes);
+    };
+    const last = counters(await read("traffic"));
+    check((await read("identity")).ID === peer.id, "activity final identity");
+    console.log("Measured private loopback", snapshot("0.43.1",first,last,roots));
   }
   console.log("Observer paths / anonymous version / excluded read", Object.keys(observerPaths).length,
     anonymous.status, denied.status);
@@ -620,14 +725,15 @@ async function checkObserver(exe, peer, signal, offline) {
 async function pair(mode) {
   const exe = await qualifiedKubo();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45000);
+  const timer = setTimeout(() => controller.abort(), mode === "--activity" ? 90000 : 45000);
   const { signal } = controller;
   const temp = await realpath(tmpdir());
   const parent = await mkdtemp(join(temp, "pinhive-peers-"));
   const peers = [];
   try {
     const source = await prepare(exe, parent, "source", signal);
-    if (mode === "--offline-observer" || mode === "--private-observer") {
+    source.activity = mode === "--activity";
+    if (mode === "--offline-observer" || mode === "--private-observer" || source.activity) {
       peers.push(source);
       return await checkObserver(exe, source, signal, mode === "--offline-observer");
     }
@@ -638,7 +744,8 @@ async function pair(mode) {
     if (mode === "--offline-preflight") return await preflight(source, receiver);
     const key = "/key/swarm/psk/1.0.0/\n/base16/\n" + randomBytes(32).toString("hex") + "\n";
     await configure(source, key, false);
-    receiver.monitored = mode === "--monitored";
+    receiver.preserve = receiver.observerTest = mode === "--preserve";
+    receiver.monitored = mode === "--monitored" || receiver.preserve;
     await configure(receiver, key, true, mode === "--bound" || receiver.monitored);
     await launch(exe, source, signal, true);
     console.log("Offline RPC checks passed");
@@ -655,7 +762,7 @@ async function pair(mode) {
     console.log("Pair cleanup passed.");
   }
 }
-if (process.argv.length === 3 && ["--private-observer", "--offline-observer", "--offline-preflight", "--offline-mixed", "--complete", "--partial", "--cancel", "--bound", "--monitored"].includes(process.argv[2])) {
+if (process.argv.length === 3 && ["--activity", "--private-observer", "--offline-observer", "--offline-preflight", "--offline-mixed", "--complete", "--partial", "--cancel", "--bound", "--monitored", "--preserve"].includes(process.argv[2])) {
   try { await pair(process.argv[2]); }
   catch (error) {
     console.error(error.message.startsWith("Peer qualification stopped at ") ? error.message :
