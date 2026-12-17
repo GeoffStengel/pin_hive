@@ -13,7 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Separate from the historical .49 approval. Never take this pin from an
 # argument, the release record, the environment or the policy being checked.
-$candidateCommitment = ''
+$candidateCommitment = '0CE5D997CAFC2C5F18BB4B33033A1B7A47F294EC9A72E1E04A41E274B0456761'
 # A development build pins the actual source and embedded website, without
 # asserting public qualification, approved providers or release authority.
 if ($DevelopmentCandidate -and ($OperationalCandidate -or $OperationalAcceptance -or
@@ -28,7 +28,7 @@ if (!$OperationalCandidate -and !$DevelopmentCandidate -and $PSBoundParameters.C
 }
 if ($OperationalCandidate -and ($OperationalAcceptance -or !$IncludeWebsiteTrial -or
     !$VerifyReproducibility -or $candidateCommitment -cnotmatch '\A[A-F0-9]{64}\z')) {
-  throw 'No reviewed operational candidate. Require witnessed Desktop evidence and a separate source approval.'
+  throw 'No reviewed operational candidate. Check the Desktop transport and source graph.'
 }
 if ($env:NODE_OPTIONS -or $env:NODE_PATH -or $env:NODE_V8_COVERAGE -or $env:NODE_COMPILE_CACHE -or
     $env:OPENSSL_CONF -or $env:OPENSSL_MODULES -or $env:NODE_EXTRA_CA_CERTS -or
@@ -169,15 +169,15 @@ if ($IncludeWebsiteTrial) {
   if (!$OperationalCandidate) {
     Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalAccess.cs') 'D96791857409EE5086765B05485DB8A3FCAA6F36E715DE942ADDC498AB1FB8BD'
     Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalHost.cs') '1ACBE0647708E66A15AC3070857CCD8F5C0983E8ACD8CD039AD32497670BD375'
-    Assert-Digest (Join-Path $PSScriptRoot 'observer/windows-host.mjs') 'E46F34F48D237628DDB615AD4D6250FE4BB7053D0FA217F0EBB7E7CACA9DA47E'
+    Assert-Digest (Join-Path $PSScriptRoot 'observer/windows-host.mjs') 'DDAF4A68BD057BFE69AF3DFEBB455A14196510D5E55065202228628DB6B41003'
     Assert-Digest (Join-Path $PSScriptRoot 'observer/operations.mjs') 'F74CEFE517F0876933D2994AE1D7E7EB28B11030558E8DF31E3B215B8121F734'
   }
   Assert-Digest (Join-Path $PSScriptRoot 'native/StorageBinding.cs') '041EAAF5A07A3675CB418AD6945DF52FA54F697219FE80C127AD58E4B3A6BC2F'
-  Assert-Digest (Join-Path $PSScriptRoot 'native/WebsiteConnection.cs') '4374278AD5314E886CA769F33E0DB4788E46F086ADCDCE9639F9561AB59644DB'
+  Assert-Digest (Join-Path $PSScriptRoot 'native/WebsiteConnection.cs') '6A16FBE825222A4B7C3A3AF8B36F92E01B15DC7B94E210D0EE0D63BC39F6EAFB'
   Assert-Digest (Join-Path $PSScriptRoot 'native/PrivateStorage.cs') 'FE409913ECA541FBAC9165C66AF6F033D2C447428F51257FCDAAE825D3B83658'
-  Assert-Digest (Join-Path $PSScriptRoot 'observer/review.mjs') 'A4562284FFB60DD04CA6264B2EF0CD62640A56FE9EE052BE65917DA1EA3508AB'
+  Assert-Digest (Join-Path $PSScriptRoot 'observer/review.mjs') '6C8A1B3A440D6B2BCB38B4FA85B666313C6032E50F645E46F78187D12790F587'
   $definition = Join-Path $PSScriptRoot 'packaging/operational.json'
-  if (!$OperationalCandidate) { Assert-Digest $definition 'FD0FA6049FBBFD9F53D8220AEC6B37ABBB7265E0035B11E73BC4C3C51138B210' }
+  Assert-Digest $definition '7725050E8FB52EB418F5C27AA473D49E14BF584C7C421FE8C8B8855CEA1711BE'
   Assert-PlainPath $definition
   $definitionBytes = [IO.File]::ReadAllBytes($definition)
   $operational = [Text.Encoding]::UTF8.GetString($definitionBytes) | ConvertFrom-Json
@@ -212,26 +212,17 @@ if ($IncludeWebsiteTrial) {
     "$file $(File-Hash $path)"
   }
   $sourceHash = Bytes-Hash ([Text.Encoding]::UTF8.GetBytes(($rows -join "`n")))
-  if ($OperationalCandidate) {
-    if ($inputs.Count -ne 60 -or $sourceHash -cne $operational.sourceHash) { throw 'Unreviewed operational graph' }
-  } elseif ($DevelopmentCandidate) {
-    if ($inputs.Count -ne 60 -or $sourceHash -cne '5DC7F795F2058D696EF2FBDA648CA9D7EC7139A6CC2C844432BBD8CC87BCACD8') {
-      throw 'Unreviewed development graph'
-    }
-    $operational.assembly = '0.9.40.52'
-    $operational.assetDigest = '89608fb64b8510ee40c63404a612696ae3d474b7e6124264cde217db5e213660'
-  } elseif ($sourceHash -cne '8FB49164C2431F555F9631A513F4A1026833413A07614950537997928B7FBCD1') {
-    throw 'Unreviewed Connect source inputs.'
-  }
+  if ($inputs.Count -ne 60 -or $sourceHash -cne 'F9AD1A128B38EFA8759366ADFFB3669016EFD59483C7618C7A94A5FBE47A16E6' -or
+      $sourceHash -cne $operational.sourceHash) { throw 'Unreviewed operational graph' }
 }
 $version = (Get-Content -LiteralPath (Join-Path $project 'package.json') -Raw | ConvertFrom-Json).version
-$assemblyVersion = if ($DevelopmentCandidate) { "$version.52" }
-  elseif (!$OperationalCandidate) { "$version.49" }
-  elseif ($operational.providersQualified) { "$version.51" } else { "$version.50" }
-if ($IncludeWebsiteTrial -and ($operational.assembly -cne $assemblyVersion -or $operational.production -ne $false)) { throw 'Unexpected operational policy' }
+# Compilation identifies candidate bytes. Production stays false until owner publication.
+$assemblyVersion = if ($IncludeWebsiteTrial) { $operational.assembly } else { "$version.49" }
+if ($IncludeWebsiteTrial -and ($assemblyVersion -cnotmatch ('\A'+[regex]::Escape($version)+'\.\d{1,5}\z') -or
+    $operational.production -ne $false)) { throw 'Unexpected operational policy' }
 if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Unexpected application version.' }
 $matrix = Join-Path $PSScriptRoot 'kubo-compatibility.json'
-if (!$OperationalCandidate) { Assert-Digest $matrix '24581BBF8E5A447A59D23A4733C1DEDBF850E0584BE4F4C89D1450DB3170C2D4' }
+Assert-Digest $matrix 'E2E23E365A3808A9CE75E0E423CA8DAB5807A43781A8BF215BE67A35801D443C'
 if ($OperationalCandidate) {
   Assert-Digest $matrix (Bytes-Hash $matrixBytes)
   $compatibility = [Text.Encoding]::UTF8.GetString($matrixBytes) | ConvertFrom-Json
@@ -245,7 +236,9 @@ foreach ($restriction in 'cacheGrantEnforcesOffline','recursivePinRespectsOfflin
   if ($desktop.$restriction -isnot [bool] -or $desktop.$restriction) { throw 'Requalify daemon behavior before changing content access' }
 }
 foreach ($flag in 'operationalQualified','ownerImportQualified','ownerLocalExportQualified') {
-  if ($desktop.$flag -isnot [bool] -or $desktop.$flag -ne [bool]$OperationalCandidate) { throw 'Inconsistent Desktop authority' }
+  if ($desktop.$flag -isnot [bool] -or !$desktop.$flag) { throw 'Inconsistent Desktop authority' }
+  # Transport qualification never grants write access to observer or development profiles.
+  if (!$OperationalCandidate) { $desktop.$flag = $false }
 }
 if ($desktop.sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or
     $desktop.relativeImage -cnotmatch '\APrograms\\[a-zA-Z0-9. _\\-]+\\ipfs\.exe\z' -or $desktop.relativeImage.Contains('..')) {

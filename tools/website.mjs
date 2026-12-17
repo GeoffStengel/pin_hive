@@ -1,12 +1,11 @@
 // Only explicit preparation or rollback writes a site.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { primary } from "./release.mjs";
-import { candidateIdentity, qualifyPagesCandidate } from "./pages-distribution.mjs";
-import { staticSite, verifyDevelopment, verifyGitSnapshot, verifyPagesWorktree, verifyStaticFiles } from "./pages.mjs";
+import { staticSite, committedSite, verifyDevelopment, verifyGitSnapshot, verifyPagesWorktree, verifyStaticFiles } from "./pages.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const target = resolve(root, "../pinhive-pages");
@@ -44,17 +43,11 @@ async function main([mode, ...extra]) {
     !Object.keys(process.env).some(key => /^GIT_(DIR|COMMON_DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|GRAFT_FILE|SHALLOW_FILE)$/i.test(key)));
   if (mode === "Review") return review();
   const checking = mode === "Check";
-  if (!checking) await verifyDevelopment(root);
+  await verifyDevelopment(root, undefined, true);
   const state = await verifyPagesWorktree(root, target);
   requireMatch(state.head && state.format === "sha1" && (checking || state.head === state.remote));
-  const releases = join(root, "release");
-  requireMatch((await lstat(releases)).isDirectory());
-  const stored = await lstat(join(releases,candidateIdentity(primary).folder)).catch(e => {
-    if (e.code !== "ENOENT") throw e;
-  });
-  await qualifyPagesCandidate(stored || checking ? "verify" : "prepare");
   const current = await staticSite(root, "current");
-  const rollback = await staticSite(root, "rollback");
+  const rollback = mode === "Rollback" ? await staticSite(root, "rollback") : committedSite(root);
   function identify(snapshot, staged = false) {
     try {
       verifyGitSnapshot(snapshot, current, state.format, staged);
@@ -79,7 +72,13 @@ async function main([mode, ...extra]) {
   } else {
     requireMatch(before.head === before.index);
     // Allow a second invocation to review an already prepared site.
-    if (before.head !== variant && !git(target, "status", "--porcelain=v1", "--untracked-files=all")) {
+    const activating = variant === "current" && current.get("index.html").includes('id="installer-file"');
+    let needsUpdate = false;
+    if (before.head !== variant) {
+      try { await verifyStaticFiles(target, variant === "current" ? current : rollback); }
+      catch { needsUpdate = true; }
+    }
+    if (needsUpdate && (activating || !git(target, "status", "--porcelain=v1", "--untracked-files=all"))) {
       execFileSync(process.execPath, ["tools/pages.mjs", "static", "prepare", variant, target], {cwd:root, stdio:"inherit"});
     }
   }
@@ -87,7 +86,8 @@ async function main([mode, ...extra]) {
   await verifyStaticFiles(target, site);
   const after = baseline();
   requireMatch(after.head === before.head && after.index === before.index);
-  if (!checking) await verifyDevelopment(root);
+  await verifyDevelopment(root, undefined, true);
+  if (checking) requireMatch(variant === "current" && (before.index === before.head || before.index === variant));
   console.log({...after, worktree:variant, tree:inventory(site).tree, files:site.size});
   console.log(checking ? "Verified Pages contents. No files changed." :
     "Verified. Review the gh-pages changes. No Git staging, commit or push was performed.");

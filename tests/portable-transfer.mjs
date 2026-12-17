@@ -1,15 +1,18 @@
-// Operator-invoked local transfer of the actual private ZIP. No Internet origin.
+// Operator-invoked local transfer of the actual candidate ZIP. No Internet origin.
 import {createServer} from "node:http";
 import {once} from "node:events";
 import {join} from "node:path";
 import {mkdir,rename} from "node:fs/promises";
 import {chromium} from "playwright-core";
-import {build,candidate,hash,regular,check} from "../tools/portable-zip.mjs";
+import {build,comparedZip,hash,regular,check} from "../tools/portable-zip.mjs";
 check(process.argv.length===3 && process.argv[2]==="--edge-loopback");
-const dir=join(build,candidate.version);
-const name="PinHive-Connect-"+candidate.version+"-private-portable-win-x64.zip";
-const file=await regular(join(dir,name));
-check(hash(file)==="bfbbe1ae14f4fae2148f06b8b47bd01393b2eda9e4250191f0a6fde7635c0db7");
+const release=join(build,"../../release");
+const policy=JSON.parse(await regular(join(release,"portable-policy.json"),16384));
+const {zip,sha256}=await comparedZip(join(build,"qualified"),policy);
+const dir=join(build,"qualified",policy.version);
+const name="PinHive-Connect-"+policy.version+"-portable-win-x64.zip";
+const file=await regular(join(release,name));
+check(file.equals(zip) && hash(file)===sha256 && sha256===policy.archiveSha256);
 const destination=join(dir,"Edge transfer");
 await mkdir(destination);
 let host;

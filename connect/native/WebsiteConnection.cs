@@ -241,6 +241,46 @@ sealed partial class WebsiteConnection : IDisposable {
   }
 
   bool reviewingOperation;
+  // An expired native question must not remain actionable after the browser stops waiting.
+  // The caller rechecks the complete scope and node after the modal loop returns.
+  bool AskOperation(string detail,Stopwatch elapsed,long generation){
+    using(var question=new Form {Text="PinHive Connect",StartPosition=FormStartPosition.CenterParent,
+      FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,
+      Font=SystemFonts.MessageBoxFont,ClientSize=new Size(476,366),AutoScaleMode=AutoScaleMode.Font})
+    using(var clock=new Timer {Interval=200}){
+      var body=new TextBox {ReadOnly=true,Multiline=true,WordWrap=true,ScrollBars=ScrollBars.Vertical,
+        Text=detail.Replace("\n","\r\n"),Bounds=new Rectangle(12,12,452,296),TabStop=false,
+        BackColor=SystemColors.Window,AccessibleName="Review this request"};
+      var remaining=new Label {Bounds=new Rectangle(12,320,220,32),TextAlign=ContentAlignment.MiddleLeft};
+      var decline=new Button {Text="No",Bounds=new Rectangle(360,320,104,32),DialogResult=DialogResult.No,TabIndex=0};
+      var accept=new Button {Text="Yes",Bounds=new Rectangle(246,320,104,32),DialogResult=DialogResult.Yes,Enabled=false,TabIndex=1};
+      question.Controls.AddRange(new Control[]{body,remaining,decline,accept});
+      question.CancelButton=decline;
+      question.ActiveControl=decline;
+      EventHandler update=(s,e)=>{
+        long left=30000-elapsed.ElapsedMilliseconds;
+        if(left<=0||!Connected||!SnapshotRecent||generation!=consentGeneration||owner.IsDisposed||
+           !owner.Visible||owner.WindowState==FormWindowState.Minimized){
+          accept.Enabled=false;
+          question.DialogResult=DialogResult.No;
+          return;
+        }
+        remaining.Text="Review time left · "+((left+999)/1000)+" s";
+        accept.Enabled=elapsed.ElapsedMilliseconds>=1000;
+      };
+      question.Shown+=update;
+      clock.Tick+=update;
+      owner.DrawApprovalAttention();
+      try{
+        clock.Start();
+        return question.ShowDialog(owner)==DialogResult.Yes;
+      }finally{
+        clock.Stop();
+        owner.ClearApprovalAttention();
+      }
+    }
+  }
+
   void ReviewOperation(string[] fields){
     // Fixed machine vocabulary only. Do not show publisher text, HTML, paths
     // or URLs received from a site. A read approval never authorizes a pin.
@@ -282,7 +322,12 @@ sealed partial class WebsiteConnection : IDisposable {
        (fields[4].StartsWith("voluntary-",StringComparison.Ordinal)||fields[4]=="contribute-recursive")!=(fields[8]!="-")||
        (fields[8]=="-")!=(fields[7]!="-")){Fail();return;}
     bool yes=false;
-    if(SnapshotRecent&&OwnerMatches()&&owner.MatchesOperationNode(this,fields[5])&&owner.Visible&&
+    // Only a validated, user-requested operation may restore its paired window.
+    if(Connected&&SnapshotRecent&&owner.Visible&&owner.WindowState==FormWindowState.Minimized&&
+       owner.Current==null&&detailCheck==null&&OwnerMatches()&&owner.MatchesOperationNode(this,fields[5])){
+      owner.WindowState=FormWindowState.Normal;
+    }
+    if(Connected&&SnapshotRecent&&OwnerMatches()&&owner.MatchesOperationNode(this,fields[5])&&owner.Visible&&
         owner.WindowState!=FormWindowState.Minimized&&owner.Current==null&&detailCheck==null){
       var elapsed=Stopwatch.StartNew();
       var generation=consentGeneration;
@@ -299,8 +344,7 @@ sealed partial class WebsiteConnection : IDisposable {
           ReadbackMode(fields[4])?"Only a cached recursive pin will be checked. No retrieval, new pin, publication or credit.":
           fields[4]=="view-cache"?"Only cached data is requested. No network retrieval or pinning.":
           "Overall IPFS activity is informational. It does not consume PinHive allowances.");
-        yes=MessageBox.Show(owner,detail,"PinHive Connect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
-          MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+        yes=AskOperation(detail,elapsed,generation);
       }finally{reviewingOperation=false;}
       yes=yes&&generation==consentGeneration&&elapsed.ElapsedMilliseconds>=1000&&elapsed.ElapsedMilliseconds<30000&&
         SnapshotRecent&&OwnerMatches()&&owner.MatchesOperationNode(this,fields[5])&&

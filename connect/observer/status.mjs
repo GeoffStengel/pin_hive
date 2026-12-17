@@ -30,6 +30,20 @@ export function pinInventory(reply,type,shareCids){
   }
   return {records:entries.length,count:unique.size,cids:shareCids?[...unique].sort().slice(0,24):null};
 }
+// Kubo 0.43.1 omits Keys for an empty non-streaming pin/ls reply.
+// Only a decoded empty object on this version means zero. Never infer
+// presence from an empty response or use the truncated status sample.
+export function inventoryKeys(reply,type,version){
+  check(reply && typeof reply==="object" && !Array.isArray(reply),"Invalid inventory");
+  const fields=Object.keys(reply);
+  if(version==="0.43.1" && fields.length===0)return [];
+  check(fields.length===1 && fields[0]==="Keys" && reply.Keys &&
+    typeof reply.Keys==="object" && !Array.isArray(reply.Keys),"Inventory incomplete");
+  const keys=Object.keys(reply.Keys);
+  check(keys.length<=4096,"Inventory incomplete");
+  pinInventory(reply,type,false);
+  return keys;
+}
 export const inventory=reply=>pinInventory(reply,"recursive",false).count;
 export function snapshot(version,a,b,roots){
   const ms=b.at-a.at;

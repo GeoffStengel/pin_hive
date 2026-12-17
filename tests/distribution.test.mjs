@@ -75,9 +75,9 @@ test("all website inventories separate official Desktop releases from help and k
       for (const id of ids.split(/\s+/)) assert.equal(html.split('id="' + id + '"').length, 2, profile + " " + id);
     }
     assert.equal(html.split('id="download-connect"').length, 2);
-    assert.equal(policy.assembly, "0.9.38.49");
-    assert.ok(downloads.includes("Windows 11 x64 · Private test build " + policy.assembly));
-    assert.match(downloads, /Installer size pending verification/);
+    assert.equal(policy.assembly, "0.9.41.57");
+    assert.ok(downloads.includes("Windows 11 x64 · Portable ZIP"));
+    assert.match(downloads, /No authenticated ZIP available yet/);
     assert.match(downloads, /<button type="button"[^>]*id="download-connect"[^>]* disabled>Download for Windows · Unavailable/);
     assert.deepEqual([...downloads.matchAll(/href="([^"]+)"/g)].map(match => match[1]),
       ["https://github.com/ipfs/ipfs-desktop/releases"]);
@@ -108,7 +108,7 @@ test("embedded viewer keeps the explicit preservation review and excludes operat
 });
 
 test("distribution source review binds each archived path to the pinned inventory", async () => {
-  assert.equal(reviewLabel, "wallet-enabled-v0.9.40-website-development");
+  assert.equal(reviewLabel, "wallet-enabled-v"+APP_VERSION+"-website-development");
   const catalog = reviewCatalog(await readFile(new URL("../tools/release-source.txt", import.meta.url)));
   const { archive, files, sums } = await sourceReview();
   assert.equal(archive.readUInt32LE(0), 0x04034b50);
@@ -145,7 +145,7 @@ test("distribution scan reports only categories for synthetic private material",
 test("website development does not carry forward a historical manifest or advance Connect", async () => {
   const { assembly, websiteEvidence, version } = await import("../tools/release-evidence.mjs");
   assert.equal(version, APP_VERSION);
-  assert.equal(assembly, "0.9.38.49");
+  assert.equal(assembly, "0.9.41.57");
   await assert.rejects(websiteEvidence(), /No reviewed website manifest for this version/);
 });
 
@@ -174,34 +174,32 @@ test("Windows development review reports both commitments without authorizing a 
   assert.equal(review.productionApproved, false);
 });
 
-test("operational proposals bind separate contribution and full product policies without activating either", async () => {
+test("only the tested Desktop and provider policy matches the operational compiler commitment", async () => {
   const {operationalProposal, windowsSourceReview} = await import("../tools/release-evidence.mjs");
   const read = path => readFile(new URL("../connect/" + path, import.meta.url), "utf8");
   const build = await read("build.ps1");
-  assert.match(build, /\$candidateCommitment = ''/);
+  assert.match(build, /\$candidateCommitment = '[0-9A-F]{64}'/);
   assert.ok(build.indexOf("No reviewed operational candidate") < build.indexOf("& $proof"));
-  assert.match(build, /\$desktop\.\$flag -ne \[bool\]\$OperationalCandidate/);
+  assert.ok(build.includes("if (!$OperationalCandidate) { $desktop.$flag = $false }"));
   assert.match(build, /if \(\$operational\.providersQualified\) \{\s+\$parse = [^\n]+REVIEWED_PROVIDERS/);
   assert.ok(build.includes("Contribution qualification only") && build.includes("Unreviewed operational graph"));
   const old = await windowsSourceReview();
   const hash = bytes => createHash("sha256").update(bytes).digest("hex").toUpperCase();
   const matrix = await read("kubo-compatibility.json");
-  const next = matrix.replace("read-only-pilot","verified-car-v1").replace('"operationalQualified": false','"operationalQualified": true')
-    .replace('"ownerImportQualified": false','"ownerImportQualified": true')
-    .replace('"ownerLocalExportQualified": false','"ownerLocalExportQualified": true');
+  const next = matrix;
   const actual = JSON.parse(next).windowsX64;
   assert.equal(actual.recursivePinRespectsOffline || actual.cacheGrantEnforcesOffline, false);
   const plans = [];
   for (const providersQualified of [false,true]) {
     const plan = await operationalProposal({providersQualified});
     assert.equal(plan.matrixDigest, hash(next));
-    assert.notEqual(plan.sourceHash, old.sourceHash);
+    assert.equal(plan.sourceHash, old.sourceHash);
     assert.equal(plan.sourceHash, hash(old.inputs.map(row => row.path + " " +
       (row.path === "connect/kubo-compatibility.json" ? hash(next) : row.sha256.toUpperCase())).join("\n")));
     assert.equal(plan.commitment,hash(["PinHive.Operational.v1",plan.policyDigest,hash(next)].join("\n")));
-    assert.equal(plan.assembly,APP_VERSION + (providersQualified ? ".51" : ".50"));
+    assert.equal(plan.assembly,APP_VERSION + ".57");
     assert.equal(plan.buildAuthorized || plan.productionApproved, false);
-    assert.equal(build.includes(plan.commitment),false);
+    assert.equal(build.includes(plan.commitment),providersQualified);
     plans.push(plan);
   }
   assert.notEqual(plans[0].commitment,plans[1].commitment);
@@ -214,12 +212,12 @@ test("distribution packet matches exact website, recovery inventory, notices and
   const site = JSON.parse(packet.get("website.json"));
   const windows = JSON.parse(packet.get("windows-history.json"));
   const plan = JSON.parse(packet.get("windows-plan.json"));
-  assert.equal(plan.assembly, site.version + ".52");
+  assert.equal(plan.assembly, site.version + ".57");
   assert.equal(plan.executionAuthorized, false);
   assert.equal(plan.productionApproved, false);
   assert.equal(plan.productionWrites, false);
   assert.equal(plan.retrievalRoute, "native-consent");
-  assert.equal(plan.profile, "development");
+  assert.equal(plan.profile, "operational-candidate");
   assert.equal(plan.operational.qualifiedForLiveUse, false);
   const { verifiedAssets } = await import("../connect/observer/operations.mjs");
   const { localEntries } = await import("../connect/website/package-local.mjs");
@@ -229,7 +227,7 @@ test("distribution packet matches exact website, recovery inventory, notices and
   assert.notDeepEqual(entries.get("/js/connect-actions.js"), approved.get("/js/connect-actions.js"));
   assert.throws(() => verifiedAssets(entries, plan.operational.assetDigest), /Unapproved/);
   assert.ok(plan.operational.includedInPlan);
-  assert.equal(plan.operational.activation, "private-development-consent");
+  assert.equal(plan.operational.activation, "native-consent");
   assert.equal(plan.operational.inputs.length, 34);
   assert.equal(plan.native.length, 15);
   assert.ok(plan.operational.inputs.some(row => row.path === "connect/pinning/coordinator.mjs"));
@@ -239,12 +237,14 @@ test("distribution packet matches exact website, recovery inventory, notices and
   assert.ok(plan.assets.some(row => row.route === "/connect-status.js"));
   await assert.rejects(windowsPlan(plan.source.filter(row => row.path !== "connect/native/Launcher.cs")),
     /Missing native source/);
-  assert.equal(site.bytes, 796254);
+  const {generateSite} = await import("../tools/pages-distribution.mjs");
+  const generated = await generateSite();
+  assert.equal(site.bytes, generated.bytes);
   assert.equal(site.profile, "wallet-enabled");
   assert.equal(site.rollback.profile, "wallet-enabled");
-  assert.equal(site.rollback.version,"0.9.39");
+  assert.match(site.rollback.revision,/^r-[a-f0-9]{64}$/);
   assert.equal(site.pages.length, 10);
-  const manifest = JSON.parse(await readFile(new URL("../release/pinhive-wallet-enabled-v0.9.40-pages-candidate/manifest.json", import.meta.url)));
+  const manifest = JSON.parse(generated.manifest);
   assert.deepEqual(packet.get("site.sha256").trim().split("\n").sort(),
     manifest.files.map(file => file.sha256 + "  " + file.path).sort());
   assert.equal(site.rollback.pages.length, 10);

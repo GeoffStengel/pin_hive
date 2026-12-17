@@ -230,7 +230,7 @@ function initializeNodeGuide() {
       label: "Connect", state: "Open the app", title: "Open PinHive Connect",
       explain: "Open PinHive Connect on this PC or restore it from the tray.",
       items: ["Select Check IPFS Desktop if needed.", "Choose Set up my node. Already verified? Skip ahead to authorization."],
-      install: "There’s no public installer yet. Check Settings → Downloads for Windows requirements and availability."
+      install: "Check Settings → Downloads for the portable ZIP, Windows requirements and availability."
     },
     {
       label: "Verify node", state: "Check identity", title: "Verify your node",

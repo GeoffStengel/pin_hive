@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { defaultSettings } from "../../companion/bandwidth-history.mjs";
 import { FOUNDING_PUBLICATION_SOURCE, MOOP_CONFIG } from "../../js/config.js";
 import { checkpointBytes, checkpointCid } from "../../js/founding-checkpoint.js";
-import { check, unpack, verifyNode, pinInventory } from "./status.mjs";
+import { check, unpack, verifyNode, inventoryKeys } from "./status.mjs";
 import { Readable } from "node:stream";
 import { createMoopCheck } from "../../founding/eligibility.mjs";
 import { accessDomain, accessTypes, accessLifetime } from "../../js/wallet.js";
@@ -188,10 +188,8 @@ export async function verifyOwnerPacket(packet, now = Date.now()) {
   check(unpack(version).Version === "0.43.1", "Unsupported daemon");
   verifyNode(unpack(identity), Buffer.from(node, "hex"));
   for (const [bytes, type] of [[roots, "recursive"], [direct, "direct"]]) {
-    const list = unpack(bytes);
-    check(list?.Keys && Object.keys(list).length === 1, "Missing inventory");
-    pinInventory(list, type, false);
-    if (!viewing) check((compareInventory({ cid: root }, Object.keys(list.Keys)) === "already-listed") ===
+    const keys = inventoryKeys(unpack(bytes), type, "0.43.1");
+    if (!viewing) check((compareInventory({ cid: root }, keys) === "already-listed") ===
       ((confirming || historical || publication) && type === "recursive"), "Conflicting pin");
   }
   const utf8 = b => new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(b);

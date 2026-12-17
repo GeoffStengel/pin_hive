@@ -686,8 +686,14 @@ async function checkObserver(exe, peer, signal, offline) {
     check(path.startsWith("/api/v0/"), "observer path");
     const result = await rpc(peer, path.slice(8), signal, { observer: true });
     if (result.status !== 200 || result.streamError) {
-      const offline = /offline|not online|not running|daemon is not|bandwidth reporter/i.test(result.bytes.toString());
-      console.log("Observer denial", key, result.status, offline ? "offline" : "other", result.streamError);
+      const noReporter = /offline|not online|not running|daemon is not|bandwidth reporter/i.test(result.bytes.toString());
+      // A fully offline daemon has no bandwidth reporter. Keep missing values
+      // unavailable, and require a real report in both private network modes.
+      if (offline && key === "traffic" && result.status === 400 && !result.streamError && noReporter) {
+        console.log("Offline Kubo returned 400 for bandwidth. No sample reported.");
+        continue;
+      }
+      console.log("Observer denial", key, result.status, noReporter ? "offline" : "other", result.streamError);
       failures++;
       continue;
     }

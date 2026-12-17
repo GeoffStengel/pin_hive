@@ -1,5 +1,41 @@
 # Operator-led native acceptance
 
+## December 16 · 0.9.41.57 inventory correction
+
+The owner’s .56 attempt left the local sample root absent and protected history timestamps unchanged. The .56 process exited normally with code 0. The actual offline Kubo 0.43.1 recursive listing contained two roots. The direct listing returned `{}\n` with HTTP 200. Replaying those responses reproduced “Missing inventory” in source, and the packaged .56 one-shot verifier exited 1 on both preparation and staging. The Windows storage binding, lock ownership, free space and native response parser passed independent read-only checks.
+
+The .57 change accepts this empty JSON object specifically for 0.43.1 across planning, pre-write checks and independent verification. Missing bytes, errors, invalid types, incomplete objects, invalid CIDs and incorrect pin types still fail. An empty inventory never proves a pin. The .57 source and packaged networkless verifier both accepted the actual Desktop inventory and matched the expected 6,258 encoded bytes and eight blocks from the local export. This replay used a temporary signed request, empty test history and simulated allowance evidence. It did not approve an operation or write a pin.
+
+## December 16 · 0.9.41.56 corrected review
+
+The .55 real paired browser and native window stayed authorized past the first 90 seconds. The browser showed verified status, two recursive roots and approximately 0.019 MB in the disposable repository. With Connect minimized, Contribute with Connect immediately returned “Pin unconfirmed” without asking for approval. Kubo confirmed the root remained unpinned. After restoring the window, the same request reached the correct retrieval question. Its effective deadline expired while the old dialog stayed visible. The native app later exited through Exit with code 0. Neither action establishes an interactive pin.
+
+The .56 application restores a minimized window only after checking the operation, node, owner and fresh connection. It defaults to No, disables Yes during the first second, displays the remaining time and dismisses the question on timeout or revocation. Owner, freshness, scope and elapsed time are rechecked after the modal returns. Separate retrieval and recursive write decisions remain mandatory. Signed readings now repaint the native identity time. No operation is repeated automatically.
+
+The actual .56 application launched from the Edge transfer extraction, with all nine files unchanged and the origin marking intact. All 49 live website responses matched the source. All four private route probes returned 404. After the owner paired, native and browser status both showed authorized access to the verified Kubo 0.43.1 node. Readings refreshed past 90 seconds. The first request showed the exact sample CID, a separate retrieval question and the countdown. The browser eventually reported “Pin unconfirmed”. Background accessibility data still showed a cached countdown. Bringing the native window forward showed that the question had closed. The identity time advanced and independent recursive listing showed the existing two roots, including the subfolder, with the main test CID absent. This demonstrates recovery without a write. It does not measure the exact dismissal instant.
+
+For acceptance, use the verified disposable node, compare the browser code, and select **Explore → Disposable offline trial - three text files → Contribute with Connect**. Review retrieval first and pinning separately. Check the recursive listing and all three files independently. An eligible test wallet is needed for personal Viewer and MOOP paths. Stop on a mismatch, denial or detection.
+
+## December 16 · 0.9.41.55 operational ZIP
+
+Edge downloaded the exact candidate over loopback. Windows raised Open File – Security Warning. The extracted application subsequently ran with the Internet zone mark retained. All 49 live worker resources matched the source, and four private paths returned 404. The native window detected IPFS Desktop and confirmed a verified Kubo 0.43.1 identity followed by authorized website access. See [warning guidance](../../docs/PORTABLE_WINDOWS.md#windows-download-warnings).
+
+The disposable Desktop 0.50.1 process, Kubo image, offline flag, loopback listener, repository and public identity were verified together. The PowerShell web client received HTTP 403. The application-style Node loopback client succeeded without changing permissions. Both normal and local-only exports returned matching bytes. The eight-block root contained three files in 6,621 CAR bytes. The six-block docs folder contained two files in 5,926 CAR bytes. Only the subfolder was imported directly through the reviewed offline multipart route. The recursive listing and separate local CAR readback matched. The main root was absent from recursive pins before the interactive trial.
+
+These tests establish the specific CAR capabilities of that Desktop and Kubo pair. They do not authorize direct pin/add, terminal writes, general offline cache guarantees or unsolicited access. Both fixed Ethereum HTTPS providers returned chain 1, 18 decimals and a zero balance for the zero address. This checks the RPC routes without a personal address. Live ownership and MOOP eligibility still need an eligible test wallet.
+
+## December 16 · 0.9.41.54
+
+**Reading expiry.** The local page obtained one signed status and depended on manual refresh. The privileged host rejects stale readings after 90 seconds. The exact point at which the earlier .51 contribution stopped remains unknown. An authorized, verified local tab now requests a signed refresh about every 32 seconds. It shares the existing request counter, waits around busy operations and stops on revocation. No grant extension or automatic operation approval occurs. After real expiry or identity change, reconnect and verify again.
+
+**Real execution.** Two independent Windows builds and ZIP encodings matched. Edge transferred the private ZIP over loopback. The extracted launcher encountered a Windows Open File security warning. The extracted .54 application later reached node setup and returned 0 through Exit.
+
+With isolated disposable Kubo 0.43.1 repositories, the peers test retrieved a 6,621-byte CAR, verified eight blocks, reconstructed a two-level directory and saved all three files with the viewer engine. The test imported the graph, listed the recursive root independently and re-exported the content. The files survived garbage collection and offline reopening. The repository reported 15,851 bytes. A 60-second idle measurement reported zero traffic. Offline Kubo returned HTTP 400 for unavailable traffic statistics. Cancellation produced no verified payload and left one unpinned cached block. The partial test rejected 543 incomplete bytes. No personal repository or wallet was used.
+
+**Isolated tests.** All 34 packaged worker and browser cases passed in `connect/.build/41-54-local.log`. A 98.6-second Edge test saw three authenticated refreshes followed by revocation on a simulated changed identity. The operation host and approvals were simulated. The separate website suite used intercepted GitHub responses and ephemeral release keys.
+
+**Historical follow-up.** Assess startup and removal with protection active. Repeat Desktop discovery and owner-confirmed Peer ID and browser pairing on this build. Use the disposable request for interactive retrieval, Viewer navigation, native Save, cancel and retry, authorized recursive pinning and independent readback. Check live readings and reconnect. Wallet control and MOOP require an eligible owner-operated test wallet. The engine tests do not qualify these UI paths.
+
 ## Portable session
 
 On December 16 the owner approved the .51 node and browser comparison. The extracted application detected the isolated offline Desktop 0.50.1 instance with Kubo 0.43.1. Browser and native indicators confirmed authorization. Direct reads confirmed 19,022 repository bytes, one recursive root and zero direct pins. No personal profile or live wallet was used.

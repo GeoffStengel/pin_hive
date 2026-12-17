@@ -406,7 +406,8 @@ test("preservation planning checks retained history and both pin types around a 
     assert.equal(blocked.reason, "already-" + type);
     assert.equal(blocked.writeAuthorized, false);
   }
-  await assert.rejects(plan({ directPins: () => Buffer.from("{}") }), { code: "unavailable" });
+  for (const bad of ["", "null", "[]", '{"Error":"stopped"}', '{"Keys":null}', '{"Keys":[]}', '{"Keys":{},"extra":1}'])
+    await assert.rejects(plan({ directPins: () => Buffer.from(bad) }), { code: "unavailable" });
   assert.ok(!events.includes("export"));
   let changed = false, scans = 0;
   await assert.rejects(plan({ directPins() {
@@ -463,7 +464,7 @@ async function sessionFixture() {
     epoch: () => state.epoch,
     identity: () => ({ ID, version: "0.43.1" }),
     recursivePins: () => Buffer.from('{"Keys":{}}'),
-    directPins: () => Buffer.from('{"Keys":{}}'),
+    directPins: () => Buffer.from("{}\n"),
     openExport(target, cap) {
       state.calls.push("retrieve");
       assert.equal(target, cid);
@@ -1348,6 +1349,9 @@ test("independent viewer verifier requires wallet evidence, complete bytes and t
 test("native allowance verifier ignores unrelated repository totals and rejects missing, interrupted or crossed transfer evidence", async () => {
   const f = await sessionFixture();
   const check = changes => verifyOwnerPacket(ownerVector(f, { voluntary: true, ...changes }), f.state.now);
+  assert.equal(await check({ direct: "{}\n", roots: "{}\n" }), await check({}));
+  for (const direct of ["", "null", "[]", '{"Keys":[]}', '{"Error":"stopped"}', '{"Keys":{},"extra":1}'])
+    await assert.rejects(check({ direct }));
   const n = f.state.cached.length;
   const id = "6".repeat(64);
   const record = ["PH1", 1, 1, n, 1048576 - n, 0, id, n];
@@ -1426,19 +1430,19 @@ test("first use requires absence across four trees, a fresh grant and matching s
 });
 
 // Keep these checks runnable while the separate full source commitment is pending.
-test("private Windows content gates bind Desktop policy to both native CAR entry points", async () => {
+test("Windows content gates bind Desktop policy to both native CAR entry points", async () => {
   const source = path => readFile(new URL("../" + path, import.meta.url), "utf8");
   const matrix = await source("kubo-compatibility.json");
   const { windowsX64, versions } = JSON.parse(matrix);
   const build = await source("build.ps1");
   const read = await source("native/ReadAccess.cs");
   assert.ok(build.includes(createHash("sha256").update(matrix).digest("hex").toUpperCase()));
-  assert.equal(windowsX64.operationalQualified, false);
-  assert.equal(versions[windowsX64.kubo].qualification, "read-only-pilot");
+  assert.equal(windowsX64.operationalQualified, true);
+  assert.equal(versions[windowsX64.kubo].qualification, "verified-car-v1");
   assert.equal(JSON.parse(await source("packaging/operational.json")).production, false);
   assert.ok(build.includes("ProductionApproved = $false"));
   for (const flag of ["cacheGrantEnforcesOffline", "recursivePinRespectsOffline", "ownerImportQualified", "ownerLocalExportQualified"]) {
-    assert.equal(windowsX64[flag], false, flag);
+    assert.equal(windowsX64[flag], flag==="ownerImportQualified" || flag==="ownerLocalExportQualified", flag);
     assert.ok(build.includes("'" + flag + "'"), flag);
   }
   assert.ok(build.includes("if ($desktop.$restriction -isnot [bool] -or $desktop.$restriction) { throw"));
@@ -2137,14 +2141,35 @@ test("uncertain pins require consent and a fresh complete CAR before closing wit
   }
 });
 
-test("packaged Desktop binding rejects content scopes even with valid owner framing and ready storage", async () => {
+test("native review restores a minimized window only after validation and expires without approval", async () => {
+  const code=await readFile(new URL("../native/WebsiteConnection.cs",import.meta.url),"utf8");
+  const modal=code.slice(code.indexOf("bool AskOperation("),code.indexOf("void ReviewOperation("));
+  const review=code.slice(code.indexOf("void ReviewOperation("),code.indexOf("void Tick("));
+  assert.match(modal,/question.ActiveControl=decline/);
+  assert.match(modal,/left<=0\|\|!Connected\|\|!SnapshotRecent\|\|generation!=consentGeneration[\s\S]*question.DialogResult=DialogResult.No/);
+  assert.match(modal,/accept.Enabled=elapsed.ElapsedMilliseconds>=1000/);
+  assert.match(modal,/question.ShowDialog\(owner\)==DialogResult.Yes/);
+  assert.match(review,/!CanReviewPreservation[\s\S]*owner.MatchesOperationNode[\s\S]*owner.WindowState=FormWindowState.Normal;[\s\S]*yes=AskOperation[\s\S]*elapsed.ElapsedMilliseconds<30000[\s\S]*OwnerMatches\(\)[\s\S]*CanReviewPreservation/);
+});
+
+test("packaged Desktop binding rejects partial or trial scopes and requires protected storage before writes", async () => {
   const owner = "owner " + "a".repeat(64) + " 1700000000 ";
-  for (const scope of ["cache", "retrieve", "write"]) {
+  for (const scope of ["cache", "retrieve", "trial"]) {
     for (const provider of ["chain", "local"]) {
       const controller = windowsController({ integrated: true, send() { assert.fail("No broker request"); } });
-      await assert.rejects(controller.dispatch(owner + scope + " " + provider + " ready"), /Unqualified daemon capability/);
+      await assert.rejects(controller.dispatch(owner + scope + " " + provider + " ready"), /Missing approved native content transport/);
       await controller.close();
     }
+  }
+  for (const provider of ["chain","local"]) {
+    const actions=[];
+    const controller=windowsController({integrated:true,send(type){ actions.push(type); }});
+    await assert.rejects(controller.dispatch(owner+"write "+provider+" hold"),/Missing continuity/);
+    assert.deepEqual(actions,[]);
+    // Binding alone cannot initiate a storage read, retrieval or import.
+    await controller.dispatch(owner+"write "+provider+" ready");
+    assert.deepEqual(actions,[]);
+    await controller.close();
   }
 });
 

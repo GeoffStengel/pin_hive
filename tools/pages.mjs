@@ -1,9 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readdir, realpath, rmdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readPagesCandidate, verifyCandidateSource } from "./pages-distribution.mjs";
+import { generateSite } from "./pages-distribution.mjs";
 import { artifactName, primary, fallback, primaryFiles, viewerFiles,
   assertNoPrivateReleasePaths, filesForRelease, productionHeaders, publicFiles, readPublicFile,
   releaseMediaType, verifyRelease, verifyReleaseSource } from "./release.mjs";
@@ -29,7 +29,7 @@ function git(cwd, args, optionalExit) {
   return result.stdout;
 }
 
-export async function verifyDevelopment(root, runGit = git) {
+export async function verifyDevelopment(root, runGit = git, allowEdits = false) {
   const top = await realpath(runGit(root, ["rev-parse", "--show-toplevel"]).trim());
   if (top !== await realpath(root) || runGit(root, ["symbolic-ref", "--quiet", "HEAD"], 1)?.trim() !== "refs/heads/master") {
     throw new Error("Start from the PinHive master development checkout.");
@@ -42,7 +42,7 @@ export async function verifyDevelopment(root, runGit = git) {
     if (!approvedOrigin.test(url)) throw new Error("The origin fetch or push URL does not identify the approved PinHive repository.");
   }
   assertNoPrivateReleasePaths(entries(runGit(root, ["ls-files", "--cached", "-z"])));
-  if (runGit(root, ["status", "--porcelain=v1", "--untracked-files=all"])) {
+  if (!allowEdits && runGit(root, ["status", "--porcelain=v1", "--untracked-files=all"])) {
     throw new Error("Review and commit the development changes before preparing a website release.");
   }
 }
@@ -357,13 +357,43 @@ function ensureStatic(ok) {
   if (!ok) throw Error("Check the Pages files, index and linked checkout.");
 }
 
-// Manifest checks protect the contents of local release folders. No commit,
-// branch history or authorization list selects which version Git may publish.
+// Read the already published bytes, independent of local release folders.
+// Reject unrelated paths, submodules, executable modes and unexpected layouts.
+export function committedSite(root, revision = "refs/heads/gh-pages") {
+  ensureStatic(/^refs\/heads\/gh-pages\^?$/.test(revision));
+  const tree = parseTree(git(root, ["ls-tree","-rz",revision]),false);
+  const files = new Map();
+  for (const [name, oid] of tree) {
+    ensureStatic(/^(?:CNAME|\.nojekyll|LICENSE|js\/vendor\/LICENSES\.txt|index\.html|pinhive-current\.txt|r-[a-f0-9]{64}\/(?:start\.js|app\.js|style\.css|logo\.png))$/.test(name));
+    const bytes = execFileSync("git",["--no-optional-locks","--no-replace-objects","--no-lazy-fetch","cat-file","blob",oid],
+      {cwd:root,maxBuffer:4194304,stdio:["ignore","pipe","ignore"]});
+    ensureStatic(blobId(bytes,"sha1") === oid);
+    files.set(name,bytes);
+  }
+  const rev = files.get("pinhive-current.txt")?.toString().trim();
+  const integrity = name => "sha256-"+createHash("sha256").update(files.get(name)).digest("base64");
+  ensureStatic(files.size === 10 && files.get(cname)?.equals(Buffer.from(domain)) &&
+    files.has("LICENSE") && files.has("js/vendor/LICENSES.txt") &&
+    /^r-[a-f0-9]{64}$/.test(rev) && files.get("pinhive-current.txt").equals(Buffer.from(rev+"\n")) &&
+    files.get(marker)?.length === 0 && ["start.js","app.js","style.css","logo.png"].every(n=>files.has(rev+"/"+n)) &&
+    files.get("index.html")?.includes('data-revision="'+rev+'"') &&
+    files.get("index.html").includes(integrity(rev+"/start.js")) &&
+    files.get(rev+"/start.js").includes(integrity(rev+"/app.js")) &&
+    files.get(rev+"/app.js").includes(integrity(rev+"/style.css")) &&
+    files.get(rev+"/app.js").includes(integrity("pinhive-current.txt")));
+  return files;
+}
+
 export async function staticSite(root, variant) {
   ensureStatic(variant === "current" || variant === "rollback");
-  const { files, manifest } = await readPagesCandidate(join(root, "release"), primary,
-    variant === "rollback" ? "0.9.39" : undefined);
-  if (variant === "current") await verifyCandidateSource(root, manifest, primary);
+  if (variant === "rollback") {
+    const head = committedSite(root);
+    const current = await staticSite(root,"current");
+    return sameTree(candidateTree(head,"sha1"),candidateTree(current,"sha1")) ?
+      committedSite(root,"refs/heads/gh-pages^") : head;
+  }
+  ensureStatic(await realpath(root) === await realpath(project));
+  const {files} = await generateSite();
   return files.set(marker, Buffer.alloc(0)).set(cname, Buffer.from(domain));
 }
 
@@ -377,21 +407,31 @@ async function prepareStaticFiles(target, files, prior, state) {
   // Only replace the full known previous site, with a clean matching index.
   verifyGitSnapshot(git(target, ["ls-tree", "-rz", head]), prior, format);
   verifyGitSnapshot(git(target, ["ls-files", "--stage", "-z"]), prior, format, true);
-  await verifyStaticFiles(target, prior, format);
-  await replacePages(target, files, candidateTree(prior, format), format);
+  let existing = prior;
+  try { await verifyStaticFiles(target, prior, format); }
+  catch (error) {
+    // Only a newly authenticated download can replace an uncommitted
+    // no-download build from the exact same source. Preserve any edits.
+    if (!files.get("index.html").includes('id="installer-file"')) throw error;
+    const { pendingWithoutDownload } = await import("./pages-static.mjs");
+    existing = (await pendingWithoutDownload()).files;
+    existing.set(marker, Buffer.alloc(0)).set(cname, Buffer.from(domain));
+    await verifyStaticFiles(target, existing, format);
+  }
+  await replacePages(target, files, candidateTree(existing, format), format);
 }
 
 async function staticCommand([command, variant, directory, ...extra]) {
   ensureStatic(["check", "prepare", "verify-staged", "verify-commit", "verify-live"].includes(command) &&
     directory && !extra.length && !Object.keys(process.env).some(k => /^GIT_(DIR|COMMON_DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|GRAFT_FILE|SHALLOW_FILE)$/.test(k)));
   ensureStatic(await realpath(process.cwd()) === await realpath(project));
-  await verifyDevelopment(project);
+  await verifyDevelopment(project, git, true);
   const target = resolve(directory);
   const state = await verifyPagesWorktree(project, target);
   const { head, format } = state;
   const files = await staticSite(project, variant);
   if (command === "prepare") {
-    const prior = await staticSite(project, variant === "rollback" ? "current" : "rollback");
+    const prior = committedSite(project);
     await prepareStaticFiles(target, files, prior, state);
   } else {
     await verifyStaticFiles(target, files, format);

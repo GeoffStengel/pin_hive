@@ -312,9 +312,24 @@
     }
     return true;
   }
-  let attachOperations;
+  let attachOperations, refreshTimer, refreshing;
+  // Only an already approved local session can read again. Use the same
+  // signed counters, scopes and fixed grant deadline as manual refresh.
+  function scheduleReading(delay) {
+    clearTimeout(refreshTimer);
+    if (!lifecycle || mode !== "verified-local" || !id || snapshotState !== "ready") return;
+    const grant = id;
+    refreshTimer = setTimeout(async () => {
+      if (id !== grant || !grantIsCurrent() || snapshotState !== "ready") return;
+      if (busy) return scheduleReading(1000);
+      const request = refreshing = action("refresh", true);
+      try { await request; } finally { if (refreshing === request) refreshing = null; }
+    }, delay);
+  }
   function clear(message, reason) {
     attachOperations?.();
+    clearTimeout(refreshTimer);
+    refreshing = null;
     clearTimeout(expiry);
     clearTimeout(ageTimer);
     clearTimeout(readingsTimer);
@@ -474,7 +489,7 @@
       }
       expiry = setTimeout(() => clear("Access expired. Connect again from the desktop app."), duration);
       text(mode === "synthetic" ? "Connected to the synthetic trial. Access expires in 60 seconds." :
-        "Readings become historical after 90 seconds. Refresh does not extend access.");
+        "Readings refresh automatically. A reading expires after 90 seconds. Refresh does not extend access.");
     } catch (error) {
       if (controller !== attempt) return;
       const invalidLaunch = (error.route === "/discover" || error.route === "/challenge") &&
@@ -512,6 +527,12 @@
       clear(disconnected);
       return;
     }
+    if (refreshing) {
+      const before = id;
+      await refreshing;
+      signal.throwIfAborted();
+      if (!before || id !== before) throw Error("Expired");
+    }
     if (!lifecycle || !grantIsCurrent() || busy || snapshotState !== "ready") throw Error("Unavailable");
     const grant = id;
     busy = true;
@@ -539,7 +560,7 @@
     }
   }
 
-  async function action(route) {
+  async function action(route, automatic = false) {
     if (!grantIsCurrent()) return;
     if (busy) {
       if (route === "disconnect") clear(disconnected);
@@ -613,8 +634,10 @@
           attachOperations(result.operations, operation);
         }
         ageTimer = setTimeout(() => display("historical"), remaining);
+        if (lifecycle && result.readings) scheduleReading(Math.min(lifecycle.refreshIntervalMs + 2000,
+          Math.max(1000, remaining - lifecycle.refreshTimeoutMs - 5000)));
       }
-      if (route === "refresh") {
+      if (route === "refresh" && !automatic) {
         if (result.readings?.metadata && snapshotState === "ready") refreshFeedback("Read-only readings updated.", "success");
         else refreshFeedback("No new inventory was available. Check the observation time before relying on earlier readings.", "warning");
       }
@@ -625,7 +648,8 @@
             ageReadings();
             paintReadings();
           }
-          refreshFeedback(error.status === 429 ? "Wait 30 seconds between node checks." :
+          scheduleReading(lifecycle.refreshIntervalMs + 1000);
+          if (!automatic) refreshFeedback(error.status === 429 ? "Wait 30 seconds between node checks." :
             "The node check could not finish. Check IPFS Desktop and try again shortly.", "warning");
           return;
         }

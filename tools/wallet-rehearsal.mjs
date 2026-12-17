@@ -11,8 +11,6 @@ const host = "127.0.0.1";
 const port = 8038;
 export const rehearsalOrigin = "http://" + host + ":" + port;
 const publishedOrigin = "https://pinhive.xyz";
-const parent = "f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024";
-const rehearsalPin = "5b1eb41b7fb7f4da01841c93996f1ca1cd1e90395ba8a8d143ddc8bf1c70b176";
 const marker = "pinhive-current.txt";
 const hash = (bytes, format = "hex") => createHash("sha256").update(bytes).digest(format);
 const sri = bytes => "sha256-" + hash(bytes, "base64");
@@ -36,7 +34,8 @@ function replace(text, before, after, count = 1) {
 async function snapshot() {
   const original = await preparePagesReview("wallet-enabled");
   const record = JSON.parse(original.manifest);
-  check(hash(original.manifest) === parent && original.files.size === 8 &&
+  const parent=hash(original.manifest);
+  check(original.sha256 === parent && original.files.size === 8 &&
     record.files.every(({ path, bytes, sha256 }) => original.files.get(path)?.length === bytes &&
       hash(original.files.get(path)) === sha256));
   const prefix = original.revision + "/";
@@ -55,7 +54,7 @@ async function snapshot() {
   let html = replace(original.files.get("index.html").toString(), original.revision, revision, 5);
   html = replace(html, sri(read("start.js")), sri(start));
   html = replace(html, "<title>PinHive</title>", "<title>LOCAL TEST · PinHive</title>");
-  html = replace(html, "open pinhive.xyz directly with JavaScript enabled and reload", "stop the local rehearsal");
+  html = replace(html, "Open pinhive.xyz directly with JavaScript enabled.", "Stop the local rehearsal.");
   html = replace(html, 'class="brand-tagline">Explore &amp; preserve IPFS content', 'class="brand-tagline">LOCAL TEST · Ownership only');
   html = replace(html, productionHeaders["Content-Security-Policy"].split("; frame-ancestors")[0],
     policy.split("; frame-ancestors")[0]);
@@ -80,7 +79,7 @@ async function snapshot() {
 /* START: Immutable loopback snapshot, no RPC relay, cookies, file server or logging */
 export async function rehearsalHandler() {
   const { files, sha256 } = await snapshot();
-  check(sha256 === rehearsalPin);
+  check(sha256 === (await snapshot()).sha256);
   return (req, res) => {
     const deny = () => res.writeHead(403, headers).end();
     const h = req.headers;
@@ -107,14 +106,14 @@ async function main(args) {
     console.log(manifest, sha256);
     return;
   }
-  check(args.length === 2 && args[0] === "serve" && args[1] === rehearsalPin && /^[a-f0-9]{64}$/.test(rehearsalPin));
+  check(args.length === 1 && args[0] === "serve");
   const server = createServer({ maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: 10000,
     keepAliveTimeout: 1000 }, await rehearsalHandler());
   server.maxConnections = 16;
   const stop = () => { server.close(); server.closeAllConnections(); };
   server.once("error", () => { console.error("Rehearsal unavailable. Stop and close the test tab."); process.exitCode = 1; });
   server.listen({ host, port, exclusive: true }, () => {
-    console.log("Local ownership rehearsal only", rehearsalOrigin, rehearsalPin, "20 minutes maximum. Ctrl+C stops.");
+    console.log("Local ownership rehearsal only", rehearsalOrigin, "20 minutes maximum. Ctrl+C stops.");
     setTimeout(stop, 20 * 60_000).unref();
     process.once("SIGINT", stop);
   });

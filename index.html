@@ -1216,15 +1216,15 @@
       </section>
       <section class="download-entry" aria-labelledby="connect-download-name">
         <h3 id="connect-download-name"><img src="images/pin_hive_logo_128.png" alt="" width="24" height="24">PinHive Connect</h3>
-        <p>Windows 11 x64 · Private test build 0.9.38.49 · Installer size pending verification.</p>
-        <p id="connect-availability"><strong>No public installer yet.</strong> IPFS Desktop releases are available independently. No version is approved for public use with Connect yet.</p>
+        <p>Windows 11 x64 · Portable ZIP</p>
+        <p id="connect-availability"><strong>No authenticated ZIP available yet.</strong> You can download IPFS Desktop separately.</p>
         <button type="button" class="button button-outline" id="download-connect" aria-describedby="connect-availability" disabled>Download for Windows · Unavailable</button>
         <details class="help-topic">
-          <summary>Installation and verification</summary>
+          <summary>Extraction and verification</summary>
           <ol>
-            <li>When Connect is available, check the supported IPFS Desktop version here before installing.</li>
-            <li>Compare the installer’s publisher, version and SHA-256 checksum with the signed release details. Stop if anything differs or Windows cannot verify the publisher.</li>
-            <li>Start IPFS Desktop. Install Connect and open it from Windows Start. Connect includes its runtime.</li>
+            <li>Download the ZIP here when available. Check the PinHive signature and ZIP SHA-256 checksum before opening it.</li>
+            <li>Windows may show Unknown publisher for this unsigned app. Verify the ZIP here first. Stop on a mismatch, malware alert or security block. Keep protection enabled.</li>
+            <li>Choose Extract All into an empty folder. Start IPFS Desktop and open PinHive Connect. Keep all extracted files together.</li>
             <li>Choose Set up my node. Copy your public Peer ID from IPFS Desktop → Status. Confirm the match in Connect and choose Verify my node. Never share a key or recovery phrase.</li>
             <li>Review local read access. Choose Connect to PinHive. Compare the new tab’s address and code with Connect before approving. Reject unexpected requests.</li>
           </ol>

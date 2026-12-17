@@ -308,7 +308,7 @@ public sealed partial class LocalWindow {
     Dashboard(false);
   }
   internal void RefreshWebsiteStatus(WebsiteConnection connection){
-    if(ReferenceEquals(website,connection)&&!activity&&!selecting&&Home.Visible)PaintWebsite();
+    if(ReferenceEquals(website,connection)&&!activity&&!selecting&&Home.Visible)RenderHome();
     else if(ReferenceEquals(website,connection)&&resetting)UpdateWebsiteSettings();
   }
   internal void WebsiteEnded(WebsiteConnection connection,string reason){
@@ -337,7 +337,7 @@ public sealed partial class LocalWindow {
     ResourceMode.Text=connected?"Authorized":"Not authorized";
     ResourceMode.ForeColor=connected?lime:inactive;
     if(connected){
-      Guide.Text=website.SnapshotRecent?"Keep Connect open. Refresh readings in your approved tab or disconnect below.":
+      Guide.Text=website.SnapshotRecent?"Keep Connect open. Your approved tab refreshes readings automatically.":
         "Use Refresh readings in your PinHive tab to update the historical measurements.";
     }else if(websiteFeedback!=null&&!checking)Guide.Text=websiteFeedback;
     connectWebsite.Text=connected?"Website connected":!Enrolled?"Set up my node":!Recent?"Verify and connect":"Connect to PinHive";

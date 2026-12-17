@@ -19,7 +19,7 @@ if (!$InspectSigned -and ($PackageSha256 -or $SignerSha256 -or $ProjectLicenseSh
 # START: Private, unsigned, read-only Stage 40 rehearsal. No installer execution.
 $connect = Split-Path -Parent $PSScriptRoot
 $development = $OperationalCandidate -and $PSBoundParameters.ContainsKey('ComparedBuild')
-$developmentLauncher = '29E7283778E10B6C03D8AF3CB104FB732EC5CF45C48B7EFAB9E4ECE5C1DDA255'
+$developmentLauncher = 'A77B9A55E0479DE5016BDCEE5EE10B1E1B8243C0859BEE63D71A36513D57AD13'
 if (($InspectSigned -and ($ResourceCandidate -or $LicensedCandidate)) -or ($ResourceCandidate -and $LicensedCandidate)) {
   throw 'Choose exactly one private or signed profile'
 }
@@ -52,7 +52,7 @@ $buildId = if ($LicensedCandidate) { '43c3fd6662f9ccc2' } elseif ($ResourceCandi
 $labVersion = if ($LicensedCandidate) { '0.9.32.40' } else { '0.9.31.40' }
 if ($OperationalCandidate -or $SigningInput) {
   $buildId = $CandidateLauncherSha256.Substring(0,16).ToLowerInvariant()
-  if ($SigningInput -and $buildId -in @('114522d8e74855a7','42c8a0e6fb43d62b','c65c4b2b764f2364','8eae6aff678035db','29e7283778e10b6c')) { throw 'Private launcher' }
+  if ($SigningInput -and $buildId -in @('114522d8e74855a7','42c8a0e6fb43d62b','c65c4b2b764f2364','8eae6aff678035db','29e7283778e10b6c','1b65fefcce80a908','a77b9a55e0479de5')) { throw 'Private launcher' }
   if ($PrepareReview -and $buildId -ceq '114522d8e74855a7') {
     throw 'Historical .49 application cannot be staged as a new candidate'
   }
@@ -60,11 +60,11 @@ if ($OperationalCandidate -or $SigningInput) {
   if ($development) {
     if ($CandidateLauncherSha256 -ne $developmentLauncher -or
         $CandidateObserverSha256 -ne '1076C2F3327667A1A6A0B7C7CCE85F9D71F39D94DC1F06C62F2862E86E7FAA72' -or
-        $CandidateWebsiteSha256 -ne '7046AF278182BAC730BF002164E28EC8107A2C53B8D816509E6DDFAF35AAA483' -or
-        $CandidateOperationsSha256 -ne '8FFF7CA12D77AE3B235E8E946A31A8A9712172C8770EE15DCA8CA09D4FA320F3') {
+        $CandidateWebsiteSha256 -ne '1ACA6E0C7B0150723BFFEE3979D58FE945EC45A28DBDB7D650AF80E2C843711A' -or
+        $CandidateOperationsSha256 -ne '9A3BE9409CA4172BFDEF07889192B3320DC8CFD726E2202E5058C4A49700DE6A') {
       throw 'Unreviewed private development payload'
     }
-    $labVersion = '0.9.40.52'
+    $labVersion = '0.9.41.54'
   }
   if ($SigningInput) { $labVersion = $Version }
 }
@@ -237,7 +237,7 @@ function Test-LabArchive([string]$path, [switch]$TamperProbe, [switch]$SignedCan
               $hex.Substring(0,16) -in @('114522D8E74855A7','42C8A0E6FB43D62B','C65C4B2B764F2364')) { throw 'Private launcher' }
           if ((!$SignedCandidate -or $name.StartsWith('notices/') -or $name -ceq 'runtime/node.exe') -and
               $hex -cne $expected[$name]) { throw "Payload mismatch: $name" }
-          if ($name -ceq 'PinHiveConnect.exe' -and $SignedCandidate -and $hex -in @($developmentLauncher,'8EAE6AFF678035DB625762C517B8A97DD6A0244DA779B49F0420ABD37787C168')) {
+          if ($name -ceq 'PinHiveConnect.exe' -and $SignedCandidate -and $hex -in @($developmentLauncher,'1B65FEFCCE80A908CFBC67611B51B4BDAB428175BF729F94637924DCF857A5DD','29E7283778E10B6C03D8AF3CB104FB732EC5CF45C48B7EFAB9E4ECE5C1DDA255','8EAE6AFF678035DB625762C517B8A97DD6A0244DA779B49F0420ABD37787C168')) {
             throw 'Development executable is ineligible for release'
           }
           $inventory.Add($name, $hex.ToLowerInvariant())
@@ -279,7 +279,7 @@ if ($VerifyOnly) {
 if ($InspectSigned) {
   $startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $duration = [Diagnostics.Stopwatch]::StartNew()
-  if ($RecordExpiresMs -le $startedAt -or $RecordExpiresMs -gt $startedAt + 604800000L) { throw 'Invalid release deadline' }
+  if ($RecordExpiresMs -le $startedAt -or $RecordExpiresMs -gt $startedAt + 15552000000L) { throw 'Invalid release deadline' }
   if ($PackageBytes -lt 1 -or $PackageBytes -gt 128MB) { throw 'Invalid release length' }
   # Signed distribution includes project and component notices beyond the
   # immutable ten-file private lab. Never infer the license from the MSIX.

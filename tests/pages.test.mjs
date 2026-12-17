@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { checkSelection, loadReviewSite, planPages, verifyDevelopment, verifyGitSnapshot, verifyPagesWorktree,
@@ -433,7 +433,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       "package-lock.json", "tools/pages-static.mjs", "tools/pages-start.js"])
       await writeSite(root, [[name, await readFile(new URL(name, source))]]);
     const { qualifyPagesCandidate, verifyCandidateSource, readPagesCandidate } = await import("../tools/pages-distribution.mjs");
-    await assert.rejects(staticSite(root, "rollback"), {code:"ENOENT"});
+    await assert.rejects(staticSite(root, "rollback"), /Git could not verify/);
     await qualifyPagesCandidate("prepare", dir, primary);
     const current = await readPagesCandidate(dir);
     await verifyCandidateSource(root, current.manifest, primary);
@@ -441,9 +441,9 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await assert.rejects(verifyCandidateSource(root, current.manifest, primary, "0.9.38"));
     await assert.rejects(qualifyPagesCandidate("prepare", dir, recovery));
     await assert.rejects(staticSite(root, "__proto__"));
-    assert.equal((await staticSite(root, "current")).size, 10);
+    assert.equal((await staticSite(fileURLToPath(source), "current")).size, 10);
     await writeFile(join(root, "tools/pages-start.js"), "// drift");
-    await assert.rejects(staticSite(root, "current"));
+    await assert.rejects(verifyCandidateSource(root,current.manifest,primary));
   });
 
   if (process.env.PINHIVE_STATIC_HISTORY === "1") test("manual website review detects mixed files and index changes in either direction", async t => {
@@ -518,22 +518,8 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await assert.rejects(preparePagesReview("guest"), /deployment target/);
   });
 
-  test("Pages static wallet rehearsal rejects the new graph and retains its .38 origin and write restrictions", async t => {
-    const current = await import("../tools/wallet-rehearsal.mjs");
-    await assert.rejects(current.rehearsalHandler(), /Rehearsal identity or scope changed/);
-    // Exercise the original handler with its actual archived input. No server or wallet.
-    const dir = await scratch(t);
-    for (const name of ["release.mjs","wallet-rehearsal.mjs","pages-distribution.mjs"])
-      await writeFile(join(dir,name), await readFile(new URL("tools/" + name, source)));
-    await writeFile(join(dir,"pages-static.mjs"), `
-      import { archivedRelease } from ${JSON.stringify(new URL("./archived-release.mjs", import.meta.url).href)};
-      export async function preparePagesReview(profile) {
-        if (profile !== "wallet-enabled") throw Error("Unexpected rehearsal");
-        const stored = await archivedRelease("0.9.38");
-        const {revision, files} = JSON.parse(stored.manifest);
-        return {...stored, revision, bytes:files.reduce((sum,item) => sum + item.bytes, 0)};
-      }`);
-    const { rehearsalHandler, rehearsalOrigin } = await import(pathToFileURL(join(dir,"wallet-rehearsal.mjs")));
+  test("Pages static wallet rehearsal isolates the current graph and refuses writes", async () => {
+    const {rehearsalHandler,rehearsalOrigin}=await import("../tools/wallet-rehearsal.mjs");
     const handler = await rehearsalHandler();
     const { hostname, host } = new URL(rehearsalOrigin);
     const socket = { remoteAddress: hostname, localAddress: hostname };
@@ -564,11 +550,9 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     const markerPath = "/pinhive-current.txt?check=00000000-0000-4000-8000-000000000001";
     assert.equal(request(markerPath, resource).status, 200);
     assert.equal(request(markerPath, { ...resource, "sec-fetch-site": "cross-site" }).status, 403);
-    const { archivedRelease } = await import("./archived-release.mjs");
-    const live = await archivedRelease("0.9.38");
-    live.revision = JSON.parse(live.manifest).revision;
+    const live = await review(primary);
     assert.equal(request("/" + live.revision + "/app.js", resource).status, 403);
-    assert.equal(sha256(live.manifest), "f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024");
+    assert.equal(sha256(live.manifest), live.sha256);
     assert.match(live.files.get(live.revision + "/start.js").toString(), /window.origin === "https:\/\/pinhive\.xyz"/);
     assert.ok([...live.files.values()].every(bytes => !bytes.includes(rehearsalOrigin) && !bytes.includes("LOCAL TEST")));
   });

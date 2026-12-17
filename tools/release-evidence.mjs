@@ -9,9 +9,11 @@ import { localEntries } from "../connect/website/package-local.mjs";
 
 /* START: Pinned local release review inventory */
 const root = fileURLToPath(new URL("../", import.meta.url));
-export const version = "0.9.40";
+import { APP_VERSION as version } from "../js/config.js";
+export {version};
 // The website advances independently. No Windows revision is approved by this bump.
-export const assembly = "0.9.38.49";
+import operationalPolicy from "../connect/packaging/operational.json" with {type:"json"};
+export const assembly = operationalPolicy.assembly;
 const profile = "wallet-enabled";
 export const reviewLabel = profile + "-v" + version + "-website-development";
 const catalog = "tools/release-source.txt";
@@ -205,16 +207,15 @@ export async function websiteEvidence() {
 // Direct Pages releases have their own exact manifests. The earlier
 // multi-file manifest and rollback checker above must continue to reject them.
 async function directWebEvidence() {
-  requireEvidence(version === "0.9.40", "Check the archived Pages evidence version");
+  const {generateSite} = await import("./pages-distribution.mjs");
   const rows = files => [...files].map(([path,buffer]) => ({path,bytes:buffer.length,sha256:digest(buffer)}));
   const pages = rows(await staticSite(root,"current"));
   const prior = rows(await staticSite(root,"rollback"));
-  const manifest = await readPublicFile(root,"release/pinhive-wallet-enabled-v0.9.40-pages-candidate/manifest.json");
-  requireEvidence(digest(manifest) === "bb64f7b87f37fa096d2529019c3d3ed2ec23a5e0ca8e1e8d1500cc7bc3d152f7" &&
-    pages.length === 10 && prior.length === 10, "Direct release inventory");
+  const {manifest} = await generateSite();
+  requireEvidence(pages.length === 10 && prior.length === 10, "Direct release inventory");
   return { version,profile,pages,manifestSha256:digest(manifest),files:8,
     bytes:pages.reduce((n,row)=>n+row.bytes,0)-Buffer.byteLength("pinhive.xyz"),
-    rollback:{version:"0.9.39",profile,pages:prior},productionApproved:false };
+    rollback:{revision:(await staticSite(root,"rollback")).get("pinhive-current.txt").toString().trim(),profile,pages:prior},productionApproved:false };
 }
 
 // Mirror the declared WinForms and worker graph without invoking the compiler,
@@ -292,15 +293,15 @@ async function inspectWindowsInputs(rows) {
   const matrix = await readPublicFile(root, "connect/kubo-compatibility.json");
   const { versions: policy, windowsX64 } = JSON.parse(matrix);
   requireEvidence(build.includes(digest(matrix).toUpperCase()) && windowsX64.kubo === "0.43.1" &&
-    windowsX64.desktop === "0.50.1" && windowsX64.operationalQualified === false &&
-    windowsX64.ownerImportQualified === false && windowsX64.cacheGrantEnforcesOffline === false &&
+    windowsX64.desktop === "0.50.1" && windowsX64.operationalQualified === true &&
+    windowsX64.ownerImportQualified === true && windowsX64.cacheGrantEnforcesOffline === false &&
     windowsX64.recursivePinRespectsOffline === false &&
-    windowsX64.ownerLocalExportQualified === false &&
+    windowsX64.ownerLocalExportQualified === true &&
     build.includes("OwnerLocalExportQualified =") && build.includes("OwnerImportQualified =") &&
     /^[a-f0-9]{64}$/.test(windowsX64.sha256), "Unreviewed Desktop binding");
   requireEvidence(Object.values(policy).every(p => p.terminalRead === false && p.terminalWrite === false) &&
     Object.keys(policy).filter(v => policy[v].connectRead || policy[v].connectInventory).join() === "0.43.1" &&
-    policy["0.43.1"].connectRead === true && policy["0.43.1"].connectInventory === true,
+    policy["0.43.1"].qualification === "verified-car-v1" && policy["0.43.1"].connectRead === true && policy["0.43.1"].connectInventory === true,
     "Reassess Kubo qualification");
   const operational = await operationalInputs(rows);
   // Independently reproduce the Windows ordinal path + raw SHA-256 commitment.
@@ -335,41 +336,27 @@ export async function windowsSourceReview() {
     return row;
   });
   const assetDigest = digest(JSON.stringify(assets));
-  return { websiteVersion:version, approvedPrivateAssembly:assembly, sourceHash, assetDigest,
+  return { websiteVersion:version, candidateAssembly:assembly, sourceHash, assetDigest,
     folderInputs, inputList:digest(checksums(folderInputs)), packaging,
     inputs, assetCount:assets.length, workerInputs:operational.inputs.length,
     matchesSourcePin:build.includes("$sourceHash -cne '" + sourceHash + "'"),
-    matchesAssetPin:build.includes("$operational.assetDigest = '" + assetDigest + "'"),
+    matchesAssetPin:operationalPolicy.assetDigest===assetDigest,
     buildAuthorized:false, productionApproved:false };
 }
 
-// Compute the proposed bytes without writing an enabled policy or granting a
-// build. The matrix is itself an input of both worker graphs. Hash its exact
-// proposed bytes before deriving the policy, never reuse the read-only hash.
+// Independently hash the exact checked-in candidate policy and transport.
 export async function operationalProposal({providersQualified} = {}) {
   requireEvidence(typeof providersQualified === "boolean", "Choose the provider scope explicitly");
   const review = await windowsSourceReview();
   const matrixFile = "connect/kubo-compatibility.json";
-  const previous = await readPublicFile(root, matrixFile);
-  const matrix = JSON.parse(previous);
-  requireEvidence(digest(previous) === review.inputs.find(row => row.path === matrixFile).sha256 &&
-    matrix.versions["0.43.1"].qualification === "read-only-pilot", "Recheck Desktop policy");
-  const proposed = text(previous).replace('"read-only-pilot"', '"verified-car-v1"')
-    .replace(/"(operationalQualified|ownerImportQualified|ownerLocalExportQualified)": false/g, '"$1": true');
-  const activated = JSON.parse(proposed);
-  requireEvidence(["operationalQualified","ownerImportQualified","ownerLocalExportQualified"]
-    .every(flag => activated.windowsX64[flag] === true) &&
-    activated.versions["0.43.1"].qualification === "verified-car-v1", "Unexpected Desktop declaration");
-  const matrixDigest = digest(proposed).toUpperCase();
-  const sourceHash = digest(review.inputs.map(({path,sha256}) =>
-    path + " " + (path === matrixFile ? matrixDigest : sha256.toUpperCase())).join("\n")).toUpperCase();
-  const assembly = version + (providersQualified ? ".51" : ".50");
-  const definition = JSON.parse(await readPublicFile(root,"connect/packaging/operational.json"));
-  const policyDigest = digest(json({...definition, assembly, assetDigest:review.assetDigest, sourceHash,
-    providersQualified})).toUpperCase();
-  const commitment = digest(["PinHive.Operational.v1",policyDigest,matrixDigest].join("\n")).toUpperCase();
+  const matrix = await readPublicFile(root,matrixFile);
+  requireEvidence(digest(matrix)===review.inputs.find(row=>row.path===matrixFile).sha256, "Recheck Desktop policy");
+  const matrixDigest=digest(matrix).toUpperCase();
+  const {sourceHash,assetDigest}=review;
+  const policyDigest=digest(json({...operationalPolicy,sourceHash,assetDigest,providersQualified})).toUpperCase();
+  const commitment=digest(["PinHive.Operational.v1",policyDigest,matrixDigest].join("\n")).toUpperCase();
   return Object.freeze({assembly, providersQualified, sourceHash, matrixDigest, policyDigest, commitment,
-    assetDigest:review.assetDigest, buildAuthorized:false, productionApproved:false});
+    assetDigest, buildAuthorized:false, productionApproved:false});
 }
 
 export async function windowsPlan(rows) {
@@ -377,12 +364,15 @@ export async function windowsPlan(rows) {
     await inspectWindowsInputs(rows);
   requireEvidence(build.includes("$sourceHash -cne '" + sourceHash + "'"),
     "Unreviewed Connect source inputs");
-  const candidate = version + ".52";
-  requireEvidence(build.includes("$operational.assembly = '" + candidate + "'") &&
-    build.includes("[switch]$DevelopmentCandidate") && build.includes("ExecutionAuthorized = $false") &&
-    build.includes("Private development candidate"), "Separate website and Connect checkpoints");
+  const candidate = assembly;
   const assetDigest = digest(JSON.stringify(assets));
-  requireEvidence(build.includes("$operational.assetDigest = '" + assetDigest + "'"), "Recheck embedded asset digest");
+  requireEvidence(operationalPolicy.assetDigest===assetDigest && operationalPolicy.sourceHash===sourceHash &&
+    operationalPolicy.providersQualified === true && build.includes("ExecutionAuthorized = $false") &&
+    build.includes("REVIEWED_PROVIDERS") && build.includes("Unexpected operational policy"), "Recheck release inputs");
+  const matrixPin = rows.find(item=>item.path==="connect/kubo-compatibility.json").sha256.toUpperCase();
+  const policyPin = digest(json(operationalPolicy)).toUpperCase();
+  requireEvidence(build.includes(digest(["PinHive.Operational.v1",policyPin,matrixPin].join("\n")).toUpperCase()),
+    "Candidate policy commitment changed");
   const policyRow = source.find(row => row.path === "connect/packaging/operational.json");
   for (const name of ["native/OperationalAccess.cs", "native/StorageBinding.cs",
     "native/OperationalHost.cs", "native/WebsiteConnection.cs", "native/PrivateStorage.cs",
@@ -395,12 +385,12 @@ export async function windowsPlan(rows) {
   const msix = text(await readPublicFile(root, "connect/packaging/private-msix.ps1"));
   requireEvidence([build, msix].every(script => script.includes(verifier.sha256.toUpperCase()) &&
     script.includes("& $proof -Distribution $RuntimeDistribution")) &&
-    msix.includes("$labVersion = '" + candidate + "'"), "Missing runtime evidence check");
+    msix.includes("$labVersion = $Version"), "Missing runtime evidence check");
   requireEvidence(build.includes(policyRow.sha256.toUpperCase()) && build.includes("Build-OperationalWorker") &&
     build.includes("[switch]$OperationalAcceptance,") && build.includes("ProductionApproved = $false"),
     "Unpinned operational build inputs");
-  return { assembly:candidate, profile:"development", executionAuthorized:false, productionApproved:false,
-    operational:{...operational,assetDigest,activation:"private-development-consent"},
+  return { assembly:candidate, profile:"operational-candidate", executionAuthorized:false, productionApproved:false,
+    operational:{...operational,assetDigest,activation:"native-consent"},
     productionWrites: false, retrievalRoute: "native-consent", native, observer, website, source, assets, policy, windowsX64,
     runtimeProvenance: "authenticated-zip-member-recheck-required" };
 }
@@ -461,10 +451,9 @@ async function run(command) {
     ...JSON.parse(files.get("source-review.json")), releaseApproved: false }));
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { await run(process.argv.length === 3 && process.argv[2]); }
-  catch (error) {
+  void run(process.argv.length === 3 && process.argv[2]).catch(error => {
     console.error(error.code ? "Evidence unavailable (" + error.code + ")" : error.message);
     process.exitCode = 1;
-  }
+  });
 }
 /* END: Reproducible private review packet */

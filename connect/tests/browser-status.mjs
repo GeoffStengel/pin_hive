@@ -628,3 +628,36 @@ test("absolute authorization expiry clears counts-only historical readings", { t
   await assertClearedDashboard(page);
   assert.equal(await page.locator("#connect-trial-expires-at").getAttribute("datetime"), null);
 });
+
+if(process.env.PINHIVE_IDLE_TEST==="1") test("signed idle readings survive the old deadline without extending authority", {timeout:125000}, async t=>{
+  const worker=await packagedWebsite(t);
+  const browser=await chromium.launch({channel:"msedge",chromiumSandbox:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await localOnly(page);
+  const routes=[];
+  page.on("request",req=>{if(req.method()==="POST") routes.push(new URL(req.url()).pathname);});
+  await page.goto(worker.url);
+  const [decision]=await worker.frame("approval");
+  await new Promise(done=>setTimeout(done,1100));
+  const payload=Buffer.from(JSON.stringify({recursive:{records:1,count:1,cids:null},direct:{records:0,count:0,cids:null},
+    repository:{bytes:850,target:1000000000}})).toString("base64url");
+  worker.decide("allow "+decision+" S N "+payload);
+  await worker.frame("connected");
+  await page.getByText(/Node identity verified at/).waitFor();
+  const began=Date.now();
+  for(let i=0;i<3;i++){
+    const [token]=await worker.frame("read-request");
+    const response=page.waitForResponse("http://127.0.0.1:49768/refresh");
+    worker.decide("refresh "+(Date.now()-sampleAge)+" "+(90000-sampleAge)+" 0.43.1");
+    worker.decide("reading "+token+" S N "+payload);
+    assert.equal((await response).status(),200);
+  }
+  assert.ok(Date.now()-began>90000);
+  assert.deepEqual(routes,["/discover","/challenge","/review","/status","/refresh","/refresh","/refresh"]);
+  await page.getByText(/Node identity verified at/).waitFor();
+  worker.decide("revoke node-changed");
+  await worker.frame("ended");
+  await page.waitForFunction(()=>document.querySelector("#connect-trial-website").dataset.confirmed==="false");
+  await assertClearedDashboard(page);
+});

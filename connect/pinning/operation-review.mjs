@@ -6,7 +6,7 @@ import { MOOP_CONFIG } from "../../js/config.js";
 import { parseSignedRequestJson, signedRequestFingerprint } from "../../js/requests.js";
 import { accessDomain, accessLifetime, accessTypes } from "../../js/wallet.js";
 import { contentReview, scopedTrafficSource } from "../observer/review.mjs";
-import { pinInventory, unpack, verifyNode } from "../observer/status.mjs";
+import { inventoryKeys, unpack, verifyNode } from "../observer/status.mjs";
 import { preserveReviewed } from "./coordinator.mjs";
 import { integratedOrigin } from "../website/bridge.mjs";
 import sessionPolicy from "../website/session-policy.json" with { type: "json" };
@@ -270,9 +270,8 @@ export function createPreservationSession({ currentLease, currentWallet, expecte
               const bytes = await client[type + "Pins"](signal);
               requireReview(bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= 1048576);
               const list = unpack(bytes);
-              requireReview(list?.Keys && Object.keys(list).length === 1 && Object.keys(list.Keys).length <= 4096);
-              pinInventory(list, type, false);
-              requireReview(!Object.keys(list.Keys).some(root => cidIdentity(root) === cidIdentity(cid)));
+              const keys = inventoryKeys(list, type, journal.version);
+              requireReview(!keys.some(root => cidIdentity(root) === cidIdentity(cid)));
             }
             await identify();
             checkCurrent();

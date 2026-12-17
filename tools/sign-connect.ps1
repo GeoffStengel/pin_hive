@@ -6,6 +6,7 @@ param(
   [Parameter(ParameterSetName='Inputs',Mandatory)][switch]$Inputs,
   [Parameter(ParameterSetName='PortableBuild',Mandatory)][switch]$PortableBuild,
   [Parameter(ParameterSetName='PortableVerify',Mandatory)][switch]$PortableVerify,
+  [Parameter(ParameterSetName='PortableRenew',Mandatory)][switch]$PortableRenew,
   [Parameter(ParameterSetName='PortableSign',Mandatory)][switch]$PortableSign,
   [Parameter(ParameterSetName='PortableDownloads',Mandatory)][switch]$PortableDownloads,
   [Parameter(ParameterSetName='Sign',Mandatory)][switch]$Sign,
@@ -15,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 # START: Local verification and explicit owner signing. Never sign a launcher or MSIX here.
 $root = Split-Path -Parent $PSScriptRoot
 $node = Join-Path $root 'connect/.build/67307f9192097c41/runtime/node.exe'
-$portable = $PortableBuild -or $PortableSign -or $PortableDownloads -or $PortableVerify
+$portable = $PortableRenew -or $PortableBuild -or $PortableSign -or $PortableDownloads -or $PortableVerify
 $driver = if ($portable) {Join-Path $PSScriptRoot 'portable-release.mjs'} else {Join-Path $PSScriptRoot 'connect-release.mjs'}
 if ((Get-FileHash -LiteralPath $node).Hash -cne '0F5ADBD4CE3862A1E2105A32F0EEEF8343CE57292547CA2E41B2F82FFB86DC73' -or
     (Get-ChildItem Env: | Where-Object Name -Match '^(NODE_OPTIONS|NODE_PATH|NODE_COMPILE_CACHE|NODE_V8_COVERAGE|OPENSSL_CONF|OPENSSL_MODULES|NODE_EXTRA_CA_CERTS)$')) {
@@ -34,7 +35,7 @@ if (!$Sign -and !$Downloads -and !$portable) {
   else { Read-ReleasePlan identity }
   return
 }
-$plan = Read-ReleasePlan prepare
+$plan = if ($PortableRenew) { Read-ReleasePlan renew } else { Read-ReleasePlan prepare }
 $inspect = $plan.inspection
 $package = [IO.File]::Open($plan.path,'Open','Read','Read')
 try {
@@ -65,20 +66,14 @@ try {
     $proofInput.inspection=$report
   }
   $mode = 'downloads'
-  if ($Sign -or $PortableSign) {
+  if ($Sign -or $PortableSign -or $PortableRenew) {
     $mode = 'finish'
-    # Only the owner's trusted OpenSSL process opens the external encrypted
-    # key. Its console handles unlocking. No passphrase options or piping.
-    $openssl = $env:PINHIVE_OPENSSL
-    $keyFile = $env:PINHIVE_SIGNING_KEY_FILE
-    if (![IO.Path]::IsPathFullyQualified($openssl) -or ![IO.Path]::IsPathFullyQualified($keyFile) -or
-        $env:PINHIVE_OPENSSL_SHA256 -cnotmatch '\A[0-9A-Fa-f]{64}\z' -or
-        (Get-FileHash -LiteralPath $openssl).Hash -ne $env:PINHIVE_OPENSSL_SHA256 -or
-        [IO.Path]::GetFullPath($keyFile).StartsWith((Split-Path -Parent $root)+'\',[StringComparison]::OrdinalIgnoreCase) -or
-        [Console]::IsInputRedirected) { throw 'Use owner-local signing settings and an interactive terminal.' }
+    if ([Console]::IsInputRedirected) { throw 'Use an interactive local console.' }
     $record = [Convert]::FromBase64String($plan.record)
     $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($record)).ToLowerInvariant()
     if ($plan.recordPath -cne (Join-Path $root "release/$digest.record")) { throw 'Record mismatch.' }
+    $summary = [Text.Encoding]::UTF8.GetString($record) | ConvertFrom-Json
+    Write-Host "Version $($summary.version)   SHA-256 $($summary.sha256)"
     Write-Host ([Text.Encoding]::UTF8.GetString($record))
     if ((Read-Host "Type SIGN to authorize this exact PinHive record ($digest)") -cne 'SIGN') { throw 'Cancelled.' }
     if ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -ge $inspect.RecordExpiresMs) { throw 'Release expired.' }
@@ -91,6 +86,52 @@ try {
       if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) -ne $digest) { throw 'Changed record.' }
       $signaturePath = $plan.recordPath + '.sig'
       if (!(Test-Path -LiteralPath $signaturePath)) {
+        if ($PortableSign -or $PortableRenew) {
+          $pathToKey = $env:PINHIVE_SIGNING_KEY_FILE
+          if (!$pathToKey) { $pathToKey = (Read-Host 'Local path to your existing encrypted PEM outside the project').Trim().Trim('"') }
+          if (![IO.Path]::IsPathFullyQualified($pathToKey)) { throw 'Use an absolute Windows path.' }
+          $pathToKey = [IO.Path]::GetFullPath($pathToKey)
+          if ($pathToKey.StartsWith((Split-Path -Parent (Split-Path -Parent $root))+'\',[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'The encrypted key must remain outside the project.'
+          }
+          $info = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $node).Path)
+          $info.UseShellExecute = $false
+          $info.Environment['PINHIVE_SIGNING_KEY_FILE'] = $pathToKey
+          $info.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+          $info.RedirectStandardInput = $true
+          foreach ($arg in @('--no-addons','--no-global-search-paths',$driver,'owner-sign',$digest)) {
+            $info.ArgumentList.Add($arg)
+          }
+          $unlock = Read-Host 'Unlock the PinHive signing key locally' -AsSecureString
+          try {
+            $pointer = [Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($unlock)
+            try {
+              $raw = [byte[]]::new($unlock.Length * 2)
+              [Runtime.InteropServices.Marshal]::Copy($pointer,$raw,0,$raw.Length)
+              $encoded = [Text.Encoding]::Convert([Text.Encoding]::Unicode,[Text.Encoding]::UTF8,$raw)
+              $signer = [Diagnostics.Process]::Start($info)
+              try {
+                $signer.StandardInput.BaseStream.Write($encoded,0,$encoded.Length)
+                $signer.StandardInput.Close()
+                if (!$signer.WaitForExit(90000) -or $signer.ExitCode -ne 0) { throw 'Signing failed.' }
+              } finally { $signer.Dispose() }
+            } finally {
+              if ($raw) { [Array]::Clear($raw) }
+              if ($encoded) { [Array]::Clear($encoded) }
+              [Runtime.InteropServices.Marshal]::ZeroFreeGlobalAllocUnicode($pointer)
+            }
+          } finally { $unlock.Dispose() }
+          Read-ReleasePlan verify
+          return
+        }
+        $openssl = $env:PINHIVE_OPENSSL
+        $keyFile = $env:PINHIVE_SIGNING_KEY_FILE
+        if (![IO.Path]::IsPathFullyQualified($openssl) -or ![IO.Path]::IsPathFullyQualified($keyFile) -or
+            $env:PINHIVE_OPENSSL_SHA256 -cnotmatch '\A[0-9A-Fa-f]{64}\z' -or
+            (Get-FileHash -LiteralPath $openssl).Hash -ne $env:PINHIVE_OPENSSL_SHA256 -or
+            [IO.Path]::GetFullPath($keyFile).StartsWith((Split-Path -Parent $root)+'\',[StringComparison]::OrdinalIgnoreCase)) {
+          throw 'Use owner-local MSIX signing settings.'
+        }
         $info = [Diagnostics.ProcessStartInfo]::new($openssl)
         $info.UseShellExecute = $false
         $info.RedirectStandardOutput = $true

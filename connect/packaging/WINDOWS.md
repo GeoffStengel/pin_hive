@@ -1,6 +1,16 @@
 # Windows distribution rehearsal
 
-Current application and private package hashes are in [portable Windows distribution](../../docs/PORTABLE_WINDOWS.md). Version 0.9.40.52 supersedes .51 for development. The .51 pairing result and .52 expiry correction are in [native acceptance](../tests/NATIVE-ACCEPTANCE.md#portable-session). Microsoft signing applies to the retained MSIX option. The earlier .51 instructions below describe the previous checkpoint.
+Current application and private package hashes are in [portable Windows distribution](../../docs/PORTABLE_WINDOWS.md). The current portable release candidate is 0.9.41.57. See [portable signing and renewal](../../docs/PORTABLE_WINDOWS.md#owner-release-process) for the Node-based ZIP workflow. The .51 pairing result and .52 expiry correction are in [native acceptance](../tests/NATIVE-ACCEPTANCE.md#portable-session). Microsoft signing applies to the retained MSIX option. The earlier .51 instructions below describe the previous checkpoint.
+
+## v0.9.41 portable candidate
+
+From master in the verified PowerShell 7 host, the two independent processes used the following command with A then B in fresh output folders.
+
+```powershell
+& ([Environment]::ProcessPath) -NoProfile -NonInteractive -File ./connect/build.ps1 -RuntimeDirectory ./connect/.build/67307f9192097c41 -RuntimeDistribution ./connect/.build -VerifyReproducibility -OperationalCandidate -ComparedBuild A
+```
+
+The compiler checks the exact source graph, embedded assets, packaged runtime, provider profile and Desktop tuple. The two Kubo guarantees for cache grants and direct recursive pin remain false. Only reviewed CAR export and guarded import paths are supported. A release build does not constitute user consent to an operation or approval to distribute. Follow [the current ZIP process](../../docs/PORTABLE_WINDOWS.md#owner-release-process). The .54 private MSIX and earlier signing instructions below are historical.
 
 ## v0.9.40 operational build and signing
 

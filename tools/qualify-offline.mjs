@@ -15,7 +15,7 @@ if (process.argv.length !== (edge || pages ? 3 : 2) || Object.keys(process.env).
 if (pages) {
   const { createHash } = await import("node:crypto");
   const { preparePagesReview } = await import("./pages-static.mjs");
-  const { readPagesCandidate } = await import("./pages-distribution.mjs");
+  const { staticSite } = await import("./pages.mjs");
   const hash = data => createHash("sha256").update(data).digest("hex");
   function describe({ manifest, files }) {
     const { version, profile, revision, hosting } = JSON.parse(manifest);
@@ -31,7 +31,7 @@ if (pages) {
       bytes: paths.reduce((total, path) => total + files.get(path).length, 0),
       manifest: hash(manifest), tree: hash(inventory), layout: hash(JSON.stringify(blobs)) };
   }
-  const retained = describe(await readPagesCandidate(undefined, "wallet-enabled", "0.9.39"));
+  const retained = (await staticSite(cwd,"rollback")).get("pinhive-current.txt").toString().trim();
   const candidate = describe(await preparePagesReview("wallet-enabled"));
   console.log(JSON.stringify({ publicationApproved: false, retained, candidate }, null, 2));
 } else {

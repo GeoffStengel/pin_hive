@@ -4,7 +4,7 @@ import { captureViewerResponse, compareInventory, exportLength, reviewKuboRespon
 import { requireStableJournal, reservationConflict } from "../pinning/records.mjs";
 import { kuboCompatibility } from "../kubo-compatibility.mjs";
 import { historicalContributions, contributionCoverage } from "../pinning/contributions.mjs";
-import { check, counters, pinInventory, unpack, verifyNode } from "./status.mjs";
+import { check, counters, inventoryKeys, unpack, verifyNode } from "./status.mjs";
 import { verifyPublisherSnapshot } from "../../js/followed-feed.js";
 import { CID } from "../../js/vendor/ethereum-and-cid.js";
 /* START: Development profile for already-authorized local observations */
@@ -333,11 +333,8 @@ export function contentReview({ expectedNode, preferences, signal }) {
         sameProcess();
         check(bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= 1048576,
           "Inventory unavailable");
-        const list = unpack(bytes);
-        check(list?.Keys && Object.keys(list).length === 1 &&
-          Object.keys(list.Keys).length <= 4096, "Inventory incomplete");
-        pinInventory(list, type, false);
-        const present = compareInventory({ cid }, Object.keys(list.Keys)) === "already-listed";
+        const keys = inventoryKeys(unpack(bytes), type, version);
+        const present = compareInventory({ cid }, keys) === "already-listed";
         sameProcess();
         return present;
       };

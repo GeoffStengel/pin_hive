@@ -1,54 +1,48 @@
 # PinHive release and rollback
 
-See the [portable Windows workflow](PORTABLE_WINDOWS.md) for the ZIP, private evidence, Git Bash signing commands and activation requirements. Keep the existing .40 publication separate. The portable path does not need Microsoft enrollment.
-
-The currently prepared website remains wallet-enabled with no Connect installer link. Run `./tools/sign-connect.ps1 -Identity` to verify the public Ed25519 fingerprint. See [the Windows workflow](../connect/packaging/WINDOWS.md#owner-release-command) for the separate signed package, canonical metadata and download checks. Generated proof files stay outside Pages until the signed distribution and its website integration are verified.
-
 ## Local maintenance
 
-Run from the master folder in PowerShell. The owner controls every Git write.
+The two existing checkouts are `pin_hive` (master, editable source) and its sibling `pinhive-pages` (gh-pages, generated files). Use Git Bash from master. No release archive, Git hooks, authorization selectors or hand-maintained manifest hashes are required. Keep signing material outside both folders.
 
-From Git Bash, use `powershell.exe -NoProfile -File ./tools/website.ps1 -LiveServer` to use the reviewed engine installed with VS Code Live Server 5.7.10. The launcher binds 127.0.0.1:5501 and watches source edits. It serves only the approved in-memory public preview and uses the revision endpoint for automatic refresh. The extension's ordinary Go Live button does not apply this isolation. If the installed engine changes, choose `-Preview` for the built-in watcher. Use `-Check` instead for the read-only Pages check. [Historical archive inventory](RELEASE_ARCHIVE.md).
+1. Close IPFS Desktop and Connect normally before preview. Run `powershell.exe -NoProfile -File ./tools/website.ps1 -LiveServer` and open [the local site](http://127.0.0.1:5501/) in a browser without wallet extensions. This uses the reviewed Live Server 5.7.10 engine on loopback with an in-memory allowlist. Use `-Preview` for the built-in watcher. Avoid serving the checkout itself with Go Live.
+2. Edit the original `index.html`, `css/style.css` or `js/` sources and save. The tab refreshes automatically. Stop with Ctrl+C. For a version bump update `APP_VERSION` in `js/config.js`, the version in `package.json` and both project version entries in `package-lock.json`. Preview excludes injected wallet discovery, native control and live services.
+3. Use `powershell.exe -NoProfile -File ./tools/website.ps1 -Review` for an in-memory inventory. To prepare the site run `powershell.exe -NoProfile -File ./tools/website.ps1`. It builds twice from the working source, compares all bytes and targets only the existing Pages checkout. Start with a clean, synchronized gh-pages checkout. First download activation can also replace the exact pending no-download build from the same source. The tool refuses to overwrite a different pending edit. Master edits can be uncommitted.
+4. Run `powershell.exe -NoProfile -File ./tools/website.ps1 -Check` to verify the prepared site against source. Review both diffs. The owner stages, commits and pushes each branch. Preserve CNAME and .nojekyll. Never copy local preview files, a ZIP or a release directory into Pages.
+5. For rollback after publication, with master still generating the published site and Pages clean and synchronized, use `powershell.exe -NoProfile -File ./tools/website.ps1 -Rollback`. This prepares the previous validated Pages commit as a forward change. Check with `"$N" tools/pages.mjs static check rollback ../pinhive-pages` using the runtime below before committing. If source has already moved on, the current Pages tip is treated as the retained baseline. Review the reported tree before any Git change.
 
-1. **Edit.** Close IPFS Desktop and Connect normally. Keep protection active. Run `.\tools\website.ps1 -Preview` and open [the local site](http://127.0.0.1:5501/) in a browser without wallet extensions. Save the original HTML, CSS or JS files in master. The tab reloads on changes. Stop with Ctrl+C. This mode excludes injected wallet discovery, live services and native control. For synthetic wallet states keep using tools/preview.sh.
-2. **Scope.** The command reads master directly, serves only an in-memory allowlist on loopback and keeps no preview copy. Never serve master, Git metadata, an archive or a workspace parent through the VS Code Go Live button. The installed extension can bind all interfaces and fall back to serving the workspace.
-3. **Review.** Use `.\tools\website.ps1 -Review` to calculate the manifest and tree in memory. Keep the previous site in the ignored release directory for direct rollback.
-4. **Prepare.** For an already prepared site use `.\tools\website.ps1 -Check` to compare the Pages commit, index and working files with the local snapshots. To rebuild from clean master, run `.\tools\website.ps1` without arguments. It targets only the existing sibling pinhive-pages directory. Use `-Rollback` to prepare the retained older site when needed. Never copy preview files to Pages.
-5. **Publish.** The owner runs ordinary Git commands in each directory. No PinHive Git hooks, release selectors or installation step are required. Review the changes before publishing. Keep private signing material outside the repository.
-
-From the master root in Git Bash, the optional read-only checks are
+### Optional read-only checks
 
 ```bash
-powershell.exe -NoProfile -File ./tools/website.ps1 -Check
 N=./connect/.build/67307f9192097c41/runtime/node.exe
 "$N" tools/publication-check.mjs staged
 "$N" tools/publication-check.mjs outgoing
 ```
 
-The master scanner reads staged objects or local commits since origin/master, including commit messages. It uses the local tracking ref and does not fetch. Inspect any matches privately. These checks use patterns and size limits and can miss secrets or flag test data. They never run automatically.
+The master scanner reads staged objects or local commits since origin/master, including commit messages. It uses the local tracking ref without fetching. Inspect any matches privately. These checks can miss secrets or flag test data.
 
-For publication, start in master. Review each result before continuing.
+### Owner publication
 
 ```bash
 git add .
-git commit -m "Prepare PinHive updates and retire publication hooks"
+git commit -m "Prepare PinHive v0.9.41 and portable Connect verification"
 git push
 cd ../pinhive-pages
 git add .
-git commit -m "Publish PinHive v0.9.40"
+git commit -m "Publish PinHive v0.9.41"
 git push origin gh-pages
 ```
 
-## Current direct replacement · v0.9.40
+## Prepared website · v0.9.41
 
-The prepared wallet-enabled Digital Network update retains v0.9.39 for rollback. It does not activate a Connect download.
+The wallet-enabled Digital Network site is prepared locally with Connect unavailable. The [portable Windows process](PORTABLE_WINDOWS.md#owner-release-process) enables the integrated download through a verified GitHub release. It requires no change to the builder. Publishing these branches does not publish a ZIP.
 
 | Wallet-enabled release | Application bytes | Manifest SHA-256 | Ten-file Pages tree SHA-256 |
 |---|---:|---|---|
-| 0.9.40 | 796254 | bb64f7b87f37fa096d2529019c3d3ed2ec23a5e0ca8e1e8d1500cc7bc3d152f7 | f43fbd8c10e502aef8fd99dff81fa20549d7cb59918bbb3ee7e659da48a3b509 |
-| 0.9.39 rollback | 795502 | f9c8968e470ee633bcbaf2960c6d189d43b9de768788e2a0c180a0b74ee7f03b | c43d8d3369d062a784959cc1f7d480561c9582bead53f558e24ec8352a341ca1 |
+| 0.9.41 | 796024 | 541b3293298f539e859187015e3fe94ac1cd5d5d10c04a92092085a2887cf11c | 4cb4f7b7212bccd750f18f12f983caab094445ccfcda7f519d2e8c94fa694bb4 |
+| 0.9.40 rollback | 796254 | bb64f7b87f37fa096d2529019c3d3ed2ec23a5e0ca8e1e8d1500cc7bc3d152f7 | f43fbd8c10e502aef8fd99dff81fa20549d7cb59918bbb3ee7e659da48a3b509 |
+| 0.9.39 historical | 795502 | f9c8968e470ee633bcbaf2960c6d189d43b9de768788e2a0c180a0b74ee7f03b | c43d8d3369d062a784959cc1f7d480561c9582bead53f558e24ec8352a341ca1 |
 
-Keep CNAME and .nojekyll exact. After publication the optional `"$N" tools/pages.mjs static verify-live current ../pinhive-pages` compares the hosted files with the release. Use `rollback` in place of `current` after restoring .39. Check desktop and mobile startup, refresh, wallet-disconnected controls, downloads and setup after caches expire. The [Windows distribution](../connect/packaging/WINDOWS.md#v0940-operational-build-and-signing) retains its own signature and integrity requirements.
+After publication, from master run `"$N" tools/pages.mjs static verify-live current ../pinhive-pages` once caches settle. Check desktop and mobile startup, refresh, wallet-disconnected controls, Downloads and setup. The [archive inventory](RELEASE_ARCHIVE.md) is historical evidence.
 
 ## Historical releases · previous commands superseded
 

@@ -7,8 +7,8 @@ import {compareApplicationFolders} from "../connect/packaging/release-record.mjs
 
 const project=fileURLToPath(new URL("../",import.meta.url));
 export const build=join(project,"connect",".build");
-export const candidate=Object.freeze({version:"0.9.40.52",buildId:"29e7283778e10b6c",
-  inventorySha256:"17ee2cb039c1748f5552aa6fb8546b7941362ac844627f4895aa4351940409be"});
+export const candidate=Object.freeze({version:"0.9.41.54",buildId:"a77b9a55e0479de5",
+  inventorySha256:"d68bfc5fb713a9bcf00eafaf5c0769cbec0889d3ff52a0ecd1117d09040cef79"});
 export const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 export function check(ok){if(!ok)throw Error("Portable package verification failed");}
 

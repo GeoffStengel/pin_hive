@@ -1,8 +1,44 @@
 # PinHive Connect portable Windows distribution
 
-## December 16, 2026 • private acceptance
+## December 16, 2026 · Windows x64 release candidate 0.9.41.57
 
-The current private build is **0.9.40.52** for Windows 11 x64. No release signature was issued. Keep it out of Git, GitHub Releases and Pages. Use the existing master folder for the paths below.
+The actual GitHub asset and its canonical release record are prepared locally in ignored `release/`. The record is unsigned. Only the owner can sign and publish after acceptance. The release tag is `connect-v0.9.41.57` in `GeoffStengel/pin_hive`.
+
+| File or inventory | SHA-256 |
+| --- | --- |
+| `PinHive-Connect-0.9.41.57-portable-win-x64.zip` (41,104,935 bytes) | `acf714a87127cff43df1cb127defc4cf6c39e4b0cd3a15d53361e9895000494d` |
+| `PinHiveConnect.exe` | `fca12770c1b8e84889e3386d9bba9231c6cedc82e5485d7d07ac645995abcfec` |
+| Complete nine-file inventory (102,414,766 bytes) | `ee8cc2a84d3838992ef0ca93229b56b575ee3d99b38580e71bae87d084dff25f` |
+| Sequence 1 canonical record, named by its digest with extension `.record` | `0764092fcaab95ee1730709bef7e177ba35d36673a21f74fad43340f3d2ee39b` |
+
+Both independent compiler processes repeated their builds. Each produced identical files under `connect/.build/qualified/0.9.41.57/{A,B}/fca12770c1b8e848/`. The release ZIP matched both encodings and the Edge loopback download. All extracted files matched. Keep the complete extraction together. The bundled runtime is signed. The launcher is unsigned. The portable application requires no separate installer, certificate change or paid signing subscription.
+
+### Windows download warnings
+
+On this MSI the .54 and .55 Edge transfers retained Internet zone 3. The test propagated that same origin marking to any extracted file where PowerShell omitted it. Windows displayed **Open File – Security Warning** before startup. Both extracted applications subsequently ran. The .54 application exited normally with code 0. The .55 application detected Desktop, paired and exited with code 0. It was superseded before signing because an expired operation question could remain visible. The .56 launcher also started after a normal shell Open with zone 3 retained, paired with the same disposable Desktop node and served the expected 49 resources. It exited with code 0. The .56 preservation verifier rejected a legitimate empty pin list. Keep .56 out of signing. Windows also raised Open File – Security Warning for the .57 extraction. Use .57 for remaining acceptance. No matching detection or execution denial was found in the available Defender, Code Integrity, AppLocker, System or Application records. Bitdefender services were running. This does not establish an antivirus verdict or SmartScreen reputation. SmartScreen debug logging was off. The exact prompt body was unavailable for independent inspection.
+
+- **Origin or unsigned publisher notice.** Windows can warn about Internet files or identify an unsigned publisher. Such a notice alone does not disqualify an authenticated ZIP. Verify the official source, PinHive proof, exact file name, size and SHA-256. Check that the prompt names the expected extracted application. Leave the security decision to the person at the computer. Cancel if unsure.
+- **Malware detection, quarantine, operating-system policy denial, unexpected privilege request or failed verification.** Stop. Record the product, message, version and digest. Do not bypass a block, restore quarantined files, add exclusions, remove download markings or change certificate trust.
+- **Application failure.** A crash or error after confirmed startup requires separate investigation. Report the failing step and version without exposing pairing codes, local paths, wallet information or private data.
+
+See [Microsoft Attachment Manager](https://support.microsoft.com/en-us/windows/security/information-about-the-attachment-manager-in-microsoft-windows) and [SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation). The hosted GitHub transfer still needs independent testing after publication.
+
+## Historical private 0.9.41.54
+
+Two independent Windows compilation passes with internal repeats produced identical nine-file sets. The ZIP was encoded twice and matched byte for byte. The x64 launcher, three workers, verified Node 26.15.0 runtime and four notices stay together. IPFS Desktop supplies the node. No separate Node installation or Microsoft enrollment is required to package the ZIP. Keep **all** .54 files private. They lack publisher authorization and Windows launcher signing.
+
+| Under `connect/.build/` | SHA-256 |
+| --- | --- |
+| `0.9.41.54/PinHive-Connect-0.9.41.54-private-portable-win-x64.zip` (41,104,311 bytes) | `1429c614b816375e48dfd6b4e18e0409cd86e32e590705fb2d57c8c6e3794646` |
+| `0.9.41.54/A/a77b9a55e0479de5/PinHiveConnect.exe` and matching B | `a77b9a55e0479de5016bdcee5ee10b1e1b8243c0859bee63d71a36513d57ad13` |
+| Nine-file inventory (102,414,092 bytes) | `d68bfc5fb713a9bcf00eafaf5c0769cbec0889d3ff52a0ecd1117d09040cef79` |
+| `msix-55e150fc146c43618b4949d3fc2ff7b0/PinHive-Connect-0.9.41.54-private-unsigned-x64.msix` and matching second package | `ae7e523e15e28010b00d95cd78290b30a90b27aa4498314b94e38fd4876610dc` |
+
+From Git Bash in master, `./connect/.build/67307f9192097c41/runtime/node.exe tools/portable-zip.mjs` compares the A and B sets and verifies or reproduces the private ZIP. Edge downloaded identical bytes over loopback. The test retained Internet zone 3 on extracted files, explicitly propagating it where extraction omitted it. The bundled runtime had a valid Windows signature. Windows shell Open stopped at **Open File – Security Warning** for the unsigned launcher. No override was used. The later observed startup and successful exit supersede that initial pause. See [native acceptance](../connect/tests/NATIVE-ACCEPTANCE.md) for the remaining tests. No .54 GitHub Release was present.
+
+## Historical .51 and .52 results
+
+The previous private build was **0.9.40.52** for Windows 11 x64. No release signature was issued. Keep it out of Git, GitHub Releases and Pages. Use the existing master folder for the paths below.
 
 | Local artifact under `connect/.build/` | SHA-256 |
 | --- | --- |
@@ -30,14 +66,20 @@ Git Bash checked the public key fingerprint and refused all four portable operat
 
 ## Owner release process
 
-First close the interactive acceptance items, independently approve the Desktop and provider evidence and compare the two release builds under `connect/.build/qualified/VERSION/{A,B}/BUILD_ID`. See [Windows release inputs](../connect/packaging/WINDOWS.md#from-two-application-folders-to-signing-inputs). The compiler's separate release approval remains unset. Do not rename private builds into that directory. The release launcher must identify itself as PinHive Connect with the exact file version. The owner must approve the release inputs before signing.
+For .57, the owner signs the record above and uses the single line in `release/0764092fcaab95ee1730709bef7e177ba35d36673a21f74fad43340f3d2ee39b.release.txt` as proof in the GitHub release description. The signing command creates this file only after verifying the signature.
 
-Use Git Bash from master. These operations do not publish. `bash ./tools/sign-connect.sh -Identity` should print the Ed25519 SPKI SHA-256 `1d94f742f5961b08618006c1d2e76f12083ea96a60b98ad13b848f5324e8e37a`. The wrapper locates the reviewed PowerShell 7 installation even when pwsh.exe is missing from PATH. Keep the existing owner-only OpenSSL configuration outside the checkout.
+First review the [native acceptance results](../connect/tests/NATIVE-ACCEPTANCE.md) and complete outstanding interactive checks. Only genuine matching release passes in `connect/.build/qualified/VERSION/{A,B}/BUILD_ID` qualify. Never rename or sign the development builds. Keep the release directory, matched builds and evidence locally for renewal.
 
-1. In ignored `release/portable-policy.json` record the approved four-part `version`, the 16 lowercase hex characters of `buildId` and the complete `inventorySha256`. Run `bash ./tools/sign-connect.sh -PortableBuild`. Compare the reported ZIP digest independently. Enter the agreed `archiveSha256`, increasing integer `sequence`, prior approved `floor` object with `version` and `sequence`, `withdrawn` array of revoked ZIP SHA-256 values, and `issued` and `expires` as UTC Unix milliseconds. Both version and sequence must advance. The record lifetime is at most seven days. Plan the next reviewed record before expiry.
-2. Run `bash ./tools/sign-connect.sh -PortableSign`. Review the displayed canonical record, version, size, exact URL and digests. Only the owner confirms SIGN and unlocks the external key locally through OpenSSL. The command verifies the signature against the pinned public key before writing the detached signature and proof beside the ZIP. `bash ./tools/sign-connect.sh -PortableVerify` checks the local ZIP and proof against the approved policy without the signing key or build folders.
-3. After owner approval, use the exact printed GitHub tag `connect-vVERSION` in `GeoffStengel/pin_hive` and asset `PinHive-Connect-VERSION-portable-win-x64.zip`. The proof is `release/RECORD_SHA256.json` for the website route `/downloads/connect-vVERSION/RECORD_SHA256.json`. Include this proof through a separately approved Pages revision with the button still disabled. Do not add arbitrary files to the frozen .40 tree.
-4. Run `bash ./tools/sign-connect.sh -PortableDownloads` only once both HTTPS resources exist. It checks both downloaded copies, writes evidence under `release/downloaded-RECORD_SHA256/` and creates proposed `.index.html` and `.start.js` source inputs under `release/`. They require a new reviewed Pages build, including integrity hashes, proof path, updated allowed inventory, download verification and rollback. Never copy the proposed source files over published output. Verify the complete site and actual GitHub download in Edge before approving activation. The current .40 tree remains unchanged.
-5. On the approved site, open Settings → Downloads and select Download for Windows. Select the saved ZIP for local verification. No file upload is needed. Only after the exact filename, length and SHA-256 match the authenticated record, choose Extract All into a new empty folder. Open PinHiveConnect.exe there. Stop on a warning or mismatch. Start Desktop and follow the Peer ID and browser code checks. Exit Connect before removing the folder or switching to another independently verified extraction.
+1. In Git Bash from master run `bash ./tools/sign-connect.sh -Identity`. Verify the Ed25519 SPKI fingerprint `1d94f742f5961b08618006c1d2e76f12083ea96a60b98ad13b848f5324e8e37a`. The wrapper locates PowerShell 7 even if pwsh.exe is absent from PATH. The signing prompt accepts the absolute Windows path to the existing encrypted PKCS#8 PEM outside the project. An existing owner-local `PINHIVE_SIGNING_KEY_FILE` setting is also supported. Never put a passphrase in a command or environment variable.
+2. Run **`bash ./tools/sign-connect.sh -PortableSign`**. On first use the command compares the latest qualified builds, constructs the ZIP and local policy, checks both launcher versions and displays the canonical record, version, URL and SHA-256. Check the exact package before typing SIGN and entering the passphrase privately. The verified Node runtime signs and verifies the record. A separate verification reads the saved ZIP and proof. No external OpenSSL installation is required for portable signing. Use `-PortableBuild` for an optional package comparison and `-PortableVerify` for an offline recheck. An existing policy selects its recorded build. Preserve earlier evidence before preparing a different version.
+3. In GitHub Releases for `GeoffStengel/pin_hive`, use the exact tag `connect-vVERSION` and ZIP `PinHive-Connect-VERSION-portable-win-x64.zip`. Include the entire single proof line from `release/RECORD_SHA256.release.txt` once in the release description. Keep the canonical record, detached signature and JSON proof locally. The owner controls publication. Drafts and prereleases cannot activate Downloads.
+4. Run `bash ./tools/sign-connect.sh -PortableDownloads`. This reads the public tag and downloads the asset, verifies the proof and compares all bytes with the locally built ZIP. Only success writes the active proof in ignored `release/portable-download.json` and its downloaded evidence. Use the [standard website commands](RELEASE.md#local-maintenance) for the initial activation or a different ZIP. No hand-edited URLs or extra files in gh-pages are needed.
+5. In Settings → Downloads, download the ZIP and select the saved file for local verification. The browser checks its exact name, length and SHA-256 against authenticated metadata without uploading it. Only on success, extract all files into a new folder, open PinHiveConnect.exe and compare the Desktop Peer ID and browser confirmation code. Follow the warning guidance above. Exit normally before removing the extracted folder. Leave IPFS data and protected history intact.
 
-Ed25519 authenticates the PinHive release record and binds the ZIP hash. Windows publisher trust and SmartScreen are separate. A wallet signature establishes wallet control and the MOOP balance checks determine access to protected features. The existing [MSIX option](../connect/packaging/WINDOWS.md#microsoft-enrollment) retains its own Windows signing and install lifecycle requirements.
+### Renewal and withdrawal
+
+Records are valid for up to 180 days. Before expiration run `bash ./tools/sign-connect.sh -PortableRenew`, check the unchanged version, inventory and ZIP digest and confirm the higher sequence. Replace the single proof line in that same GitHub Release and run `-PortableDownloads` again. No application rebuild or regular website redeployment is required. For an interrupted signing prompt, resume the prepared policy with `-PortableSign`. A changed ZIP requires a new version.
+
+If a release is unsafe, withdraw the GitHub asset and stop distribution. A signed higher sequence with `revoked` set to true in the policy also disables that version when received. The browser checks the live tag on load, requires the pinned archive and publisher and rejects expired proofs, earlier sequences and downgrades. The highest accepted signed record is remembered locally. New profiles rely on the published site minimum and current GitHub response. An already open tab may retain its previous check until refresh or expiry.
+
+Ed25519 authenticates PinHive metadata that binds the ZIP. Windows separately determines publisher trust and SmartScreen reputation. Wallet signatures establish wallet control and MOOP checks determine protected access. The [MSIX option](../connect/packaging/WINDOWS.md#microsoft-enrollment) retains its own Windows signing and installation requirements.

@@ -186,14 +186,14 @@ test("private package pins the exact compatibility matrix, recovery implementati
     const changed = rows.map(row => row.path === path ? { ...row, sha256: "0".repeat(64) } : row);
     await assert.rejects(windowsPlan(changed), /Unreviewed Connect source inputs/, path);
   }
-  assert.equal(plan.assembly, "0.9.40.52");
+  assert.equal(plan.assembly, "0.9.41.57");
   assert.equal(plan.executionAuthorized,false);
   assert.equal(plan.productionApproved,false);
-  assert.equal(plan.windowsX64.ownerLocalExportQualified, false);
+  assert.equal(plan.windowsX64.ownerLocalExportQualified, true);
   assert.equal(plan.windowsX64.cacheGrantEnforcesOffline, false);
-  assert.equal(plan.windowsX64.ownerImportQualified, false);
+  assert.equal(plan.windowsX64.ownerImportQualified, true);
   assert.equal(plan.windowsX64.recursivePinRespectsOffline, false);
-  assert.equal(plan.windowsX64.operationalQualified, false);
+  assert.equal(plan.windowsX64.operationalQualified, true);
   assert.equal(plan.operational.qualifiedForLiveUse, false);
   assert.equal(plan.runtimeProvenance, "authenticated-zip-member-recheck-required");
   assert.equal(plan.native.length, 15);
@@ -214,7 +214,7 @@ test("private package pins the exact compatibility matrix, recovery implementati
     "native/OperationalHost.cs", "native/WebsiteConnection.cs", "native/PrivateStorage.cs",
     "observer/windows-host.mjs", "observer/operations.mjs", "observer/review.mjs"])
     assert.ok(build.includes(sha(await read(input)).toUpperCase()));
-  assert.ok(inspector.includes("$labVersion = '" + plan.assembly + "'"));
+  assert.ok(inspector.includes("$labVersion = $Version"));
   assert.ok(inspector.includes(sha(await read("packaging/normalize.mjs")).toUpperCase()));
   for (const script of [build, inspector]) {
     assert.ok(script.includes("$env:NODE_OPTIONS") && script.includes("$runtimeLock.Dispose()"));
@@ -746,7 +746,7 @@ test("manual update rehearsal binds both reports and rechecks rollback and withd
   const review = inspect();
   assert.throws(() => after({ ...review }));
   const result = after(review);
-  assert.deepEqual(result.proposedFloor, { sequence: valid.sequence, version: valid.version });
+  assert.deepEqual(result.proposedFloor, { sequence: valid.sequence, version: valid.version, sha256: valid.sha256 });
   assert.equal(result.commitAuthorized, false);
   assert.throws(() => after(review));
   for (const field of ["packageSha256", "identity", "publisher", "architecture", "version", "trustVerified",
@@ -845,6 +845,18 @@ test("expired, withdrawn and cancelled streams stop before requesting more bytes
     assert.equal(closed, true);
   }
 });
+test("a 180-day renewal permits delayed reads of only the same verified package", async () => {
+  const renewal = { sequence:valid.sequence+1, expires:valid.issued+180*86400000 };
+  const retained = { version:valid.version, sequence:valid.sequence, sha256:valid.sha256 };
+  const delayed = async function* () {
+    await new Promise(resolve=>setTimeout(resolve,20));
+    yield source;
+  };
+  assert.equal((await check(renewal,{floor:retained,source:delayed()})).sequence, renewal.sequence);
+  await assert.rejects(check(renewal,{floor:{...retained,sha256:sha("different")}}));
+  await assert.rejects(check({...renewal,expires:renewal.expires+1},{floor:retained}));
+});
+
 test("a stalled package stops at cancellation or expiry even when iterator cleanup hangs", async () => {
   for (const cancel of [false, true]) {
     const controller = new AbortController();
@@ -870,7 +882,7 @@ test("reject untrusted keys, signature changes, altered bytes, truncation and ov
     { trust: { ...trust, withdrawn: new Set([valid.sha256]) } }]) await assert.rejects(check({}, options));
 });
 test("reject stale, ambiguous, downgraded and substituted metadata even with a valid signature", async () => {
-  for (const change of [{ issued: now + 1 }, { expires: now }, { expires: now + 8 * 86400000 },
+  for (const change of [{ issued: now + 1 }, { expires: now }, { expires: now + 181 * 86400000 },
     { version: floor.version }, { sequence: floor.sequence }, { version: "1.65536.0.1" }, { extra: true },
     { architecture: "arm64" }, { identity: "Other" }, { publisher: "CN=Other" }, { mirror: "ipfs://bad" },
     { url: valid.url.replace("example", "elsewhere") }]) await assert.rejects(check(change));

@@ -243,16 +243,16 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
   await el("setup-connect-download").press("Enter");
   assert.ok(await availability.evaluate(d => d.open && d.querySelector("summary") === document.activeElement));
   assert.equal(page.url(), originalURL);
-  assert.match(await availability.innerText(), /No public installer yet/);
+  assert.match(await availability.innerText(), /No authenticated ZIP available yet/);
   assert.match(await availability.innerText(), /Windows 11 x64/);
-  assert.match(await availability.innerText(), /Private test build 0\.9\.38\.49.*Installer size pending verification/);
+  assert.match(await availability.innerText(), /Portable ZIP/);
   assert.equal(await el("download-connect").getAttribute("href"), null);
   assert.ok(await el("download-connect").isDisabled());
   assert.equal(await availability.locator("a").count(), 1);
   assert.equal(await availability.locator("a").getAttribute("href"), "https://github.com/ipfs/ipfs-desktop/releases");
   assert.equal(await availability.locator("a[download],form,input,[onclick]").count(), 0);
   await availability.locator(".help-topic summary").press("Enter");
-  assert.match(await availability.innerText(), /Windows Start[\s\S]+Compare the new tab’s address and code/);
+  assert.match(await availability.innerText(), /Extract All[\s\S]+Compare the new tab’s address and code/);
   assert.match(await availability.innerText(), /SHA-256/);
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.activeElement.id), "setup-connect-download");
@@ -291,7 +291,7 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
           return actions.top >= items.bottom - 1 && actions.top - items.bottom < 24;
         }), "No excessive blank space before the guide action");
       }
-      if (index === 2) assert.match(await el("setup-explain").innerText(), /no public installer/);
+      if (index === 2) assert.match(await el("setup-explain").innerText(), /verified portable ZIP/);
       if (index === 5) assert.match(await el("setup-summary").innerText(), /Unconfirmed[\s\S]*Not granted/);
       const layout = await guide.evaluate(node => {
         const card = node.querySelector(".setup-card");
@@ -1001,12 +1001,15 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await paused.waitFor({state:"attached"});
       assert.equal(await page.locator("#cid-input").inputValue(), "retained during outage");
-      assert.ok(await page.locator("#cid-input").evaluate(e => !!e.closest("[inert]")));
+      assert.ok(await page.locator("#cid-input").isEditable());
+      await page.locator("#cid-input").fill("draft preserved offline");
+      assert.equal(await page.locator("#cid-input").inputValue(),"draft preserved offline");
+      await page.locator("#cid-input").fill("retained during outage");
       assert.equal(await page.locator("dialog[open],:popover-open").count(), 0);
       await page.locator("#status-website").press("Enter");
-      assert.equal(await page.locator("#status-panel:popover-open").count(), 0);
+      await page.locator("#status-panel:popover-open").waitFor();
       assert.equal(await page.locator("#app-settings[open]").count(), 0);
-      assert.match(await page.locator("#status-website").getAttribute("aria-label"), /Actions paused/);
+      assert.match(await page.locator("#status-website").getAttribute("aria-label"), /actions paused/);
       await page.keyboard.press("Escape");
       assert.ok(await paused.count());
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));

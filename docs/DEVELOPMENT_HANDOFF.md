@@ -1,5 +1,33 @@
 # PinHive development handoff
 
+## December 16 · Windows portable 0.9.41.57
+
+Use the [.57 asset and signing instructions](PORTABLE_WINDOWS.md), [native results](../connect/tests/NATIVE-ACCEPTANCE.md) and [website commands](RELEASE.md#local-maintenance). The unsigned .56 was superseded after the live contribution test exposed Kubo’s empty direct-pin reply. Keep its original unsigned policy and record as evidence. The active unsigned .57 record selects the rebuilt ZIP. Neither the owner key nor the live site was changed.
+
+Two .57 builds with internal repeats matched. Edge transferred all 41,104,935 bytes over loopback. Extracted hashes matched all nine files. The .57 application raised Open File – Security Warning. Both Bitdefender services were running. The release tag returned 404, and the public marker was still the .40 revision (HTTP 200). The unsigned proof was correctly rejected. Do not enable the public link until signed, hosted bytes pass the download check.
+
+The final test logs in `connect/.build/` are `41-57-extended.log` (268 passed), `41-57-worker.log` (34 passed after the old application released its ports) and `41-57-public.log` (147 passed). Suites overlap. The tests use isolated Edge, simulated approvals and test signatures for protected paths. Real Kubo responses also passed independent .57 packet verification. The optional changed-file scanner flags an unchanged reference to the publicly configured MOOP token contract in `connect/pinning/operation-review.mjs`. It is not a private credential. Both Git indexes remained untouched.
+
+## Earlier .56 pairing
+
+The .54 and .55 extracted launchers started after ordinary Open File prompts and exited with code 0. All nine extracted members matched each build. On .55 the owner paired the real application with a disposable Desktop node and Brave. Desktop CAR transport, subfolder import and readback worked. The separate main-root attempt exposed a minimized-window refusal and a stale consent question. Keep .55 out of signing.
+
+The corrected .56 product has two identical full builds, a versioned ZIP and an unsigned canonical record in ignored release storage. No private key was accessed. The verified website remains available without a Connect offer until actual release proof and asset checks pass. Activation can replace a pending, unmodified no-download site generated from the same source. No Git hooks or extra worktrees are needed.
+
+The Internet-marked .56 extraction started on the MSI, verified the offline Desktop peer and paired with Brave. Its 49 live web resources matched and four private routes returned 404. The first request reached the new timed retrieval question. The browser reported “Pin unconfirmed”. The dialog was gone on return to the application, signed status continued to refresh and independent Kubo inspection found no new root. The separate user-approved write and eligible-wallet paths remain open.
+
+Earlier .56 runs in `connect/.build/` passed 268 extended cases (`41-56-extended.log`), 34 packaged worker cases (`41-56-worker.log`) and 147 website and release cases (`41-56-public.log`). Counts overlap. Browser fixtures include simulated approvals, temporary signing keys and intercepted GitHub responses. Git Bash verified the approved public identity and ten-file Pages output. Offline proof verification rejected the unsigned record as expected.
+
+## Previous checkpoint · v0.9.41 website and private Connect 0.9.41.54
+
+Use [Local maintenance](RELEASE.md#local-maintenance) and [portable Windows distribution](PORTABLE_WINDOWS.md) for the current commands. The ten-file wallet site is prepared locally. Published .40 remains the rollback baseline. No upload, Git write or release signature was made. During a Live Server test Edge automatically picked up a temporary CSS property. The generated revision changed too. Restoring the CSS restored the original manifest.
+
+The public builder takes its inventory directly from master and verifies a second build. Rollback reads validated Pages history. An initialized site keeps guest controls available during transient marker outages, revokes wallet access and requires a fresh integrity check before resuming sensitive work. Confirmed mismatches stop the site. The Downloads panel stays unavailable until an actual GitHub tag and ZIP have been independently checked. The integrated enabled-panel test used isolated Edge with intercepted responses and temporary test keys.
+
+The 90-second reading limit remains in effect. The verified local tab now refreshes signed status automatically within the existing grant. See [native results](../connect/tests/NATIVE-ACCEPTANCE.md) for what ran on real Kubo and what still needs owner interaction. Windows warned on the downloaded .54 launcher. No security exception was made. Keep the private application out of Releases. Microsoft enrollment is optional for the portable path.
+
+Final regression runs passed 231 website, packaging and security tests, 34 local worker and browser cases and 135 extended tests. Logs in ignored `connect/.build/` are `41-verification.log`, `41-54-local.log` and `41-extended.log`. The extended Windows journal test first failed in the sandbox, then passed under the existing Windows account. Both Bitdefender services were running. The Git Bash identity check matched the approved fingerprint. Portable build, verification and download capture correctly refused missing qualified inputs.
+
 ## December 16 · Owner Git workflow
 
 Use [Local maintenance](RELEASE.md#local-maintenance) for both existing worktrees. The owner stages, commits and pushes each branch. PinHive publication hooks and exact Git authorization selectors have been retired. Do not reinstall them. Earlier hook instructions below are historical. The optional master scanner and Pages comparisons are read-only. Keep private signing material outside Git and preserve signed download verification.

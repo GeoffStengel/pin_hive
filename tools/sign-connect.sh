@@ -17,7 +17,7 @@ case "${1:--Identity}" in
     op=${op:1}
     exec "$runtime" --no-addons --no-global-search-paths tools/connect-release.mjs "${op,,}"
     ;;
-  -Sign|-Downloads|-WindowsCheck|-WindowsSign|-PortableBuild|-PortableSign|-PortableDownloads|-PortableVerify)
+  -Sign|-Downloads|-WindowsCheck|-WindowsSign|-PortableBuild|-PortableRenew|-PortableSign|-PortableDownloads|-PortableVerify)
     # Prefer the standard install. The fallback must match the already
     # reviewed Microsoft PowerShell binary, even if several packages exist.
     shell=$(/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -Command '
@@ -39,7 +39,7 @@ case "${1:--Identity}" in
       -Windows*) script=windows-sign; action="-${1#-Windows}" ;;
       *) script=sign-connect; action="$1" ;;
     esac
-    if [[ "$action" == *Sign && -t 0 && -x /usr/bin/winpty.exe ]]; then
+    if [[ ( "$action" == *Sign || "$action" == -PortableRenew ) && -t 0 && -x /usr/bin/winpty.exe ]]; then
       exec /usr/bin/winpty.exe "$shell" -NoProfile -File "./tools/$script.ps1" "$action"
     fi
     exec "$shell" -NoProfile -File "./tools/$script.ps1" "$action"

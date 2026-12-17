@@ -3,7 +3,13 @@
 
 All notable project changes are documented here.
 
-## 0.9.40 · prepared, pending publication
+## 0.9.41 · prepared locally
+
+- Generate the wallet-enabled Pages site directly from edited master files and validate rollback from Git history. Keep initialized guest controls available during temporary version-check outages.
+- Integrate the authenticated portable ZIP panel with the normal website build. Support 180-day Ed25519 records, same-archive renewal and local file verification. Keep the public download unavailable pending qualification.
+- Refresh authenticated local node readings without extending grants or approving operations. Built operational Windows x64 release candidate 0.9.41.55 twice. Verified downloaded startup, Desktop discovery, pairing and normal exit. Rebuilt as 0.9.41.56 to restore the native window for explicit operation review, dismiss timed-out questions and repaint refreshed identity timestamps. Fixed the .57 handling of Kubo 0.43.1 empty pin inventories during planning, final checks and independent verification. Documented unsigned-publisher notices separately from detections and execution blocks.
+
+## 0.9.40 · previously prepared
 
 - Retire the shared Git publication hooks and release selectors. Keep manual checks for staged files, outgoing commits and website integrity.
 

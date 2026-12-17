@@ -88,19 +88,14 @@ function pause() {
       for (const item of document.querySelectorAll(":popover-open")) item.hidePopover();
       for (const item of document.querySelectorAll("dialog[open]")) item.close();
       suspension.dispatchEvent(new Event("pause"));
-      const icons = document.getElementById("status-icons");
+
       const site = document.getElementById("status-website");
-      site.setAttribute("aria-label", "Website access · Version check unavailable. Actions paused. Do not sign.");
+      site.setAttribute("aria-label", "Website access · Version check unavailable. Wallet actions paused. Guest browsing available.");
       site.querySelector(".connect-tip").textContent = site.getAttribute("aria-label");
-      for (const button of icons.children) button.setAttribute("aria-disabled", "true");
-      // Leave the status tooltips readable by keyboard, pointer and touch.
-      for (let child = icons; child !== document.body; child = child.parentElement) {
-        for (const item of child.parentElement.children) {
-          if (item !== child && !item.inert) {
-            item.inert = true;
-            frozen.add(item);
-          }
-        }
+      // The mounted SRI-checked shell remains usable for ordinary guest work.
+      // Wallet grants were cleared above. Never replay a prompt on recovery.
+      for (const item of document.querySelectorAll("#connect-wallet-button,#verify-access,#download-connect,#installer-file,[data-connect-wallet]")) {
+        if (!item.inert) { item.inert = true; frozen.add(item); }
       }
       document.body.removeAttribute("aria-busy");
     }
@@ -250,11 +245,6 @@ else {
     generation++;
     pause();
   });
-  document.addEventListener("click", event => {
-    if (!paused) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    event.target.closest(".connect-icon")?.focus();
-  }, true);
+
   void start().catch(stop);
 }

@@ -160,7 +160,8 @@ async function bundle(files, profile, revision, css, current) {
   return bytes;
 }
 
-export const version = "0.9.40";
+import { APP_VERSION as version } from "../js/config.js";
+export {version};
 
 // Keep the only pre-check script tiny. No application dependency runs, or
 // even gets requested, in a frame. Never select the next URL from page input.
@@ -191,6 +192,16 @@ if (self !== top) {
 }
 
 export async function preparePagesReview(profile) {
+  return buildReview(profile, true);
+}
+
+// Compare an already prepared site before first activation. This function
+// can only omit an offer. It accepts neither a URL nor an alternative key.
+export async function pendingWithoutDownload() {
+  return buildReview(primary, false);
+}
+
+async function buildReview(profile, includeDownload) {
   const target = profile === primary ? "production" : "recovery";
   checkSelection(target, profile);
   const inputs = await releaseContents(root, version, profile);
@@ -198,6 +209,8 @@ export async function preparePagesReview(profile) {
   const lock = JSON.parse(await readPublicFile(root, "package-lock.json"));
   requireSafe([pkg.version, lock.version, lock.packages[""].version].every(v => v === version), "website version");
   inputs.set(entry, Buffer.from(text(await readPublicFile(root, entry))));
+  const {applyPortable,websiteOffer}=await import("./portable-release.mjs");
+  const offer = includeDownload && profile === primary && applyPortable(inputs,await websiteOffer());
   const builder = digest(text(await readPublicFile(root, "tools/pages-static.mjs")));
   const revision = "r-" + digest(JSON.stringify([hosting, version, profile, builder, inventory(inputs)]));
   const current = Buffer.from(revision + "\n");
@@ -225,7 +238,8 @@ export async function preparePagesReview(profile) {
   requireSafe(references.length === 4 && references[0] === "/" + revision + "/start.js" &&
     references.slice(1).every(path => path === "/" + revision + "/logo.png"), "unversioned resource");
   requireSafe((html.match(/<script\b/gi) ?? []).length === 1 && !/<(?:base|link)\b|preview-palettes|preview-source|\.msix\b|setup-access/i.test(html) &&
-    html.includes('id="download-connect" aria-describedby="connect-availability" disabled') && html.includes('content="#0d1020"'), "public document");
+    (offer ? html.includes('id="download-connect" aria-describedby="connect-availability" aria-disabled="true"') &&
+      html.includes('id="installer-file" disabled') : html.includes('id="download-connect" aria-describedby="connect-availability" disabled')) && html.includes('content="#0d1020"'), "public document");
   const total = Buffer.byteLength(html) + [...files.values()].reduce((sum, item) => sum + item.length, 0);
   html = html.replace(/data-release-bytes="\d{16}"/, 'data-release-bytes="' + String(total).padStart(16, "0") + '"');
   files.set("index.html", Buffer.from(html));
@@ -271,7 +285,13 @@ function checkDocument(html) {
   requireSafe(meta?.length === 1 && head.includes(ref) && html.split(ref).length === 2 &&
     head.indexOf(meta[0]) < head.indexOf("<script ") && head.indexOf(ref) < head.indexOf("<script "),
     "late or absent metadata");
-  documentPolicy(meta[0].split('content="')[1].slice(0, -2));
+  let content=meta[0].split('content="')[1].slice(0,-2);
+  if(html.includes('id="installer-file" disabled')) {
+    const endpoint=/ https:\/\/api\.github\.com\/repos\/GeoffStengel\/pin_hive\/releases\/tags\/connect-v\d{1,5}(?:\.\d{1,5}){3}(?= )/;
+    requireSafe(endpoint.test(content),"release endpoint");
+    content=content.replace(endpoint,"");
+  }
+  documentPolicy(content);
 }
 
 const excluded = ["README.md", "docs/RELEASE.html", "docs/RELEASE.md", "package.json", "companion/server.mjs",
@@ -387,7 +407,10 @@ export async function verifyDirectReview(fetcher, rollback) {
   requireSafe(typeof rollback === "boolean", "direction");
   const { readPagesCandidate } = await import("./pages-distribution.mjs");
   const current = await readPagesCandidate();
-  const retained = await readPagesCandidate(undefined, primary, "0.9.39");
+  const {staticSite} = await import("./pages.mjs");
+  const retained = {files:await staticSite(root,"rollback")};
+  retained.files.delete("CNAME");
+  retained.files.delete(".nojekyll");
   for (const review of [current, retained]) {
     snapshots.set(review, new Map([...review.files].map(([path, bytes]) => [path, Buffer.from(bytes)])));
   }

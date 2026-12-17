@@ -170,15 +170,21 @@ const walletSections = new Map([
 ]);
 
 // The public adapter builds controls at run time, outside the static HTML check.
-// Review its canonical bytes separately whenever the guest interface changes.
+// Preserve historical byte commitments. Current adapters are checked against source and the public transport boundary.
+function isHistoricalAdapter(version) {
+  return /^0\.9\.(?:[0-9]|[1-3][0-9]|40)$/.test(version);
+}
 function assertWalletFree(path, bytes, version, retainedPrimary = false) {
   if (path === "js/local-pinning.js") {
     const guestDigest = version === "0.9.34" ?
       "ccc0b1261ffc9122609566853910e8746411d311856c751f4e49d1521bb62b63" :
       version === "0.9.35" || version === "0.9.36" || retainedPrimary ?
       "74704cc434cc9720534958b571325a860aef51361e46c88c2a904d43bcd1a2f2" :
-      "049a9698427535574365d05687212ba7dd690ea9c14129905174c8fc63d28691";
-    if (createHash("sha256").update(bytes).digest("hex") !== guestDigest)
+      ["0.9.37","0.9.38","0.9.39","0.9.40"].includes(version) ?
+      "049a9698427535574365d05687212ba7dd690ea9c14129905174c8fc63d28691" : undefined;
+    if (guestDigest ? createHash("sha256").update(bytes).digest("hex") !== guestDigest :
+        !bytes.includes("initializeGuestGuide(dashboard)") ||
+        /setup-access|setup-connect-download|\.exe\b|\.msix\b|window\.open|postMessage|fetch\s*\(|sessionStorage|localStorage|XMLHttpRequest|WebSocket|EventSource|sendBeacon|127\.0\.0\.1|pinhive-connect:|https?:\/\/|import\s*\(/i.test(bytes.toString()))
       throw Error("Review the public guest adapter for this release.");
   }
   if (path === vendorPath && createHash("sha256").update(bytes).digest("hex") !== verificationDigest)
@@ -405,6 +411,9 @@ export async function verifyRelease(output, version, profile) {
       throw Error("Release contains local-only assets or a changed guest policy.");
     if (allowed === publicFiles && !legacyGuest.has(version)) assertWalletFree(path, bytes, version);
     if (profile === primary) checkPrimary(path, bytes, version, retainedPrimary);
+    if (profile && path === "js/local-pinning.js" && !isHistoricalAdapter(version) &&
+        !bytes.equals(canonicalFile(version,guestSource,await readPublicFile(project,guestSource))))
+      throw Error("Public guest adapter differs from source.");
     if (profile && path === "js/config.js") checkAppVersion(bytes, version);
     if (path === "index.html") {
       const html = siteDocument(bytes);

@@ -138,7 +138,7 @@ export function connectActions({ wallet, access, volunteer, cidInput, resolveCid
       try {
         const command = selected ? { root: selected.cid } : await prepare();
         if (started !== generation || changed) return;
-        tell(target, "Review the operation in Connect. No automatic retry.");
+        tell(target, "Review each prompt in Connect within 30 seconds. No automatic retry.");
         const result = await operate({ action, ...command }, ticket, cancel.signal);
         if (started !== generation || changed) return;
         if (action === "monitor") {
@@ -170,7 +170,7 @@ export function connectActions({ wallet, access, volunteer, cidInput, resolveCid
         else tell(target, "No new pin confirmed. Check existing pins and prior records.");
       } catch {
         if (started !== generation || changed) return;
-        tell(target, sensitive ? "Pin unconfirmed. Check the record before trying again." :
+        tell(target, sensitive ? "Pin unconfirmed. Use Check contribution or verify your pins before retrying." :
           "Operation stopped or unavailable. Check the address and Connect access.");
       } finally {
         cidInput.removeEventListener("input", invalidate);

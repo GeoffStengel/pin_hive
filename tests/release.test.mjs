@@ -36,7 +36,7 @@ test("public walkthrough is guest-only and cannot replace the reviewed 0.9.34 ad
   const files = await releaseContents(project, APP_VERSION, fallback);
   const adapter = files.get("js/local-pinning.js").toString("utf8");
   assert.match(adapter, /initializeGuestGuide\(dashboard\)/);
-  assert.match(adapter, /no public installer/);
+  assert.match(adapter, /verified portable ZIP/);
   assert.doesNotMatch(adapter, /setup-access|setup-connect-download|\.exe\b|\.msix\b|window\.open|postMessage|fetch\s*\(|sessionStorage|localStorage/);
   assert.doesNotMatch(files.get("index.html").toString("utf8"), /id="node-walkthrough"|id="setup-access"/);
   assert.match(files.get("index.html").toString("utf8"), /id="storage-dashboard" hidden inert/);

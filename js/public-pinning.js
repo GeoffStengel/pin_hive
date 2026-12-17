@@ -24,8 +24,8 @@ function initializeGuestGuide(dashboard) {
     },
     {
       label: "Connect", title: "Open PinHive Connect",
-      explain: "There’s no public installer for PinHive Connect yet. You can continue the walkthrough.",
-      items: ["Once available, open Connect on the computer running IPFS Desktop.",
+      explain: "Check Downloads for the verified portable ZIP. You can continue the walkthrough without it.",
+      items: ["Verify the ZIP, extract all files and open Connect on the computer running IPFS Desktop.",
         "Choose Set up my node in Connect."],
       help: "Check Settings → Downloads for Windows requirements and availability. This guide cannot install or start the app."
     },

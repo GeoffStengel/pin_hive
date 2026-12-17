@@ -32,7 +32,9 @@ async function* releaseChunks(source, signal, remaining) {
   const iterator = source[Symbol.asyncIterator]?.() ?? source[Symbol.iterator]();
   let finished = false, rejectRead;
   const stop = () => rejectRead?.(Error("Release transfer stopped"));
-  const timer = setTimeout(stop, remaining);
+  // A long metadata lifetime exceeds the timer's signed 32-bit range.
+  // Cap the transfer itself at two minutes, as for the HTTPS transport.
+  const timer = setTimeout(stop, Math.min(120000, remaining));
   signal?.addEventListener("abort", stop, { once: true });
   try {
     while (true) {
@@ -79,6 +81,10 @@ const operationalInputs = Object.freeze({ ...currentInputs,
   "Assets/Square150x150Logo.png": "20439eab8f7dcfbc0b5817cccdd2d4829d4da0345a97c57eabe74043bb1dc3c3"
 });
 const privateLaunchers = new Set([
+  // Superseded before signing. Its modal could remain visible after expiry.
+  "100a3a153be98b4097a1b31c586eb040e3578dd24ac5ab0c50b12307cdfa11a1",
+  "a77b9a55e0479de5016bdcee5ee10b1e1b8243c0859bee63d71a36513d57ad13",
+  "1b65fefcce80a908cfbc67611b51b4bdab428175bf729f94637924dcf857a5dd",
   "29e7283778e10b6c03d8af3cb104fb732ec5cf45c48b7efab9e4ece5c1dda255",
   "8eae6aff678035db625762c517b8a97dd6a0244da779b49f0420abd37787c168",
   "c65c4b2b764f2364845863288a9d9e9e90d06bdc5fbabe3badf5aa63002905d8",
@@ -247,6 +253,10 @@ export async function verifyReleaseRecord({ record, signature, publicKey, trust,
   return verifyPackageBytes({ data, trust, floor, source, clock, signal, started, now,
     fingerprint, repository, proof });
 }
+function advances(record, floor) {
+  return versionNumber(record.version) > versionNumber(floor.version) ||
+    (record.version === floor.version && floor.sequence > 0 && record.sha256 === floor.sha256);
+}
 function validateRecord(record, trust, floor, now) {
   const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(record));
   requireValid(data && Object.keys(data).length === fields.length &&
@@ -256,8 +266,8 @@ function validateRecord(record, trust, floor, now) {
     data.identity === trust.identity && data.publisher === trust.publisher);
   requireValid([data.sequence, data.issued, data.expires, data.bytes, floor.sequence, now].every(Number.isSafeInteger) &&
     floor.sequence >= 0 && data.sequence > floor.sequence && !privateVersions.has(data.version) &&
-    versionNumber(data.version) > versionNumber(floor.version) &&
-    data.issued > 0 && data.issued <= now && now < data.expires && data.expires - data.issued <= 7 * 86400000);
+    advances(data, floor) &&
+    data.issued > 0 && data.issued <= now && now < data.expires && data.expires - data.issued <= 180 * 86400000);
   requireValid(data.bytes > 0 && data.bytes <= maximum && typeof data.sha256 === "string" &&
     /^[0-9a-f]{64}$/.test(data.sha256) && trust.withdrawn instanceof Set && !trust.withdrawn.has(data.sha256));
   requireValid(typeof trust.repository === "string" && /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(trust.repository) &&
@@ -301,7 +311,7 @@ async function verifyPackageBytes({ data, trust, floor, source, clock, signal, s
   }
   checkTransfer();
   requireValid(Number.isSafeInteger(floor.sequence) && floor.sequence >= 0 && data.sequence > floor.sequence &&
-    versionNumber(data.version) > versionNumber(floor.version) &&
+    advances(data, floor) &&
     received === data.bytes && hash.digest("hex") === data.sha256);
   const report = Object.freeze({ identity: data.identity, publisher: data.publisher, architecture: data.architecture,
     version: data.version, sequence: data.sequence, sha256: data.sha256, bytes: data.bytes, expires: data.expires,
@@ -351,7 +361,7 @@ function checkPolicy(record, staging, policy, floor, now) {
     policy.withdrawn instanceof Set && !policy.withdrawn.has(record.sha256) &&
     floor.sequence === record.baseSequence && floor.version === record.baseVersion &&
     Number.isSafeInteger(floor.sequence) && floor.sequence >= 0 && record.sequence > floor.sequence &&
-    versionNumber(record.version) > versionNumber(floor.version));
+    advances(record, floor));
 }
 
 function matchInspection(record, inspection, policy, floor, now, staging) {
@@ -660,9 +670,9 @@ export function reviewDownloadPanel(html, review, copies, policy, floor, now) {
 
 // Browser-only, for the independently pinned release under review. Pass pins
 // from the reviewed website, never from the downloaded metadata. Fetch only
-// the exact same-origin record. Never fetch or run the installer here.
+// the pinned release API or same-origin record. Never run a package here.
 export async function bindInstallerCheck({ version, sequence, identity, publisher, root, recordSha256, metadataSha256,
-  format="msix", inventorySha256, archiveSha256 }) {
+  format="msix", inventorySha256, archiveSha256, archiveBytes, releaseApi=false }) {
   const portable = format === "portable-zip-v1";
   const filename = "PinHive-Connect-" + version + (portable ? "-portable-win-x64.zip" : "-win-x64.msix");
   const input = document.getElementById("installer-file");
@@ -698,8 +708,10 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
     if (!trustedPage() || (!portable && format !== "msix") ||
         !/^[0-9]{1,5}(?:\.[0-9]{1,5}){3}$/.test(version) ||
         ![root, recordSha256, metadataSha256].every(pin => typeof pin === "string" && /^[0-9a-f]{64}$/.test(pin))) throw Error();
-    const url = "https://pinhive.xyz/downloads/connect-v" + version + "/" + recordSha256 + ".json";
-    const response = await fetch(url, { mode:"same-origin", credentials:"omit", redirect:"error",
+    if (releaseApi && !portable) throw Error();
+    const url = releaseApi ? "https://api.github.com/repos/GeoffStengel/pin_hive/releases/tags/connect-v" + version :
+      "https://pinhive.xyz/downloads/connect-v" + version + "/" + recordSha256 + ".json";
+    const response = await fetch(url, { mode:releaseApi?"cors":"same-origin", credentials:"omit", redirect:"error",
       cache:"no-store", referrerPolicy:"no-referrer", signal:AbortSignal.timeout(8000) });
     if (response.status !== 200 || response.redirected || response.url !== url ||
         !/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.test(response.headers.get("content-type") ?? "") ||
@@ -708,7 +720,7 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
       throw Error();
     }
     const reader = response.body.getReader();
-    const raw = new Uint8Array(6144);
+    const raw = new Uint8Array(releaseApi ? 131072 : 6144);
     let used = 0;
     try {
       while (true) {
@@ -719,13 +731,25 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
         used += value.length;
       }
     } finally { void reader.cancel().catch(() => {}); }
-    const bytes = raw.subarray(0, used);
-    if (await digest(bytes) !== metadataSha256) throw Error();
+    let bytes = raw.subarray(0, used);
+    let githubAsset;
+    if (releaseApi) {
+      const release = JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(bytes));
+      const lines = release.body.split(/\r?\n/).filter(line=>line.startsWith("PinHive-Connect-Proof: "));
+      const assets = release.assets.filter(asset=>asset.name===filename);
+      if (release.tag_name!=="connect-v"+version || release.draft!==false || release.prerelease!==false ||
+        lines.length!==1 || assets.length!==1 || assets[0].state!=="uploaded") throw Error();
+      githubAsset=assets[0];
+      bytes=decode(lines[0].slice("PinHive-Connect-Proof: ".length));
+      if(bytes.length>6144)throw Error();
+    }
+    const exact = await digest(bytes) === metadataSha256;
+    if (!exact && !releaseApi) throw Error();
     const proof = JSON.parse(new TextDecoder("utf8", { fatal:true }).decode(bytes));
-    if (proof.recordSha256 !== recordSha256 || proof.record.length > 5464 ||
+    if ((exact && proof.recordSha256 !== recordSha256) || proof.record.length > 5464 ||
         proof.signature.length !== 88 || proof.spki.length !== 60) throw Error();
     const der = decode(proof.spki), record = decode(proof.record);
-    if (await digest(der) !== root || await digest(record) !== recordSha256) throw Error();
+    if (await digest(der) !== root || await digest(record) !== proof.recordSha256) throw Error();
     const key = await crypto.subtle.importKey("spki", der, "Ed25519", false, ["verify"]);
     if (!await crypto.subtle.verify("Ed25519", key, decode(proof.signature), record) || initial !== generation) throw Error();
     data = JSON.parse(new TextDecoder("utf8", {fatal:true}).decode(record));
@@ -736,19 +760,45 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
     if (!fresh() || !Number.isSafeInteger(data.expires) || !Number.isSafeInteger(data.issued) ||
       data.product !== "PinHive Connect" || data.channel !== "stable" || data.architecture !== "x64" ||
       data.identity !== identity || data.publisher !== publisher || data.version !== version ||
-      !Number.isSafeInteger(data.sequence) || data.sequence < 1 || data.sequence !== sequence ||
+      !Number.isSafeInteger(data.sequence) || data.sequence < 1 || (exact ? data.sequence !== sequence : data.sequence <= sequence) ||
       !Number.isSafeInteger(data.bytes) || data.bytes < 1 || data.bytes > 128 * 1024 * 1024 ||
-      !/^[a-f0-9]{64}$/.test(data.sha256) || data.expires - data.issued > 7 * 86400000 ||
+      !/^[a-f0-9]{64}$/.test(data.sha256) || data.expires - data.issued > 180 * 86400000 ||
       typeof data.version !== "string" || !/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){3}$/.test(data.version) ||
       data.version.split(".").some(part => +part > 65535) ||
       data.version.split(".").reduce((n, part) => n * 65536n + BigInt(part), 0n) <= (9n << 32n) + (38n << 16n) + 49n ||
       data.url !== "https://github.com/GeoffStengel/pin_hive/releases/download/connect-v" + data.version +
         "/" + filename) throw Error();
+    if (releaseApi) {
+      if (githubAsset.browser_download_url!==data.url || githubAsset.size!==data.bytes || data.bytes!==archiveBytes ||
+          (githubAsset.digest!=null && githubAsset.digest!=="sha256:"+archiveSha256)) throw Error();
+      // Only canonical publisher records can move the local high-water mark.
+      const fields=["product","channel","architecture","format","identity","publisher","version","sequence","issued",
+        "expires","bytes","sha256","inventorySha256","revoked","url"];
+      if (JSON.stringify(data,fields)!==new TextDecoder().decode(record) ||
+        (Object.hasOwn(data,"revoked") && data.revoked!==true) ||
+        JSON.stringify({spki:proof.spki,record:proof.record,signature:proof.signature,recordSha256:proof.recordSha256})+"\n"!==
+          new TextDecoder().decode(bytes)) throw Error();
+      const slot="pinhive.connect.stable";
+      const previous=JSON.parse(localStorage.getItem(slot) || "null");
+      const ordinal=v=>v.split(".").reduce((n,part)=>n*65536n+BigInt(part),0n);
+      if (previous && (ordinal(previous.version)>ordinal(version) || previous.sequence>data.sequence ||
+          (previous.sequence===data.sequence && previous.id!==proof.recordSha256) ||
+          (previous.version===version && (previous.hash!==archiveSha256 || previous.revoked)))) throw Error();
+      const saved=JSON.stringify({version,sequence:data.sequence,hash:archiveSha256,id:proof.recordSha256,revoked:!!data.revoked});
+      localStorage.setItem(slot,saved);
+      window.addEventListener("storage",event=>{if ((!event.key || event.key===slot) && event.newValue!==saved) clear();});
+      if (localStorage.getItem(slot)!==saved || data.revoked) throw Error();
+    }
+    if(data.revoked || !fresh())throw Error();
     link.href = data.url;
     link.removeAttribute("aria-disabled");
     input.disabled = false;
     output.textContent = "No file checked. Nothing is uploaded.";
-    expiry = setTimeout(clear, Math.max(0, data.expires - Date.now()));
+    function scheduleExpiry() {
+      if(!fresh()) return clear();
+      expiry=setTimeout(scheduleExpiry,Math.max(1,Math.min(86400000,data.expires-Date.now())));
+    }
+    scheduleExpiry();
   } catch { clear(); return; }
   const guard = event => {
     if (!fresh() || link.href !== data.url) { event.preventDefault(); clear(); }
@@ -767,7 +817,7 @@ export async function bindInstallerCheck({ version, sequence, identity, publishe
       if (await digest(await file.arrayBuffer()) !== expected || !fresh() || link.href !== data.url) throw Error();
       if (generation === current) {
         output.textContent = portable ?
-          "PinHive signature and ZIP match version " + data.version + ". Extract all files. Stop if Windows warns you." :
+          "PinHive signature and ZIP match version " + data.version + ". Extract all files. Windows may show Unknown publisher. Stop on a detection or block." :
           "Publisher signature and file bytes match version " + data.version +
           ". Check the Windows signature separately.";
       }
@@ -827,7 +877,7 @@ export function compareInstalledState(review, measured, policy, floor, now) {
   requireValid(actual.trustVerified === true && actual.consentReset === true &&
     actual.packageSha256 === record.sha256 && keys.every(key => actual[key] === captured[key]));
   return Object.freeze({ state: "installed-evidence-only",
-    proposedFloor: Object.freeze({ version: record.version, sequence: record.sequence }),
+    proposedFloor: Object.freeze({ version: record.version, sequence: record.sequence, sha256:record.sha256 }),
     installAuthorized: false, commitAuthorized: false, writeAuthorized: false });
 }
 /* END: Offline release metadata */
