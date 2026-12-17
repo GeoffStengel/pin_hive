@@ -3,24 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="color-scheme" content="dark">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://ipfs.io https://gateway.pinata.cloud https://*.ipfs.dweb.link; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.github.com/repos/GeoffStengel/pin_hive/releases/tags/connect-v0.9.41.57 https://ipfs.io https://gateway.pinata.cloud https://*.ipfs.dweb.link; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#0d1020">
   <meta name="description" content="Prepare signed IPFS pin requests, share community feeds, and volunteer storage.">
   <title>PinHive</title>
-  <script type="module" src="/r-0474e1ab51393c6bf97f1f757cc26147dc28180c61cc6f2a47858d5b424f31b8/start.js" integrity="sha256-bTOi/ngzuMSi8+2QuHhMMY1aIsN0jMitQlTNkMruGY0=" crossorigin="anonymous"></script>
+  <script type="module" src="/r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2/start.js" integrity="sha256-PDaAUx2NVqyDYU/onrh/GRjY/BtRPMJOh3uDLsK1jAE=" crossorigin="anonymous"></script>
 </head>
 <body bgcolor="#0d1020" text="#f0f4ff">
   <noscript>Open pinhive.xyz directly with JavaScript enabled. Do not sign anything here.</noscript>
-  <template id="pinhive-shell" data-revision="r-0474e1ab51393c6bf97f1f757cc26147dc28180c61cc6f2a47858d5b424f31b8">
+  <template id="pinhive-shell" data-revision="r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2">
   <div class="app-frame">
     <a class="button button-primary skip-link" href="#main-content">Skip to content</a>
     <!-- START: Persistent application frame -->
     <header class="app-header">
       <a class="brand" href="#pin" aria-label="PinHive home">
         <span class="brand-name">
-          <img src="/r-0474e1ab51393c6bf97f1f757cc26147dc28180c61cc6f2a47858d5b424f31b8/logo.png" alt="" width="30" height="30">
+          <img src="/r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2/logo.png" alt="" width="30" height="30">
           <span>Pin<span class="brand-accent">Hive</span></span>
         </span>
         <small class="brand-tagline">Explore &amp; preserve IPFS content</small>
@@ -726,13 +726,13 @@
             <a href="#explore">Check publications in Explore</a>
           </section>
           <section class="community-preserve" aria-labelledby="community-preserve-heading">
-            <img src="/r-0474e1ab51393c6bf97f1f757cc26147dc28180c61cc6f2a47858d5b424f31b8/logo.png" alt="" width="32" height="32">
+            <img src="/r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2/logo.png" alt="" width="32" height="32">
             <div>
               <h2 id="community-preserve-heading">Preserve PinHive</h2>
               <p class="record-note muted-note">Keep a copy of PinHive on your IPFS node to help others find it. Volunteering is wallet-free.</p>
               <dl class="preserve-facts">
                 <div><dt>Release</dt><dd id="preserve-version"></dd></div>
-                <div><dt>App size</dt><dd id="preserve-size" data-release-bytes="0000000000796254">—</dd></div>
+                <div><dt>App size</dt><dd id="preserve-size" data-release-bytes="0000000000803541">—</dd></div>
                 <div><dt>Independent copies</dt><dd aria-label="Unavailable">—</dd></div>
               </dl>
               <p id="preserve-status" class="record-note muted-note">Verified release CID pending. Copying and pinning become available after the CID is approved.</p>
@@ -1093,19 +1093,23 @@
            aria-label="Download IPFS Desktop (opens in a new tab)">Download IPFS Desktop<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2h5v5M14 2 7 9M7 3H2v11h11V9"/></svg></a>
       </section>
       <section class="download-entry" aria-labelledby="connect-download-name">
-        <h3 id="connect-download-name"><img src="/r-0474e1ab51393c6bf97f1f757cc26147dc28180c61cc6f2a47858d5b424f31b8/logo.png" alt="" width="24" height="24">PinHive Connect</h3>
-        <p>Windows 11 x64 · Private test build 0.9.38.49 · Installer size pending verification.</p>
-        <p id="connect-availability"><strong>No public installer yet.</strong> IPFS Desktop releases are available independently. No version is approved for public use with Connect yet.</p>
-        <button type="button" class="button button-outline" id="download-connect" aria-describedby="connect-availability" disabled>Download for Windows · Unavailable</button>
+        <h3 id="connect-download-name"><img src="/r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2/logo.png" alt="" width="24" height="24">PinHive Connect</h3>
+        <p>Windows 11 x64 · Portable ZIP · 0.9.41.57 · 39.2 MiB</p>
+        <p id="connect-availability">PinHive authenticates this ZIP with Ed25519. The application has no Windows publisher signature.</p>
+        <a class="button button-outline" id="download-connect" aria-describedby="connect-availability" aria-disabled="true" rel="noopener noreferrer" referrerpolicy="no-referrer">Download for Windows</a>
+        <label>Verify the downloaded ZIP locally <input id="installer-file" disabled type="file" accept=".zip"></label>
+        <p role="status" id="installer-check">Checking release details…</p>
         <details class="help-topic">
-          <summary>Installation and verification</summary>
+          <summary>Extract and connect</summary>
           <ol>
-            <li>When Connect is available, check the supported IPFS Desktop version here before installing.</li>
-            <li>Compare the installer’s publisher, version and SHA-256 checksum with the signed release details. Stop if anything differs or Windows cannot verify the publisher.</li>
-            <li>Start IPFS Desktop. Install Connect and open it from Windows Start. Connect includes its runtime.</li>
-            <li>Choose Set up my node. Copy your public Peer ID from IPFS Desktop → Status. Confirm the match in Connect and choose Verify my node. Never share a key or recovery phrase.</li>
-            <li>Review local read access. Choose Connect to PinHive. Compare the new tab’s address and code with Connect before approving. Reject unexpected requests.</li>
+            <li>Check the ZIP above. Windows may show Unknown publisher. Stop on a mismatch, malware alert or security block. Keep protection enabled.</li>
+            <li>Choose Extract All into a new folder. Open PinHiveConnect.exe there. Keep the runtime and all other files together.</li>
+            <li>Start IPFS Desktop. In Connect, select Set up my node and compare the public Peer ID with Desktop → Status.</li>
+            <li>Choose Verify my node, review access, then choose Connect to PinHive. Compare the browser address and code before approving.</li>
+            <li>To remove the app, exit Connect and delete the extracted folder. This leaves node data, pins and protected history intact.</li>
           </ol>
+          <p>ZIP SHA-256 <code>acf714a8<wbr>7127cff4<wbr>3df1cb12<wbr>7defc4cf<wbr>6c39e4b0<wbr>cd3a15d5<wbr>3361e989<wbr>5000494d</code></p>
+          <p>PinHive release key SHA-256 <code>1d94f742<wbr>f5961b08<wbr>618006c1<wbr>d2e76f12<wbr>083ea96a<wbr>60b98ad1<wbr>3b848f53<wbr>24e8e37a</code></p>
         </details>
       </section>
     </details>
