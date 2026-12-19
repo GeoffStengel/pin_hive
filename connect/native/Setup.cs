@@ -155,13 +155,14 @@ public sealed partial class LocalWindow {
     int pid,port;
     try{
 #if QUALIFICATION
-      if(SyntheticDetection!=null)ready=SyntheticDetection();
+      if(SyntheticDetection!=null){ready=SyntheticDetection();if(!ready)reason="offline";}
       else
 #endif
       ready=Desktop.RequireOwner(out pid,out port)!=0;
     }catch(Unavailable error){reason=error.Message;}
     detected=ready;detectedAt=DateTime.UtcNow;
-    Hint.Text=ready?"IPFS Desktop found · Verify your node":"○   Desktop RPC · Unavailable";
+    Hint.Text=ready?"IPFS Desktop found · Verify your node":
+      reason=="offline"?"○   IPFS Desktop · Not detected":"○   Desktop RPC · Unavailable";
     Hint.ForeColor=ready?lime:inactive;
     Preview.Text=ready?"Check the Peer ID in IPFS Desktop before approving access. Guest browsing shares no node data.":
       DiscoveryMessage(reason);
@@ -174,7 +175,7 @@ public sealed partial class LocalWindow {
 #endif
     Home.Visible=BackHome.Visible=false;activity=false;selecting=true;identity=choose;resetting=choose&&expected.Length!=0;
     ClearInput();setup.Visible=true;setup.BringToFront();card.Visible=stats.Visible=card.Enabled=stats.Enabled=false;
-    sectionTitle.Text=!choose?"Getting started":resetting?"Settings  ·  v"+BuildVersion:"Node setup";
+    sectionTitle.Text=!choose?"Getting started":resetting?"Settings":"Node setup";
     Heading.Text=!choose?"Welcome":resetting?"My node":"Check your node ID";
     Intro.Text=!choose?"Check your IPFS node without a wallet. You decide what a PinHive tab can read.":
       resetting?(blocked?"Node changed. Check its ID before forgetting this node.":
@@ -336,7 +337,7 @@ public sealed partial class LocalWindow {
   }
   void PaintWebsite(){
     bool connected=website!=null&&website.Connected;
-    ResourceMode.Text=connected?"Authorized":"Not authorized";
+    ResourceMode.Text=connected?"✓  Authorized":"Not authorized";
     ResourceMode.ForeColor=connected?lime:inactive;
     if(connected){
       Guide.Text=website.SnapshotRecent?"Keep Connect open. Your approved tab refreshes readings automatically.":
@@ -440,7 +441,7 @@ public sealed partial class LocalWindow {
       else ShowSetup(true);
     };
 #endif
-    Settings=ActionButton(this,"⚙",426,8,42);
+    Settings=ActionButton(workspace,"⚙",426,8,42);
     Settings.Height=40;
     Settings.ForeColor=historical;
     Settings.BackColor=surface;
@@ -484,7 +485,7 @@ public sealed partial class LocalWindow {
     Availability.ForeColor=detected==true&&!checking?(recent?lime:historical):inactive;
     Verified.Text=checking?"Checking…":blocked?"Review needed":recent?
       ("✓  Kubo "+IdentityResult.Version+(BuildIdentity.LegacyKubo(IdentityResult.Version)?" · Legacy":" · Verified")):
-      MatchedAt.HasValue?"Earlier match":"○  Not verified";
+      VerifiedSession?"✓  Earlier match":MatchedAt.HasValue?"Earlier match":"○  Not verified";
     Verified.ForeColor=checking?historical:blocked?error:recent?lime:MatchedAt.HasValue?historical:inactive;
     ResourceMode.Text="Disconnected";ResourceMode.ForeColor=muted;
     When.Text=checking?"Checking your node ID locally…":MatchedAt.HasValue?
@@ -596,7 +597,7 @@ public sealed partial class LocalWindow {
             // Retain the cumulative observation deadline across both probes.
             elapsed.Stop();
             try{
-              if(!ApproveEnrolledRead(check,stock?check.OwnerStamp:0))throw new Unavailable(stock?"read-declined":"access");
+              if(!await ApproveEnrolledRead(check,stock?check.OwnerStamp:0))throw new Unavailable(stock?"read-declined":"access");
             }finally{elapsed.Start();}
           }
           if(closing||Failure!=null||Current!=check){ClearAccess();throw new OperationCanceledException();}
@@ -614,8 +615,11 @@ public sealed partial class LocalWindow {
               var decision=System.Diagnostics.Stopwatch.StartNew();
               elapsed.Stop();
               try{
-                initialize=ConfirmRecovery("First use of Connect storage for this node?\n\n"+expected+
-                  "\n\nChoose Yes only if this node has never used Connect storage. This creates protected allowance and recovery records. If unsure or records were lost, choose No and use Settings → Recovery.");
+                initialize=await ConfirmNodeSetup("Protected history","Create protected history?",
+                  "Connect can create protected records for this node’s allowances and recovery. Choose Yes only if this node has never used Connect storage.",expected,
+                  "Used Connect storage before?",
+                  "If records were lost or you’re unsure, choose No and open Settings → Recovery. You can continue without creating new records.",
+                  "Yes, create records",true);
               }finally{elapsed.Start();}
               if(closing||!Visible||blocked||Failure!=null||Current!=check||decision.ElapsedMilliseconds>=90000||
                  Desktop.Owner()!=result.OwnerStamp||!ReferenceEquals(grant,ApprovedRead(result.OwnerStamp)))

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Reflection;
@@ -56,7 +57,7 @@ public sealed partial class LocalWindow:Form {
   }
   internal Panel Block(int y,int height) {
     var p=new Panel {Location=new Point(20,y),Size=new Size(448,height),BackColor=surface};
-    Controls.Add(p);return p;
+    workspace.Controls.Add(p);return p;
   }
   internal Button ActionButton(Control container,string text,int x,int y,int width,bool primary=false) {
     var b=new PilotButton {Text=text,AccessibleName=text,Location=new Point(x,y),Size=new Size(width,36),
@@ -65,30 +66,140 @@ public sealed partial class LocalWindow:Form {
     b.FlatAppearance.BorderSize=1;b.FlatAppearance.BorderColor=primary?lime:ColorOf("365556");
     container.Controls.Add(b);return b;
   }
+  /* START: In-window reviews. Keep the underlying workspace alive but inaccessible. */
+  static readonly Size LayoutSize=new Size(488,548);
+  readonly Panel workspace=new Panel{Dock=DockStyle.Fill};
+  ReviewPage activeReview;
+
+  internal sealed class ReviewPage:Panel {
+    internal ReviewPage Previous;
+    internal readonly TaskCompletionSource<DialogResult> Decision=new TaskCompletionSource<DialogResult>();
+    internal void Finish(DialogResult result){Decision.TrySetResult(result);}
+  }
+
+  void AddVersionLabel(Control container){
+    TextAt(container,"v"+BuildVersion,180,495,128,36,9.5f,muted).TextAlign=ContentAlignment.MiddleCenter;
+  }
+
+  internal Button ReviewDecision(ReviewPage page,string text,bool primary=false){
+    return ActionButton(page,text,primary?318:20,495,150,primary);
+  }
+
+  internal ReviewPage Review(string title){
+    var page=new ReviewPage{Size=LayoutSize,BackColor=surface,ForeColor=paper,AccessibleName=title};
+    page.Controls.Add(new PictureBox{Image=Logo,SizeMode=PictureBoxSizeMode.Zoom,Bounds=new Rectangle(20,10,36,36)});
+    TextAt(page,title,66,8,402,40,12,historical,true);
+    AddVersionLabel(page);
+    return page;
+  }
+
+  // Controls built after the form first appears miss its initial DPI scaling.
+  internal void ScaleToWindow(Control content){
+    float scale=(float)ClientSize.Width/LayoutSize.Width;
+    if(scale!=1f)content.Scale(new SizeF(scale,scale));
+  }
+
+  internal async Task<DialogResult> ShowReview(ReviewPage page,Button cancel,Button accept,
+      ReviewPage parent=null,Button alternative=null){
+    if(closing||!Visible||activeReview!=parent)return DialogResult.Cancel;
+    var previous=ActiveControl;
+    var background=(Panel)parent??workspace;
+    page.Previous=parent;
+    activeReview=page;
+    try{
+      cancel.Click+=(s,e)=>page.Finish(DialogResult.Cancel);
+      accept.Click+=(s,e)=>page.Finish(DialogResult.OK);
+      if(alternative!=null)alternative.Click+=(s,e)=>page.Finish(DialogResult.Yes);
+      ScaleToWindow(page);
+      page.Dock=DockStyle.Fill;
+      Controls.Add(page);
+      page.BringToFront();
+      background.Enabled=false;
+      cancel.Focus();
+      var result=await page.Decision.Task;
+      return closing||!Visible||WindowState==FormWindowState.Minimized?DialogResult.Cancel:result;
+    }finally{
+      activeReview=parent;
+      Controls.Remove(page);
+      background.Enabled=true;
+      if(!closing&&previous!=null&&previous.CanFocus)previous.Focus();
+    }
+  }
+
+  protected override bool ProcessDialogKey(Keys key){
+    if(activeReview!=null&&key==Keys.Escape){
+      activeReview.Finish(DialogResult.Cancel);
+      return true;
+    }
+    return base.ProcessDialogKey(key);
+  }
+
+#if WEBSITE_TRIAL
+  async Task<bool> ConfirmNodeSetup(string title,string question,string summary,string node,
+      string detailTitle,string detail,string action,bool warning=false){
+    if(!Observation.IsFingerprint(node))return false;
+    using(var page=Review(title)){
+      page.BackColor=dark;
+      var panel=new Panel{Bounds=new Rectangle(20,56,448,426),BackColor=surface};
+      page.Controls.Add(panel);
+      TextAt(panel,question,19,15,412,42,16,paper,true);
+      TextAt(panel,summary,20,62,408,65,10.5f,muted).TextAlign=ContentAlignment.TopLeft;
+
+      var fingerprint=new Panel{Bounds=new Rectangle(20,135,406,87),BackColor=raised};
+      panel.Controls.Add(fingerprint);
+      TextAt(fingerprint,"Node fingerprint",14,6,370,25,10,historical,true);
+      var value=TextAt(fingerprint,node.Substring(0,32)+"\r\n"+node.Substring(32),14,32,376,46,10,paper);
+      value.Font=new Font("Consolas",11);
+      value.AccessibleName="Node fingerprint "+node;
+
+      TextAt(panel,detailTitle,20,236,408,28,10,warning?amber:paper,true);
+      TextAt(panel,detail,20,268,408,96,10,muted).TextAlign=ContentAlignment.TopLeft;
+      var decline=ActionButton(panel,"No",20,374,190);
+      var approve=ActionButton(panel,action,224,374,202,true);
+      decline.TabIndex=0;approve.TabIndex=1;
+      var exit=ActionButton(page,"Exit",385,495,83);
+      exit.Click+=(s,e)=>Close();
+      return await ShowReview(page,decline,approve)==DialogResult.OK;
+    }
+  }
+#endif
+
+  internal async Task<bool> ConfirmReview(string title,string text,ReviewPage parent=null,bool notice=false){
+    using(var page=Review(title)){
+      TextAt(page,text,20,78,448,380,10.5f,paper).TextAlign=ContentAlignment.TopLeft;
+      var decline=ReviewDecision(page,notice?"Back":"No");
+      var accept=ReviewDecision(page,"Yes",true);
+      accept.Visible=!notice;
+      return await ShowReview(page,decline,accept,parent)==DialogResult.OK;
+    }
+  }
+  /* END: In-window reviews */
+
   public LocalWindow() {
 #if PIN_LAB && QUALIFICATION
     SyntheticDetection=()=>false;
 #endif
     Text="PinHive Connect";BackColor=dark;ForeColor=paper;
     AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
-    ClientSize=new Size(488,548);FormBorderStyle=FormBorderStyle.FixedDialog;
+    ClientSize=LayoutSize;FormBorderStyle=FormBorderStyle.FixedDialog;
     StartPosition=FormStartPosition.CenterScreen;MaximizeBox=false;
+    Controls.Add(workspace);
     using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
     using(var img=Image.FromStream(stream)) {
       Logo=new Bitmap(img);
       IntPtr raw=Logo.GetHicon();
       try{using(var ico=Icon.FromHandle(raw))appIcon=(Icon)ico.Clone();}finally{DestroyIcon(raw);}
       Icon=appIcon;
-      Controls.Add(new PictureBox {Image=Logo,SizeMode=PictureBoxSizeMode.Zoom,Bounds=new Rectangle(20,10,36,36)});
+      workspace.Controls.Add(new PictureBox {Image=Logo,SizeMode=PictureBoxSizeMode.Zoom,Bounds=new Rectangle(20,10,36,36)});
     }
-    sectionTitle=TextAt(this,"Getting started",66,8,344,40,12,historical,true);
+    sectionTitle=TextAt(workspace,"Getting started",66,8,344,40,12,historical,true);
 
     card=Block(56,188);
     TextAt(card,"Node activity",16,8,193,32,13,paper,true);
     State=TextAt(card,"Not checked",191,9,239,30,10,muted,true);
     State.TextAlign=ContentAlignment.MiddleRight;
     Binding=TextAt(card,"Count the content roots pinned on this node. A pinned folder counts as one root.",16,77,418,52,9.5f,muted);
-    ChangeNode=BackHome=ActionButton(this,"Back to My node",20,495,205);
+    ChangeNode=BackHome=ActionButton(workspace,"Back to My node",20,495,150);
     BackHome.Click+=(s,e)=>Dashboard();
     Inventory=new CheckBox{Bounds=new Rectangle(16,44,418,30),Font=new Font("Segoe UI",10),Text="Include pinned content count",TabIndex=1};
     card.Controls.Add(Inventory);
@@ -102,9 +213,9 @@ public sealed partial class LocalWindow:Form {
     Version=Metric(stats,"Kubo version",38);Roots=Metric(stats,"Pinned roots",63);
     Incoming=Metric(stats,"Received",88);Outgoing=Metric(stats,"Sent",113);Total=Metric(stats,"Combined traffic",138);
     Total.ForeColor=lime;
-    Note=TextAt(this,"",22,430,448,58,10,muted);
-    TextAt(this,"v"+BuildVersion,228,495,154,36,9.5f,muted).TextAlign=ContentAlignment.MiddleCenter;
-    var quit=ActionButton(this,"Exit",385,495,83);
+    Note=TextAt(workspace,"",22,430,448,58,10,muted);
+    AddVersionLabel(workspace);
+    var quit=ActionButton(workspace,"Exit",385,495,83);
     card.TabIndex=0;quit.TabIndex=2;
     ChangeNode.TabIndex=0;
     StartCheck.Click+=(s,e)=>BeginCheck();
@@ -118,7 +229,9 @@ public sealed partial class LocalWindow:Form {
     quit.Click+=(s,e)=>Close();
     heartbeat.Tick+=(s,e)=>PaintState();
     FormClosing+=(s,e)=>{
-      closing=true;heartbeat.Stop();ageTimer.Stop();
+      closing=true;
+      for(var page=activeReview;page!=null;page=page.Previous)page.Finish(DialogResult.Cancel);
+      heartbeat.Stop();ageTimer.Stop();
 #if WEBSITE_TRIAL
       EndWebsite();
 #endif
@@ -180,7 +293,7 @@ public sealed partial class LocalWindow:Form {
   }
   internal static string DiscoveryMessage(string reason){
     switch(reason){
-      case "offline":return "Open IPFS Desktop, wait for startup and check again.";
+      case "offline":return "Open IPFS Desktop, wait for startup and check again. You can also browse as a guest.";
       case "rpc-address":return "The Kubo API address is invalid or unsupported. Only IPv4 loopback RPC on 127.0.0.1 is supported.";
       case "rpc-path":return "The local Kubo API file could not be read safely. Check the repository location and access.";
       case "rpc-missing":return "Desktop is open but its loopback RPC is not listening. Wait for the daemon to start and check again.";

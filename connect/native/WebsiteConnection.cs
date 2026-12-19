@@ -6,6 +6,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
+using System.Threading.Tasks;
 
 /* START: Website authorization inside the native window */
 sealed partial class WebsiteConnection : IDisposable {
@@ -72,6 +73,7 @@ sealed partial class WebsiteConnection : IDisposable {
     timer.Tick+=(s,e)=>Tick();
 #endif
     matched.CheckedChanged+=(s,e)=>RefreshApproval();
+    owner.ScaleToWindow(View);
   }
 
   CheckBox ShareOption(string label,int top){
@@ -110,7 +112,7 @@ sealed partial class WebsiteConnection : IDisposable {
     }catch{owner.WebsiteEnded(this,"Browser unavailable. Use Copy guest address to open PinHive manually.");}
   }
 
-  internal void Launch(){
+  internal async void Launch(){
     guestWhenReady=false;
     if(phase==Phase.Starting){
       connectWhenReady=true;
@@ -127,7 +129,7 @@ sealed partial class WebsiteConnection : IDisposable {
       owner.WebsiteEnded(this,"IPFS Desktop changed or stopped. Check the node identity in Settings.");
       return;
     }
-    if(!StartOwner())return;
+    if(!await StartOwner()||phase!=Phase.Idle)return;
     phase=Phase.Launching;
     status.Text="Preparing a one-time browser connection…";
     lifetime.Restart();
@@ -244,38 +246,36 @@ sealed partial class WebsiteConnection : IDisposable {
 
   bool reviewingOperation;
   // An expired native question must not remain actionable after the browser stops waiting.
-  // The caller rechecks the complete scope and node after the modal loop returns.
-  bool AskOperation(string detail,Stopwatch elapsed,long generation){
-    using(var question=new Form {Text="PinHive Connect",StartPosition=FormStartPosition.CenterParent,
-      FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,
-      Font=SystemFonts.MessageBoxFont,ClientSize=new Size(476,366),AutoScaleMode=AutoScaleMode.Font})
+  // The caller rechecks the complete scope and node after the review returns.
+  async Task<bool> AskOperation(string detail,Stopwatch elapsed,long generation){
+    using(var question=owner.Review("Review request"))
     using(var clock=new Timer {Interval=200}){
       var body=new TextBox {ReadOnly=true,Multiline=true,WordWrap=true,ScrollBars=ScrollBars.Vertical,
-        Text=detail.Replace("\n","\r\n"),Bounds=new Rectangle(12,12,452,296),TabStop=false,
-        BackColor=SystemColors.Window,AccessibleName="Review this request"};
-      var remaining=new Label {Bounds=new Rectangle(12,320,220,32),TextAlign=ContentAlignment.MiddleLeft};
-      var decline=new Button {Text="No",Bounds=new Rectangle(360,320,104,32),DialogResult=DialogResult.No,TabIndex=0};
-      var accept=new Button {Text="Yes",Bounds=new Rectangle(246,320,104,32),DialogResult=DialogResult.Yes,Enabled=false,TabIndex=1};
-      question.Controls.AddRange(new Control[]{body,remaining,decline,accept});
-      question.CancelButton=decline;
-      question.ActiveControl=decline;
+        Text=detail.Replace("\n","\r\n"),Bounds=new Rectangle(20,64,448,352),
+        BackColor=owner.raised,ForeColor=owner.paper,Font=new Font("Segoe UI",10),
+        AccessibleName="Review this request",TabIndex=2};
+      question.Controls.Add(body);
+      var remaining=owner.TextAt(question,"",20,424,448,36,10,owner.historical);
+      var decline=owner.ReviewDecision(question,"No");
+      var accept=owner.ReviewDecision(question,"Yes",true);
+      decline.TabIndex=0;accept.TabIndex=1;accept.Enabled=false;
       EventHandler update=(s,e)=>{
         long left=30000-elapsed.ElapsedMilliseconds;
         if(left<=0||!Connected||!SnapshotRecent||generation!=consentGeneration||owner.IsDisposed||
            !owner.Visible||owner.WindowState==FormWindowState.Minimized){
           accept.Enabled=false;
-          question.DialogResult=DialogResult.No;
+          question.Finish(DialogResult.Cancel);
           return;
         }
         remaining.Text="Review time left · "+((left+999)/1000)+" s";
         accept.Enabled=elapsed.ElapsedMilliseconds>=1000;
       };
-      question.Shown+=update;
+      update(null,EventArgs.Empty);
       clock.Tick+=update;
       owner.DrawApprovalAttention();
       try{
         clock.Start();
-        return question.ShowDialog(owner)==DialogResult.Yes;
+        return await owner.ShowReview(question,decline,accept)==DialogResult.OK;
       }finally{
         clock.Stop();
         owner.ClearApprovalAttention();
@@ -283,7 +283,7 @@ sealed partial class WebsiteConnection : IDisposable {
     }
   }
 
-  void ReviewOperation(string[] fields){
+  async void ReviewOperation(string[] fields){
     // Fixed machine vocabulary only. Do not show publisher text, HTML, paths
     // or URLs received from a site. A read approval never authorizes a pin.
     if(fields.Length!=12||!Token(fields[3],64)||!Token(fields[5],64)||reviewingOperation||
@@ -346,7 +346,7 @@ sealed partial class WebsiteConnection : IDisposable {
           ReadbackMode(fields[4])?"Only a cached recursive pin will be checked. No retrieval, new pin, publication or credit.":
           fields[4]=="view-cache"?"Only cached data is requested. No network retrieval or pinning.":
           "Overall IPFS activity is informational. It does not consume PinHive allowances.");
-        yes=AskOperation(detail,elapsed,generation);
+        yes=await AskOperation(detail,elapsed,generation);
       }finally{reviewingOperation=false;}
       yes=yes&&generation==consentGeneration&&elapsed.ElapsedMilliseconds>=1000&&elapsed.ElapsedMilliseconds<30000&&
         SnapshotRecent&&OwnerMatches()&&owner.MatchesOperationNode(this,fields[5])&&

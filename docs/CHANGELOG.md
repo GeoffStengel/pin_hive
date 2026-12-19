@@ -2,6 +2,10 @@
 
 All notable project changes are documented here.
 
+## PinHive Connect in-window reviews · 19 December 2026
+
+Connect now displays the running version at the bottom center throughout setup, reviews and the dashboard. Moved Connect’s consent prompts, operation reviews, resource settings and recovery steps into its main window. Session read access and Protected history use the Welcome layout and show the complete node fingerprint. The pairing screen now scales with the setup card. My node marks an earlier identity match during a verified session and shows a checkmark for authorized website access. Escape declines the current request. Windows still handles recovery file selection and startup failures. This source change is pending packaging.
+
 ## IPFS Desktop settings · 19 December 2026
 
 - Show connection status and available actions above the IPFS Desktop download card.

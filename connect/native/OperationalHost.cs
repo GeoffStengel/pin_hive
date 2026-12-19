@@ -74,7 +74,7 @@ sealed partial class WebsiteConnection {
       fields[10]==stageBytes.ToString(CultureInfo.InvariantCulture)&&fields[11]==stageBlocks.ToString(CultureInfo.InvariantCulture);
   }
 
-  bool StartOwner(){
+  async Task<bool> StartOwner(){
     if(!BuildIdentity.Operational)return true;
     EndOwner();
     try{
@@ -84,13 +84,10 @@ sealed partial class WebsiteConnection {
       long stamp=ownerStamp;
       var grant=owner.ApprovedRead(stamp);
       if(!SnapshotRecent||!OwnerMatches()||!owner.Visible||
-         System.Windows.Forms.MessageBox.Show(owner,
+         !await owner.ConfirmReview("Private testing",
            "Development build · Use only a disposable test node and test wallet.\n\n"+
            owner.OperationFingerprint+"\n\nAllow testing on this node for this connection? "+
-           "Wallet checks can send a public address to PublicNode and dRPC. Retrieval and permanent storage still require separate decisions.",
-           "PinHive Connect · Private testing",System.Windows.Forms.MessageBoxButtons.YesNo,
-           System.Windows.Forms.MessageBoxIcon.Warning,System.Windows.Forms.MessageBoxDefaultButton.Button2)
-             !=System.Windows.Forms.DialogResult.Yes||
+           "Wallet checks can send a public address to PublicNode and dRPC. Retrieval and permanent storage still require separate decisions.")||
          !owner.Visible||!SnapshotRecent||!OwnerMatches()||stamp!=ownerStamp||
          !ReferenceEquals(grant,owner.ApprovedRead(stamp))||phase!=Phase.Idle)
         throw new InvalidDataException();
@@ -100,10 +97,10 @@ sealed partial class WebsiteConnection {
 #endif
       if(!SnapshotRecent||!access.Current)throw new InvalidDataException();
       if(!access.Continuous){
-        System.Windows.Forms.MessageBox.Show(owner,
-          "Protected history is unavailable. You can still share status. For saved monitoring, disconnect and open Settings → Recovery.",
-          "PinHive Connect");
-        if(!SnapshotRecent||access==null||!access.Current)throw new InvalidDataException();
+        await owner.ConfirmReview("Protected history",
+          "Protected history is unavailable. You can still share status. For saved monitoring, disconnect and open Settings → Recovery.",notice:true);
+        if(!owner.CanApproveWebsite(this)||phase!=Phase.Idle||!SnapshotRecent||access==null||!access.Current)
+          throw new InvalidDataException();
       }
       Send("owner "+access.Node+" "+access.Epoch.ToString(CultureInfo.InvariantCulture)+" "+access.Capabilities);
       return true;
@@ -551,7 +548,7 @@ public sealed partial class LocalWindow {
       age.IsRunning&&age.Elapsed.TotalSeconds<90&&
       IdentityResult.OwnerStamp==stamp&&stamp!=0&&Desktop.Owner()==stamp;
   }
-  void ReviewRecovery(){
+  async void ReviewRecovery(){
     string node=expected;
     long stamp=IdentityResult==null?0:IdentityResult.OwnerStamp;
     try{
@@ -563,62 +560,54 @@ public sealed partial class LocalWindow {
       readAccess.Require(node,stamp);
       var store=new PrivateStorage(node);
       bool ready=store.Ready(),blank=!ready&&store.Blank();
-      using(var dialog=new System.Windows.Forms.Form{Text="PinHive Connect · Recovery",
-        ClientSize=new System.Drawing.Size(530,202),FormBorderStyle=System.Windows.Forms.FormBorderStyle.FixedDialog,
-        MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false,StartPosition=System.Windows.Forms.FormStartPosition.CenterParent,
-        BackColor=raised,ForeColor=paper}){
+      using(var dialog=Review("Recovery")){
         TextAt(dialog,
           (ready?"Protected history is available. Export a fresh copy after changes. Review held transfers in Resources. Keep uncertain pin records for independent review.":
           blank?"No local history found. Restore your latest backup. Start only if you independently confirmed this node has never used Connect storage.":
           "History is incomplete. Only matching missing files can be restored. Preserve conflicts for review. Pinning stays blocked.")+
-          "\n\nRecovery covers pin records, allowances and activity. It never retries or gives credit.",16,12,498,120,10,paper);
-        var transfer=ActionButton(dialog,ready?"Export encrypted copy":"Restore encrypted copy",16,144,230);
-        var start=ActionButton(dialog,"Confirm first use",260,144,245);
+          "\n\nRecovery covers pin records, allowances and activity. It never retries or gives credit.",20,74,448,208,10,paper);
+        var transfer=ActionButton(dialog,ready?"Export encrypted copy":"Restore encrypted copy",20,312,448);
+        var start=ActionButton(dialog,"Confirm first use",20,366,448);
         start.Visible=blank;
-        transfer.DialogResult=System.Windows.Forms.DialogResult.OK;
-        start.DialogResult=System.Windows.Forms.DialogResult.Yes;
-        var choice=dialog.ShowDialog(this);
+        var cancel=ActionButton(dialog,"Cancel",20,444,206);
+        var choice=await ShowReview(dialog,cancel,transfer,alternative:start);
         if(choice==System.Windows.Forms.DialogResult.Yes&&blank){
-          if(!ConfirmRecovery("Only for a new node with no previous Connect operations. If any files were lost, cancel and restore instead.\n\nI independently verified first use for node "+node+". Initialize protected history?"))return;
+          if(!await ConfirmRecovery("Only for a new node with no previous Connect operations. If any files were lost, cancel and restore instead.\n\nI independently verified first use for node "+node+". Initialize protected history?"))return;
           if(!CanRecover(node,stamp))throw new InvalidDataException();
           readAccess.Require(node,stamp);
           store.Initialize();
           settingFeedback.Text="History initialized. Verify and connect again.";
         }else if(choice==System.Windows.Forms.DialogResult.OK){
-          TransferHistory(store,node,stamp,ready);
+          await TransferHistory(store,node,stamp,ready);
         }
       }
     }catch{
       settingFeedback.Text="Recovery stopped. Preserve the existing records.";
-      System.Windows.Forms.MessageBox.Show(this,"Check the node, recovery key, destination and surviving evidence. A conflicting or interrupted record needs independent review. Never delete records to retry.","PinHive Connect");
+      if(!closing)await ConfirmReview("Recovery","Check the node, recovery key, destination and surviving evidence. A conflicting or interrupted record needs independent review. Never delete records to retry.",notice:true);
     }
   }
-  bool ConfirmRecovery(string text){
-    return System.Windows.Forms.MessageBox.Show(this,text,"PinHive Connect",System.Windows.Forms.MessageBoxButtons.YesNo,
-      System.Windows.Forms.MessageBoxIcon.Warning,System.Windows.Forms.MessageBoxDefaultButton.Button2)==System.Windows.Forms.DialogResult.Yes;
+  Task<bool> ConfirmRecovery(string text){
+    return ConfirmReview("Protected history",text);
   }
-  void TransferHistory(PrivateStorage store,string node,long stamp,bool save){
+  async Task TransferHistory(PrivateStorage store,string node,long stamp,bool save){
     using(System.Windows.Forms.FileDialog picker=save?(System.Windows.Forms.FileDialog)new System.Windows.Forms.SaveFileDialog():
       new System.Windows.Forms.OpenFileDialog{Multiselect=false,CheckFileExists=true}){
       picker.DefaultExt="phrecovery";picker.Filter="PinHive recovery (*.phrecovery)|*.phrecovery";
       picker.RestoreDirectory=true;picker.DereferenceLinks=false;
       if(picker.ShowDialog(this)!=System.Windows.Forms.DialogResult.OK)return;
-      if(!save&&!ConfirmRecovery("Restore only your independently retained latest copy for "+node+"? A complete local loss can hide rollback. Cancel if later operations may exist or freshness is uncertain."))return;
+      if(!save&&!await ConfirmRecovery("Restore only your independently retained latest copy for "+node+"? A complete local loss can hide rollback. Cancel if later operations may exist or freshness is uncertain."))return;
       byte[] key=save?RecoveryArchive.Random(32):null;
       try{
-        using(var dialog=new System.Windows.Forms.Form{Text="PinHive Connect · Recovery key",
-          ClientSize=new System.Drawing.Size(550,232),FormBorderStyle=System.Windows.Forms.FormBorderStyle.FixedDialog,
-          MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false,StartPosition=System.Windows.Forms.FormStartPosition.CenterParent,
-          BackColor=raised,ForeColor=paper}){
+        using(var dialog=Review("Recovery key")){
           TextAt(dialog,save?
             "Keep this one-time key separately offline. Anyone with both items can read the history. Type the key below to confirm.\n\n"+Convert.ToBase64String(key):
-            "Enter the separate key for this export. Never enter a wallet recovery phrase, IPFS key or password.",16,12,518,104,10,paper);
+            "Enter the separate key for this export. Never enter a wallet recovery phrase, IPFS key or password.",20,74,448,168,10,paper);
           var input=new System.Windows.Forms.TextBox{MaxLength=44,UseSystemPasswordChar=true,ShortcutsEnabled=false,
-            Bounds=new System.Drawing.Rectangle(18,122,508,30),AccessibleName="PinHive recovery export key"};
+            Bounds=new System.Drawing.Rectangle(20,264,448,30),AccessibleName="PinHive recovery export key"};
           dialog.Controls.Add(input);
-          var confirm=ActionButton(dialog,save?"Save new copy":"Restore missing files",16,172,236);
-          confirm.DialogResult=System.Windows.Forms.DialogResult.OK;
-          if(dialog.ShowDialog(this)!=System.Windows.Forms.DialogResult.OK)return;
+          var confirm=ActionButton(dialog,save?"Save new copy":"Restore missing files",232,354,236,true);
+          var cancel=ActionButton(dialog,"Cancel",20,354,186);
+          if(await ShowReview(dialog,cancel,confirm)!=System.Windows.Forms.DialogResult.OK)return;
           if(input.Text.Length!=44)throw new InvalidDataException();
           if(!save)key=Convert.FromBase64String(input.Text);
           if(key.Length!=32||Convert.ToBase64String(key)!=input.Text)throw new InvalidDataException();

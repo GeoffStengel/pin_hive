@@ -1429,6 +1429,7 @@ test("first use requires absence across four trees, a fresh grant and matching s
   assert.doesNotMatch(blank, /OpenFolders|Directory\.Create|Directory\.Exists/);
   assert.ok(setup.indexOf("result=await Observe(check,false,null,true)") < setup.indexOf("if(history.Blank())"));
   assert.ok(setup.includes("!ReferenceEquals(grant,ApprovedRead(result.OwnerStamp))"));
+  assert.match(setup, /if\(history.Blank\(\)\)[\s\S]*await ConfirmNodeSetup\("Protected history"[\s\S]*if\(initialize\)history.Initialize\(\)/);
   const init = store.split("internal void Initialize()")[1].split("internal void Restore")[0];
   assert.match(init, /if\(!Blank\(\)\)throw[\s\S]*WriteProof\(Floor,head,false\)[\s\S]*WriteProof\(Anchor,head,false\)/);
   assert.ok(store.includes('if(parts[0]=="v2")CheckFloor(head,false)'));
@@ -1463,7 +1464,7 @@ test("Windows content gates bind Desktop policy to both native CAR entry points"
   assert.ok(exporting.includes('local?"&local-only=true&offline=true":""'));
   assert.match(importing, /if\(!BuildIdentity\.Operational\|\|\(\(!BuildIdentity\.OwnerLocalExportQualified\|\|!BuildIdentity\.OwnerImportQualified\)&&\s+!session\.TestGrant\(fingerprint,stamp,held\)\)\|\|guard==null\|\|[^;]*PrivateStorage\.Digest\(car\)!=digest\)throw new InvalidDataException\(\);/);
   const owner = await source("native/OperationalHost.cs"), access = await source("native/OperationalAccess.cs");
-  assert.match(owner, /#if DEVELOPMENT_CANDIDATE[\s\S]*MessageBoxDefaultButton\.Button2[\s\S]*!OwnerMatches\(\)\|\|stamp!=ownerStamp[\s\S]*!ReferenceEquals\(grant,owner.ApprovedRead\(stamp\)\)/);
+  assert.match(owner, /#if DEVELOPMENT_CANDIDATE[\s\S]*!await owner\.ConfirmReview\("Private testing"[\s\S]*!OwnerMatches\(\)\|\|stamp!=ownerStamp[\s\S]*!ReferenceEquals\(grant,owner.ApprovedRead\(stamp\)\)/);
   assert.ok(access.includes("developmentApproved&&Node==node&&stamp==owner&&ReferenceEquals(process,held)&&CanPreserve"));
   assert.ok(access.includes("if(testGrant!=null)throw new InvalidDataException();"));
   assert.ok(access.includes("developmentApproved=false;"));
@@ -1481,7 +1482,7 @@ test("native source bounds stock consent and checks the multipart bytes and sock
       assert.ok(at >= 0, step);
     }
   };
-  ordered(["var promptAge=Stopwatch.StartNew()", "MessageBox.Show(this,question", "Desktop.Owner()!=stamp",
+  ordered(["var promptAge=Stopwatch.StartNew()", '!await ConfirmNodeSetup("Session read access",question', "Desktop.Owner()!=stamp",
     "current!=null&&Failure!=null", "elapsed<TimeSpan.Zero", "elapsed.TotalSeconds>=90",
     "promptAge.ElapsedMilliseconds>=90000", "readAccess=stock?new ReadAccess(node,stamp)"]);
   assert.ok(setup.includes('stock?"read-declined":"access"'));
@@ -2148,15 +2149,49 @@ test("uncertain pins require consent and a fresh complete CAR before closing wit
   }
 });
 
+test("Connect displays the running assembly version on the workspace and review pages", async () => {
+  const window = await nativeSource("LocalWindow");
+  assert.ok(window.includes("BuildVersion=Assembly.GetExecutingAssembly().GetName().Version.ToString(4)"));
+  assert.ok(window.includes('TextAt(container,"v"+BuildVersion,180,495,128,36,9.5f,muted).TextAlign=ContentAlignment.MiddleCenter'));
+  assert.ok(window.includes("AddVersionLabel(workspace)"));
+  assert.ok(window.includes("AddVersionLabel(page)"));
+});
+
+test("Connect marks an earlier identity match only during a verified session and website access only when connected", async () => {
+  const setup = await nativeSource("Setup");
+  assert.ok(setup.includes('VerifiedSession?"✓  Earlier match":MatchedAt.HasValue?"Earlier match":"○  Not verified"'));
+  assert.match(setup, /bool connected=website!=null&&website\.Connected;\s*ResourceMode.Text=connected\?"✓  Authorized":"Not authorized";/);
+});
+
+test("late-created Connect reviews and pairing use the window scale", async () => {
+  const window = await nativeSource("LocalWindow");
+  const website = await nativeSource("WebsiteConnection");
+  assert.match(window, /ScaleToWindow\(page\);\s*page.Dock=DockStyle.Fill/);
+  assert.match(website, /owner.ScaleToWindow\(View\)/);
+});
+
+test("Connect keeps app-owned questions in the main window", async () => {
+  const window = await nativeSource("LocalWindow");
+  assert.match(window, /activeReview!=parent\)return DialogResult.Cancel/);
+  assert.match(window, /background.Enabled=false;\s*cancel.Focus\(\);[\s\S]*await page.Decision.Task[\s\S]*background.Enabled=true/);
+  assert.match(window, /key==Keys.Escape[\s\S]*activeReview.Finish\(DialogResult.Cancel\)/);
+  assert.match(window, /FormClosing[\s\S]*page.Finish\(DialogResult.Cancel\)/);
+  for (const name of ["LocalWindow", "ReadAccess", "Resources", "OperationalHost", "WebsiteConnection"]) {
+    const code = await nativeSource(name);
+    assert.doesNotMatch(code, /MessageBox\.Show|new (?:System\.Windows\.Forms\.)?Form\b/);
+    assert.doesNotMatch(code.replace("picker.ShowDialog(this)", ""), /\.ShowDialog\(/);
+  }
+});
+
 test("native review restores a minimized window only after validation and expires without approval", async () => {
   const code=await readFile(new URL("../native/WebsiteConnection.cs",import.meta.url),"utf8");
-  const modal=code.slice(code.indexOf("bool AskOperation("),code.indexOf("void ReviewOperation("));
+  const modal=code.slice(code.indexOf("Task<bool> AskOperation("),code.indexOf("void ReviewOperation("));
   const review=code.slice(code.indexOf("void ReviewOperation("),code.indexOf("void Tick("));
-  assert.match(modal,/question.ActiveControl=decline/);
-  assert.match(modal,/left<=0\|\|!Connected\|\|!SnapshotRecent\|\|generation!=consentGeneration[\s\S]*question.DialogResult=DialogResult.No/);
+  assert.match(modal,/decline.TabIndex=0;accept.TabIndex=1;accept.Enabled=false/);
+  assert.match(modal,/left<=0\|\|!Connected\|\|!SnapshotRecent\|\|generation!=consentGeneration[\s\S]*question\.Finish\(DialogResult.Cancel\)/);
   assert.match(modal,/accept.Enabled=elapsed.ElapsedMilliseconds>=1000/);
-  assert.match(modal,/question.ShowDialog\(owner\)==DialogResult.Yes/);
-  assert.match(review,/!CanReviewPreservation[\s\S]*owner.MatchesOperationNode[\s\S]*owner.WindowState=FormWindowState.Normal;[\s\S]*yes=AskOperation[\s\S]*elapsed.ElapsedMilliseconds<30000[\s\S]*OwnerMatches\(\)[\s\S]*CanReviewPreservation/);
+  assert.match(modal,/await owner.ShowReview\(question,decline,accept\)==DialogResult.OK/);
+  assert.match(review,/!CanReviewPreservation[\s\S]*owner.MatchesOperationNode[\s\S]*owner.WindowState=FormWindowState.Normal;[\s\S]*yes=await AskOperation[\s\S]*elapsed.ElapsedMilliseconds<30000[\s\S]*OwnerMatches\(\)[\s\S]*CanReviewPreservation/);
 });
 
 test("packaged Desktop binding rejects partial or trial scopes and requires protected storage before writes", async () => {

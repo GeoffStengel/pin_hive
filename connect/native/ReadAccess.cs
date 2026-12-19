@@ -335,18 +335,20 @@ public sealed partial class LocalWindow {
     readAccess.Require(expected,stamp);
     return readAccess;
   }
-  bool ApproveEnrolledRead(Observation current,long stockOwner=0){
+  async Task<bool> ApproveEnrolledRead(Observation current,long stockOwner=0){
     bool stock=stockOwner!=0;
     long stamp=stock?stockOwner:deniedOwner;
     string node=expected;
     if(stamp==0||closing||blocked||!Visible||Current!=current||!Observation.IsFingerprint(node))return false;
-    string question=stock?"Allow Connect to read this local IPFS Desktop node? Other local apps retain their own IPFS access. No Desktop settings will change.":
-      "Use this node’s enrolled read grant for this session?";
+    string question=stock?"Allow read access?":"Use enrolled read access?";
+    string scope=stock?"Desktop settings and access for other local apps stay the same. ":"";
     var promptAge=Stopwatch.StartNew();
     var promptedAt=DateTime.UtcNow;
-    if(MessageBox.Show(this,question+"\n\n"+node+
-      "\n\nConnect can check identity, traffic, pin lists and repository size for up to eight hours. Retrieval and pinning need separate approval. End access in Settings or exit to stop this session. This request expires in 90 seconds.",
-      "PinHive Connect",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes||
+    if(!await ConfirmNodeSetup("Session read access",question,
+      "For up to 8 hours, Connect can check this node’s identity, traffic, pinned content list and repository size.",node,
+      "Read only · Request expires in 90 seconds",
+      scope+"Retrieval and pinning need separate approval. End access in Settings or exit Connect.",
+      "Yes, allow access")||
       closing||!Visible||blocked||Current!=current||expected!=node||(!stock&&deniedOwner!=stamp)||readAccess!=null)return false;
     try{
       if(Desktop.Owner()!=stamp||current!=null&&Failure!=null)return false;
@@ -358,7 +360,7 @@ public sealed partial class LocalWindow {
     }catch{ClearAccess();return false;}
   }
 #endif
-  void EditAccess(){
+  async void EditAccess(){
     if(!resetting||blocked||closing||Current!=null||Confirm.Checked)return;
 #if WEBSITE_TRIAL
     if(website?.CheckingDetails==true){settingFeedback.Text="Finish the current check first.";return;}
@@ -373,33 +375,28 @@ public sealed partial class LocalWindow {
     if(stamp==0)return;
 #if WEBSITE_TRIAL
     if(BuildIdentity.Operational){
-      settingFeedback.Text=ApproveEnrolledRead(null)?"Session grant ready. Select Verify again.":"Read access unavailable.";
+      settingFeedback.Text=await ApproveEnrolledRead(null)?"Session grant ready. Select Verify again.":"Read access unavailable.";
       return;
     }
 #endif
     using(var secret=new SecureString())
-    using(var dialog=new Form{Text="PinHive Connect · Kubo access",StartPosition=FormStartPosition.CenterParent,
-      ClientSize=new Size(460,386),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,
-      AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi,ShowInTaskbar=false,
-      BackColor=surface,ForeColor=paper,Icon=Icon}){
-      TextAt(dialog,"Session read access",20,12,420,36,14,paper,true);
-      TextAt(dialog,"Use only a separate Kubo read key for version, id, stats/bw, pin/ls and repo/stat. Connect cannot check what other permissions a key has.",20,51,420,74,10,muted);
-      TextAt(dialog,"Never enter a wallet key, seed phrase, admin or write key.",20,126,420,45,10,amber,true);
-      var prompt=TextAt(dialog,"Type bearer: followed by 64 lowercase hex digits.",20,177,420,28,10,paper);
+    using(var dialog=Review("Kubo access")){
+      TextAt(dialog,"Session read access",20,74,420,36,14,paper,true);
+      TextAt(dialog,"Use only a separate Kubo read key for version, id, stats/bw, pin/ls and repo/stat. Connect cannot check what other permissions a key has.",20,113,420,74,10,muted);
+      TextAt(dialog,"Never enter a wallet key, seed phrase, admin or write key.",20,188,420,45,10,amber,true);
+      var prompt=TextAt(dialog,"Type bearer: followed by 64 lowercase hex digits.",20,239,420,28,10,paper);
       const string prefix="bearer:";
       int position=0;
-      var input=new TextBox{Bounds=new Rectangle(20,210,420,34),UseSystemPasswordChar=true,
+      var input=new TextBox{Bounds=new Rectangle(20,272,420,34),UseSystemPasswordChar=true,
         ReadOnly=true,ShortcutsEnabled=false,TabIndex=0,AccessibleName="Session read credential",
         BackColor=raised,ForeColor=paper,Font=new Font("Consolas",11)};
       dialog.Controls.Add(input);
-      var consent=new CheckBox{Bounds=new Rectangle(20,250,420,65),TabIndex=1,Font=new Font("Segoe UI",10),
+      var consent=new CheckBox{Bounds=new Rectangle(20,312,420,65),TabIndex=1,Font=new Font("Segoe UI",10),
         Text="I verified this key is read-only. Use it for this node until cleared, exit or 8 hours, whichever comes first."};
       dialog.Controls.Add(consent);
-      var cancel=ActionButton(dialog,"Cancel",20,330,186);
-      var use=ActionButton(dialog,"Use this session",228,330,212,true);
+      var cancel=ActionButton(dialog,"Cancel",20,392,186);
+      var use=ActionButton(dialog,"Use this session",228,392,212,true);
       cancel.TabIndex=2;use.TabIndex=3;use.Enabled=false;
-      dialog.CancelButton=cancel;
-      cancel.DialogResult=DialogResult.Cancel;use.DialogResult=DialogResult.OK;
       consent.CheckedChanged+=(s,e)=>use.Enabled=consent.Checked&&secret.Length==64;
       input.KeyPress+=(s,e)=>{
         e.Handled=true;
@@ -419,7 +416,7 @@ public sealed partial class LocalWindow {
         input.Text=new string('*',position);
         input.SelectionStart=position;
       };
-      if(dialog.ShowDialog(this)!=DialogResult.OK||!consent.Checked||secret.Length!=64||
+      if(await ShowReview(dialog,cancel,use)!=DialogResult.OK||!consent.Checked||secret.Length!=64||
           !resetting||closing||blocked||Current!=null||deniedOwner!=stamp)return;
       try{
         if(Desktop.Owner()!=stamp)throw new InvalidDataException();

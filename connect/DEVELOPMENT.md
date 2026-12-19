@@ -1,5 +1,11 @@
 # PinHive Connect development
 
+## In-window reviews
+
+Connect presents read permission, first use, website operation approval, Resources, Allowances and Recovery in the main window. Escape returns without approving. A nested allowance review preserves unsaved Resources input. Windows still handles recovery file selection and the failure warning when the main window cannot start.
+
+Check the size of the window and its content card at 100% and 125% scaling from Welcome through browser pairing. For local qualification, check that decline has initial focus, Tab stays in the review, Escape restores the previous screen, and closing during review grants nothing. Check expired requests and changed node identity with synthetic data. The packaged candidate and its source commitments predate this change.
+
 ## Private Windows development candidate 0.9.40.52
 
 See [portable distribution and verified hashes](../docs/PORTABLE_WINDOWS.md). The latest launcher distinguishes expired readings from node replacement. The .51 browser pairing preceded that fix.
