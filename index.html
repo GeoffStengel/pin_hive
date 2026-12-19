@@ -9,18 +9,17 @@
   <meta name="theme-color" content="#0d1020">
   <meta name="description" content="Prepare signed IPFS pin requests, share community feeds, and volunteer storage.">
   <title>PinHive</title>
-  <script type="module" src="/r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2/start.js" integrity="sha256-PDaAUx2NVqyDYU/onrh/GRjY/BtRPMJOh3uDLsK1jAE=" crossorigin="anonymous"></script>
+  <script type="module" src="/r-61948921dd3f7480133df8ec87c57d5f9d08b46f5ef96f59cf09382af7f55cb8/start.js" integrity="sha256-EuKPNMw52SLr0ECx1CSk6l635UNLIhKV/GZxZIzxXX4=" crossorigin="anonymous"></script>
 </head>
 <body bgcolor="#0d1020" text="#f0f4ff">
-  <noscript>Open pinhive.xyz directly with JavaScript enabled. Do not sign anything here.</noscript>
-  <template id="pinhive-shell" data-revision="r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2">
+  <template id="pinhive-shell" data-revision="r-61948921dd3f7480133df8ec87c57d5f9d08b46f5ef96f59cf09382af7f55cb8">
   <div class="app-frame">
     <a class="button button-primary skip-link" href="#main-content">Skip to content</a>
     <!-- START: Persistent application frame -->
     <header class="app-header">
       <a class="brand" href="#pin" aria-label="PinHive home">
         <span class="brand-name">
-          <img src="/r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2/logo.png" alt="" width="30" height="30">
+          <img src="/r-61948921dd3f7480133df8ec87c57d5f9d08b46f5ef96f59cf09382af7f55cb8/logo.png" alt="" width="30" height="30">
           <span>Pin<span class="brand-accent">Hive</span></span>
         </span>
         <small class="brand-tagline">Explore &amp; preserve IPFS content</small>
@@ -41,10 +40,10 @@
       </div>
       <div class="app-header-actions">
         <!-- WALLET ONLY -->
-        <button id="connect-wallet-button" class="button button-outline wallet-button" type="button" aria-label="Connect Wallet"
+        <button id="connect-wallet-button" class="button button-outline wallet-button" type="button" aria-label="Wallet menu"
                 aria-describedby="wallet-tip" aria-haspopup="dialog" aria-expanded="false" popovertarget="wallet-dropdown">
-          <span class="wallet-icon" aria-hidden="true"></span><span id="wallet-button-label">Connect</span>
-          <span id="wallet-tip" class="control-tip" aria-hidden="true">Check MOOP Access. Browsing needs no wallet.</span>
+          <span class="wallet-icon" aria-hidden="true"></span><span id="wallet-button-label">Wallet</span>
+          <span id="wallet-tip" class="control-tip" aria-hidden="true">Wallet settings and MOOP Access. Browsing needs no wallet.</span>
         </button>
         <!-- END WALLET ONLY -->
         <button id="settings-button" class="button button-outline icon-button" type="button" aria-label="Settings" aria-describedby="settings-tip" data-open-settings="connection">
@@ -125,7 +124,7 @@
             <label for="cid-input">IPFS CID</label>
             <div class="pin-cid-controls">
               <div class="pin-cid-field">
-                <input id="cid-input" name="cid" type="text" placeholder="Example format · ipfs://bafy…" maxlength="4096"
+                <input id="cid-input" name="cid" type="text" placeholder="Example: ipfs://bafy…" maxlength="4096"
                        autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="cid-validation-status pin-cid-message" required>
                 <button id="clear-preview-cid" class="icon-button" type="button" aria-label="Clear CID" title="Clear CID" hidden>×</button>
                 <span id="cid-validation-icon" aria-hidden="true" hidden><svg viewBox="0 0 24 24" focusable="false"><path/></svg></span>
@@ -181,23 +180,12 @@
               <h2 id="local-pin-progress-heading" tabindex="-1">Checking content</h2>
             </div>
             <div id="inline-connection-mount" data-pin-screen="connection" hidden>
-              <div id="companion-connection">
+              <div id="local-connection-content">
                 <h3 id="local-pin-heading" tabindex="-1">Connection status</h3>
                 <p id="local-companion-connection" class="form-message" role="status"></p>
                 
-                <details class="request-import peer-details">
-                  <summary>Technical details</summary>
-                  <p class="record-note">PinHive companion · <strong id="companion-service-state">Not checked</strong></p>
-                  <p class="record-note">Kubo · <strong id="kubo-service-state">Not checked</strong></p>
-                  <p class="muted-note">Companion API <span id="companion-api-detail">Unavailable</span></p>
-                  <p class="muted-note">Kubo version <span id="kubo-version-detail">Unavailable</span></p>
-                  <p class="muted-note">Node ID (Kubo Peer ID)</p>
-                  <code id="local-node-peer-id" class="cid-value">Unavailable</code>
-                  <p class="record-note">Inventory capability · <strong id="pin-inventory-capability">Not checked</strong></p>
-                  <p id="older-contribution-summary" class="record-note muted-note" hidden></p>
-                  <div id="ipfs-desktop-advanced-actions" class="request-actions"></div>
-                </details>
               </div>
+              <div id="inline-connection-help" hidden></div>
               <div class="request-actions">
                 <button id="local-pin-manual" class="button button-outline" type="button">Use manual pinning</button>
               </div>
@@ -214,9 +202,9 @@
           <form id="cid-form" aria-describedby="request-wallet-status request-requirement" novalidate>
             <div class="request-eligibility moop-access">
               <div data-access-copy><h3>MOOP Access</h3><p>Hold at least 1 MOOP to unlock this feature.</p></div>
-              <p id="request-wallet-status" class="record-note muted-note" role="status" data-public-copy="Wallet connections and signing are temporarily unavailable.">Connect a wallet to sign.</p>
+              <p id="request-wallet-status" class="record-note muted-note" role="status" data-public-copy="Wallet connections and signing are temporarily unavailable.">Connect if needed, check your MOOP balance and sign a message if eligible.</p>
               <!-- WALLET ONLY -->
-              <button id="request-wallet-action" class="button button-outline" type="button" data-verify-access>Connect Wallet</button>
+              <button id="request-wallet-action" aria-describedby="request-wallet-status" class="button button-outline" type="button" data-verify-access>Connect</button>
               <!-- END WALLET ONLY -->
             </div>
             <div class="form-field">
@@ -726,13 +714,13 @@
             <a href="#explore">Check publications in Explore</a>
           </section>
           <section class="community-preserve" aria-labelledby="community-preserve-heading">
-            <img src="/r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2/logo.png" alt="" width="32" height="32">
+            <img src="/r-61948921dd3f7480133df8ec87c57d5f9d08b46f5ef96f59cf09382af7f55cb8/logo.png" alt="" width="32" height="32">
             <div>
               <h2 id="community-preserve-heading">Preserve PinHive</h2>
               <p class="record-note muted-note">Keep a copy of PinHive on your IPFS node to help others find it. Volunteering is wallet-free.</p>
               <dl class="preserve-facts">
                 <div><dt>Release</dt><dd id="preserve-version"></dd></div>
-                <div><dt>App size</dt><dd id="preserve-size" data-release-bytes="0000000000803541">—</dd></div>
+                <div><dt>App size</dt><dd id="preserve-size" data-release-bytes="0000000000814993">—</dd></div>
                 <div><dt>Independent copies</dt><dd aria-label="Unavailable">—</dd></div>
               </dl>
               <p id="preserve-status" class="record-note muted-note">Verified release CID pending. Copying and pinning become available after the CID is approved.</p>
@@ -764,9 +752,9 @@
         </details>
         <section id="personal-access" class="moop-access" aria-labelledby="personal-access-heading">
           <div data-access-copy><h2 id="personal-access-heading">MOOP Access</h2><p>Hold at least 1 MOOP to unlock this feature.</p></div>
-          <p class="record-note" role="status" data-access-message>Wallet verification is unavailable here. You can still plan a contribution.</p>
+          <p class="record-note" id="personal-access-status" role="status" data-access-message>Wallet verification is unavailable here. You can still plan a contribution.</p>
           <!-- WALLET ONLY -->
-          <button type="button" class="button button-outline" data-verify-access>Connect Wallet</button>
+          <button type="button" class="button button-outline" aria-describedby="personal-access-status" data-verify-access>Connect</button>
           <!-- END WALLET ONLY -->
         </section>
         <details id="storage-dashboard" hidden inert>
@@ -982,9 +970,9 @@
 
     <dialog id="moop-dialog" aria-labelledby="moop-dialog-heading" class="moop-access">
       <div data-access-copy><h2 id="moop-dialog-heading">MOOP Access</h2><p>Hold at least 1 MOOP to unlock this feature.</p></div>
-      <p class="record-note" role="status" data-access-message>Wallet verification is unavailable here.</p>
+      <p class="record-note" id="moop-dialog-status" role="status" data-access-message>Wallet verification is unavailable here.</p>
       <!-- WALLET ONLY -->
-      <button type="button" class="button button-primary" data-verify-access>Connect Wallet</button>
+      <button type="button" class="button button-primary" aria-describedby="moop-dialog-status" data-verify-access>Connect</button>
       <!-- END WALLET ONLY -->
       <form method="dialog"><button class="button button-outline" type="submit">Close</button></form>
     </dialog>
@@ -1031,12 +1019,14 @@
         </div>
 
         <div class="moop-eligibility-details">
-          <div>
+          <div class="wallet-address-row">
             <span>Wallet</span>
             <div class="wallet-identity">
               <strong id="moop-wallet-address">Not connected</strong>
               <span id="moop-wallet-ens" class="wallet-ens-address" hidden></span>
             </div>
+            <button id="copy-wallet-address" class="button icon-button" type="button"
+                    aria-label="Copy address" title="Copy wallet address" data-copy-corner hidden></button>
           </div>
           <div>
             <span>Your MOOP Balance</span>
@@ -1049,13 +1039,11 @@
         </div>
 
         <p id="moop-verification-message" class="moop-verification-message" role="status" aria-live="polite">
-          Connect an Ethereum wallet to check your MOOP balance.
+          Connect if needed, check your MOOP balance and sign a message if eligible.
         </p>
 
         <div class="wallet-verification-actions">
-          <button class="button button-primary" type="button" data-verify-access id="verify-access" hidden>Verify ownership</button>
-          <button id="check-moop-balance" class="button button-outline" type="button" disabled>Check MOOP balance</button>
-          <button id="copy-wallet-address" class="button button-outline" type="button" hidden>Copy address</button>
+          <button class="button button-primary" type="button" data-verify-access id="verify-access" aria-describedby="moop-verification-message" disabled>Connect</button>
           <a class="button button-outline" href="https://etherscan.io/token/0x75965be2a4c8ba0e9003a512c1914b71e4101ef0"
              target="_blank" rel="noopener noreferrer">View MOOP on Etherscan</a>
           <a id="wallet-etherscan" class="button button-outline" target="_blank" rel="noopener noreferrer" hidden>View wallet on Etherscan</a>
@@ -1063,7 +1051,7 @@
       </div>
       <!-- END: MOOP wallet eligibility -->
       <div class="wallet-session-action">
-        <button id="settings-wallet-button" class="button button-outline" type="button">Connect Wallet</button>
+        <button id="settings-wallet-button" class="button button-outline" type="button" hidden>Disconnect wallet</button>
       </div>
       <p id="wallet-action-message" class="form-message" role="status"></p>
     </div>
@@ -1074,33 +1062,90 @@
       <h2 id="settings-heading">Settings</h2>
       <form method="dialog"><button class="button button-outline icon-button" type="submit" aria-label="Close settings" autofocus>×</button></form>
     </div>
+    <!-- START: IPFS Desktop settings -->
     <details class="request-import" name="settings-tools" data-settings-section="connection">
       <summary>IPFS Desktop</summary>
-      <h3>Your personal IPFS node</h3>
-      <p>IPFS Desktop allows you to run your own IPFS node, browse decentralized content, manage files and preserve content on your device.</p>
-      <p>To connect your node with PinHive, use <a class="guide-link" href="#settings-downloads" data-open-settings="downloads">PinHive Connect</a> and follow the secure connection steps.</p>
-      <a class="guide-link desktop-install" href="https://github.com/ipfs/ipfs-desktop/releases" target="_blank" rel="noopener noreferrer"
-         aria-label="IPFS Desktop Download (opens in a new tab)"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>IPFS Desktop Download</a>
-      <button class="guide-link" type="button" data-open-settings="help" data-help-section="guide-troubleshoot">Connection troubleshooting</button>
-      <div id="settings-connection-mount"></div>
+      <div id="companion-connection">
+        <header class="desktop-intro">
+          <h3>Your personal IPFS node</h3>
+          <p>Run your own IPFS node, browse content and preserve files on your device.</p>
+        </header>
+        <h4>Connection status</h4>
+        <div class="desktop-card" id="desktop-status">
+          <strong id="desktop-state" role="status">Not connected</strong>
+          <p id="desktop-guidance">This tab cannot access your node.<br>Start IPFS Desktop and open PinHive Connect.</p>
+          <div id="settings-connection-mount"></div>
+          <p class="record-note" id="desktop-peer" hidden>Peer ID <code class="cid-value" dir="ltr" id="desktop-peer-id"></code></p>
+          <button id="desktop-troubleshooting" class="button button-primary" type="button" data-open-settings="help" data-help-section="guide-troubleshoot">Connection troubleshooting</button>
+        </div>
+        <div class="desktop-download">
+          <div class="desktop-card">
+            <svg aria-hidden="true" viewBox="0 0 40 44" width="34" height="38">
+              <path fill="#469b9d" d="M20 0 40 11v22L20 44 0 33V11Z"/>
+              <path fill="#65c6ca" d="M20 2.6 37 12l-14 7.8h-6L3 12Z"/>
+              <path fill="#59b9be" d="m2.2 14 14 7.8 2.5 4.3v14.5L2.2 31.5Z"/>
+              <path fill="#60bfc3" d="m37.8 14-14 7.8-2.5 4.3v14.5l16.5-9.1Z"/>
+            </svg>
+            <div>
+              <strong>IPFS Desktop</strong>
+              <span>v0.50.1</span>
+            </div>
+            <span class="desktop-platforms">Windows · macOS · Linux</span>
+            <a class="desktop-install" href="https://github.com/ipfs/ipfs-desktop/releases" target="_blank" rel="noopener noreferrer"
+               aria-label="Download IPFS Desktop (opens in a new tab)"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M3 15v3a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-3"/></svg>Download</a>
+          </div>
+          <p>Use <a class="guide-link" href="#settings-downloads" data-open-settings="downloads">PinHive Connect</a> to securely connect your node.</p>
+        </div>
+        <details id="local-companion-startup" class="request-import companion-startup">
+          <summary>Connection help</summary>
+          <p class="desktop-connect-help">Start IPFS Desktop. In PinHive Connect, choose Connect to PinHive. Use the new tab and approve only if the address and code match.</p>
+          
+        </details>
+        <details class="request-import peer-details">
+          <summary>Technical details</summary>
+          <div id="desktop-local-details">
+            <p class="record-note">PinHive companion · <strong id="companion-service-state">Not checked</strong></p>
+            <p class="record-note">Kubo · <strong id="kubo-service-state">Not checked</strong></p>
+            <p class="muted-note">Companion API <span id="companion-api-detail">Unavailable</span></p>
+            <p class="muted-note">Kubo version <span id="kubo-version-detail">Unavailable</span></p>
+            <p class="muted-note">Node ID (Kubo Peer ID)</p>
+            <code id="local-node-peer-id" class="cid-value">Unavailable</code>
+            <p class="record-note">Inventory capability · <strong id="pin-inventory-capability">Not checked</strong></p>
+            <p id="older-contribution-summary" class="record-note muted-note" hidden></p>
+            <div id="ipfs-desktop-advanced-actions" class="request-actions"></div>
+          </div>
+          <p class="desktop-connect-help">Node readings require approval in the tab opened by PinHive Connect. Wallet verification does not grant node access.</p>
+        </details>
+      </div>
     </details>
+    <!-- END: IPFS Desktop settings -->
+    <!-- START: Downloads settings -->
     <details id="settings-downloads" class="request-import" name="settings-tools" data-settings-section="downloads">
       <summary>Downloads</summary>
       <section class="download-entry" aria-labelledby="desktop-download-name">
-        <h3 id="desktop-download-name"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 14h18m-13 3h.01m4-.01h.01"/></svg>IPFS Desktop</h3>
-        <p>Install IPFS Desktop separately to run your node and manage your files.</p>
-        <a class="guide-link desktop-install" href="https://github.com/ipfs/ipfs-desktop/releases" target="_blank" rel="noopener noreferrer"
-           aria-label="Download IPFS Desktop (opens in a new tab)">Download IPFS Desktop<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 2h5v5M14 2 7 9M7 3H2v11h11V9"/></svg></a>
+        <svg width="34" height="36" viewBox="0 0 34 36" aria-hidden="true">
+          <path fill="#84d2d5" d="m17 1 15.5 8.5L17 19 1.5 9.5Z"/>
+          <path fill="#479da2" d="M1.5 9.5 17 19v16L1.5 26Z"/>
+          <path fill="#5cb6bf" d="M32.5 9.5 17 19v16l15.5-9Z"/>
+        </svg>
+        <h3 id="desktop-download-name">IPFS Desktop</h3>
+        <p class="download-version">v0.50.1</p>
+        <p>Windows · macOS · Linux</p>
+        <a class="download-action desktop-install" href="https://github.com/ipfs/ipfs-desktop/releases" target="_blank" rel="noopener noreferrer"
+           aria-label="Download IPFS Desktop (opens in a new tab)"><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path id="download-arrow" d="M12 3v12m-5-5 5 5 5-5M3 15v3a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-3"/></svg>Download</a>
       </section>
       <section class="download-entry" aria-labelledby="connect-download-name">
-        <h3 id="connect-download-name"><img src="/r-4d1f3760bc024bb10e2c796cad8ddea2b2b2d44c5e98c95d02f9084ade3e5bd2/logo.png" alt="" width="24" height="24">PinHive Connect</h3>
-        <p>Windows 11 x64 · Portable ZIP · 0.9.41.57 · 39.2 MiB</p>
+        <svg width="34" height="36" viewBox="0 0 34 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3">
+          <path d="M15 3q2-1.2 4 0l10 5.7q2 1.2 2 3.5v11.6q0 2.3-2 3.5L19 33q-2 1.2-4 0L5 27.3q-2-1.2-2-3.5V12.2q0-2.3 2-3.5Z"/>
+        </svg>
+        <h3 id="connect-download-name">PinHive Connect</h3>
+        <p class="download-version">v0.9.41.57</p>
+        <p>Windows 11 · x64 · ZIP</p>
+        <a class="download-action" aria-label="Download PinHive Connect for Windows" id="download-connect" aria-describedby="connect-availability" aria-disabled="true" rel="noopener noreferrer" referrerpolicy="no-referrer"><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#download-arrow"/></svg>Download</a>
         <p id="connect-availability">PinHive authenticates this ZIP with Ed25519. The application has no Windows publisher signature.</p>
-        <a class="button button-outline" id="download-connect" aria-describedby="connect-availability" aria-disabled="true" rel="noopener noreferrer" referrerpolicy="no-referrer">Download for Windows</a>
-        <label>Verify the downloaded ZIP locally <input id="installer-file" disabled type="file" accept=".zip"></label>
-        <p role="status" id="installer-check">Checking release details…</p>
         <details class="help-topic">
-          <summary>Extract and connect</summary>
+          <summary>Verify ZIP and connect <span role="status" id="installer-check">Checking release details…</span></summary>
+          <label>Verify the downloaded ZIP locally (39.2 MiB) <input id="installer-file" disabled type="file" accept=".zip"></label>
           <ol>
             <li>Check the ZIP above. Windows may show Unknown publisher. Stop on a mismatch, malware alert or security block. Keep protection enabled.</li>
             <li>Choose Extract All into a new folder. Open PinHiveConnect.exe there. Keep the runtime and all other files together.</li>
@@ -1113,6 +1158,7 @@
         </details>
       </section>
     </details>
+    <!-- END: Downloads settings -->
     <details class="request-import" name="settings-tools" data-settings-section="preferences">
       <summary>Preferences</summary>
       <button id="open-storage-preferences" class="button button-outline button-small" type="button">Open storage preferences</button>
@@ -1297,7 +1343,7 @@
         <p>Keep content on your own node with IPFS Desktop. Holding at least 1 MOOP on Ethereum mainnet lets you request community preservation. PinHive charges no fee for submissions or ongoing use. Requests leave your MOOP balance unchanged. Volunteers choose what to preserve, and preservation is never guaranteed.</p>
         <p>Browsing and volunteering are wallet-free. Personal pinning through PinHive, advanced CID tools and the personal dashboard require MOOP Access. Acquiring MOOP may cost money. You cover your own internet, electricity and equipment expenses.</p>
         <!-- WALLET ONLY -->
-        <p>Start with <strong>Explore</strong> or <strong>Storage → Community</strong>. Connect a wallet only when you want to verify MOOP Access or sign a message. Verification never grants access to your device.</p>
+        <p>Start with <strong>Explore</strong> or <strong>Storage → Community</strong>. Choose <strong>Connect</strong> to connect if needed and check your balance. If you qualify, approve a gasless ownership message in your wallet. Access lasts up to 8 hours in this tab. Verification never grants access to your device.</p>
         <!-- END WALLET ONLY -->
         <ol>
           <li><a href="https://github.com/ipfs/ipfs-desktop/releases" target="_blank" rel="noopener noreferrer">Download IPFS Desktop</a>, install it and open it. See the <a href="https://docs.ipfs.tech/install/ipfs-desktop/#windows" target="_blank" rel="noopener noreferrer">Windows installation guide</a>.</li>
