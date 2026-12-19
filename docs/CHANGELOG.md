@@ -1,12 +1,47 @@
-
 # PinHive Changelog
 
 All notable project changes are documented here.
 
+## IPFS Desktop settings · 19 December 2026
+
+- Show connection status and available actions above the IPFS Desktop download card.
+  Keep the PinHive Connect shortcut, Connection help and Technical details together below it.
+  Public tabs show setup guidance while local pairing remains available in supported sessions.
+- In Settings → Downloads, show separate IPFS Desktop and PinHive Connect cards with
+  versions and supported platforms. Expand Verify ZIP and connect to check a downloaded file.
+
+## Website MOOP Access · 19 December 2026
+
+- Use one explicit **Connect** action across the wallet menu and protected sections.
+  Connect if needed, check the balance and request an ownership message only for eligible accounts.
+  Keep the entered viewer CID when switching sections.
+- Show one wallet session action at a time. Detecting an account does not sign the user in.
+  Cancelling the signature after a new connection returns the tab to disconnected.
+  An already available account remains unverified until a successful retry.
+- Keep the balance and one verified badge in the wallet. Remove the manual balance button,
+  repeated verification text and the Content Viewer’s redundant **Review Connection** shortcut.
+- Move the borderless **Copy address** icon into the wallet address row. After copying the
+  full address, highlight the row in green and show a corner check for two seconds.
+- Reuse the in-memory website proof in this tab for [up to eight hours](SECURITY.md#moop-access)
+  from challenge creation. Keep wallet prompt deadlines and Connect operation limits unchanged.
+- Discover browser wallets by default on both local watchers. Keep simulation available with
+  `-SimulatedWallet`. Allow IPFS Desktop and Connect to run alongside the site. Native permissions
+  remain limited to the tab launched by Connect.
+
+## Documentation · 18 December 2026
+
+- Keep one [resume checkpoint](DEVELOPMENT_HANDOFF.md) for transfers and meaningful pauses.
+  Clarify diagnostic privacy and group historical reviews under [archive](archive/) and separate past release commands.
+  Align the wallet guidance and the approved viewer references. No application version change.
+
 ## 0.9.41 · prepared locally
 
+- Keep the ownership signature in the wallet menu. The viewer, My Hive, Personal Storage and request form share the same five-minute proof in the current tab.
+- Restore the centered Content Viewer in direct local previews and during Pages startup and release retries. Connecting in the header or viewer updates both without another account prompt.
+- Connect 0.9.41.58 discovers custom IPv4 loopback Kubo RPC ports from the local API hint. It checks owner continuity across port changes, explains discovery failures, and shows verified node details and the full build version. Approved local tabs show the current Peer ID under Settings → IPFS Desktop. The generated site retains the signed .57 download.
+
 - Generate the wallet-enabled Pages site directly from edited master files and validate rollback from Git history. Keep initialized guest controls available during temporary version-check outages.
-- Integrate the authenticated portable ZIP panel with the normal website build. Support 180-day Ed25519 records, same-archive renewal and local file verification. Keep the public download unavailable pending qualification.
+- Integrate the authenticated portable ZIP panel with the normal website build. Support 180-day Ed25519 records, same-archive renewal and local file verification. Enable downloads only for authenticated releases.
 - Refresh authenticated local node readings without extending grants or approving operations. Built operational Windows x64 release candidate 0.9.41.55 twice. Verified downloaded startup, Desktop discovery, pairing and normal exit. Rebuilt as 0.9.41.56 to restore the native window for explicit operation review, dismiss timed-out questions and repaint refreshed identity timestamps. Fixed the .57 handling of Kubo 0.43.1 empty pin inventories during planning, final checks and independent verification. Documented unsigned-publisher notices separately from detections and execution blocks.
 
 ## 0.9.40 · previously prepared
@@ -52,7 +87,7 @@ All notable project changes are documented here.
 - Extended offline release verification to check the saved installer file, the exact Ed25519 public bytes and a local Downloads rehearsal with browser-side signature and digest comparison. Public downloads remain disabled.
 
 - Connected the pinned static Pages reader and source revision check to the publication CLI and proposed shared hooks. Maintenance, withdrawal, restricted rollback and restoration have distinct history-bound approvals. Both selectors remain empty. The installed hooks, live site, Windows commitments and Digital Network application bytes are unchanged.
-- Reproduced both release inventories and checked transition behavior in disposable folders. See the [owner approval scope and release runbook](RELEASE.md#controlled-pages-procedure).
+- Reproduced both release inventories and checked transition behavior in disposable folders. See the [owner approval scope and release runbook](archive/RELEASE_HISTORY.md#controlled-pages-procedure).
 
 - Verified the existing Pages baseline, reproduced the reviewed assets and tested simulated cache expiry, rollback and withdrawal. Prepared a separately pinned owner wallet rehearsal with no change to production origin checks. The owner confirmed real-wallet ownership and MOOP Verified display. Further real-wallet use and publication remain on hold.
 - Prepared a pinned, unpublished Digital Network website candidate. Tested real elapsed expiry with a synthetic provider and verified the saved viewer closes on loss of eligibility.
@@ -66,7 +101,7 @@ All notable project changes are documented here.
 - Check the address locally as the CID changes. The checkmark and accessible tooltip identify CIDv0 or CIDv1. Incomplete typing gets a brief grace period. Clearing restores the neutral field. Validation makes no availability, file or pin claim.
 - Guide visitors through wallet connection, ownership verification, balance checks and separate node approval. Reuse the authorized retrieval button and show cancellation while retrieval is pending. A signed observation-only session does not offer retrieval.
 - Keep pin instructions and Hive requests secondary. Retain the full verified directory and file viewer. Offer the generated PinHive and MOOP examples directly in the intercepted verified preview only.
-- Recomputed the [website and private Windows proposals](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal). No new dependencies, approval changes, generated packages or live content operations.
+- Recomputed the [website and private Windows proposals](archive/ENGINEERING_REVIEWS.md#final-interface-and-windows-proposal). No new dependencies, approval changes, generated packages or live content operations.
 
 ## Unreleased · 2026-12-15 · Independent review follow-up
 
@@ -86,7 +121,7 @@ All notable project changes are documented here.
 
 - Browse a verified directory with breadcrumbs, Back, Forward, Up, List or Grid. Request bounded image thumbnails on demand. Switch between isolated static HTML and inert source. Open Info for the CID, size, integrity and preservation state.
 - Save original verified file bytes up to 2 MiB with a CID-derived .bin name. Treat downloaded content as untrusted. The interactive synthetic preview continues to block downloads. Preserve selects the displayed CID for separate review without submitting a request.
-- Checked desktop and phone layouts in all four preview palettes. Reproduced the revised [Windows proposal](CONNECT_OPENING_REVIEW.md#final-interface-and-windows-proposal) twice. Existing build approvals, production gates and retained candidates remain unchanged.
+- Checked desktop and phone layouts in all four preview palettes. Reproduced the revised [Windows proposal](archive/ENGINEERING_REVIEWS.md#final-interface-and-windows-proposal) twice. Existing build approvals, production gates and retained candidates remain unchanged.
 
 ## Unreleased · 2026-12-15 · Content Viewer layout
 
@@ -114,14 +149,14 @@ All notable project changes are documented here.
 
 ## Unreleased · 2026-12-15 · Offline onboarding and qualification
 
-- Added [owner-controlled publication hooks](RELEASE.md#local-publication-guards) for staged and outgoing objects, linked worktrees and independent production approval. Activation is pending.
+- Added [owner-controlled publication hooks](archive/RELEASE_HISTORY.md#local-publication-guards) for staged and outgoing objects, linked worktrees and independent production approval. Activation is pending.
 - Corrected Edge window sizing for interactive previews and used the same Pin introduction in all themes. Explore still opens the community feed.
-- Bounded the native read approval decision, distinguished a denied stock request from a change of access and rechecked multipart bytes and socket continuity before CAR delivery. Source checks only. See the [clean input comparison](CONNECT_OPENING_REVIEW.md#current-input-reconciliation) before proposing a private build.
+- Bounded the native read approval decision, distinguished a denied stock request from a change of access and rechecked multipart bytes and socket continuity before CAR delivery. Source checks only. See the [clean input comparison](archive/ENGINEERING_REVIEWS.md#current-input-reconciliation) before proposing a private build.
 
-- Added a [preview-only mobile theme comparison](RELEASE.md#synthetic-moop-preview) with bottom navigation, wider touch targets, short-screen scrolling and keyboard selection. Restored the offline notice and optional opening example on reload. Neither distributed profile includes the experiment.
+- Added a [preview-only mobile theme comparison](archive/RELEASE_HISTORY.md#synthetic-moop-preview) with bottom navigation, wider touch targets, short-screen scrolling and keyboard selection. Restored the offline notice and optional opening example on reload. Neither distributed profile includes the experiment.
 
-- Added an isolated, gesture-only [opening preview](RELEASE.md#synthetic-moop-preview) and refusal cases. Clarified the first visit, installation, storage and preservation instructions. Fixed near-100% rounding and localized singular pin labels.
-- Compared historical input and asset approvals with [the current proposal](CONNECT_OPENING_REVIEW.md). No approval pins, handler registration, installer, activation or website release changes.
+- Added an isolated, gesture-only [opening preview](archive/RELEASE_HISTORY.md#synthetic-moop-preview) and refusal cases. Clarified the first visit, installation, storage and preservation instructions. Fixed near-100% rounding and localized singular pin labels.
+- Compared historical input and asset approvals with [the current proposal](archive/ENGINEERING_REVIEWS.md#pinhive--connect-opening-and-qualification-review). No approval pins, handler registration, installer, activation or website release changes.
 
 ## Unreleased · 2026-12-14 · Connect 0.9.37.49 private source
 
@@ -192,14 +227,14 @@ All notable project changes are documented here.
 ### 0.9.37 · December 14, 2026 · Private operational integration
 
 - Joined the embedded website, signed session, native review protocol, preservation coordinator, CAR viewer, monitored traffic and publication readback in a private worker path. Added fixed, scoped Kubo request construction, resource admission, cancellation and uncertain-write recovery checks.
-- Retained the read-only Windows package policy. Kept the operational code outside the public website and normal Windows worker graphs. Added separate input inventories and asset integrity checks. See the [current qualification record](BETA_REVIEW.md).
+- Retained the read-only Windows package policy. Kept the operational code outside the public website and normal Windows worker graphs. Added separate input inventories and asset integrity checks. See the [current qualification record](archive/ENGINEERING_REVIEWS.md#pinhive-0937-and-connect-093741-operational-integration).
 
 ### 0.9.36 internal beta review
 
 - Restored manual CID entry and plain-text paste in the offline preview. Moved the populated archive to the directory option.
 - Bound wallet prompts, cleared stale dashboard observations and hardened ledger recovery and cumulative MOOP request limits.
 - Added host-only retrieval and cache verification with separate consent. No public retrieval endpoint, production write or automatic pin.
-- Added application version checks, an embedded-site input inventory and a source-only review package. [Internal findings and qualification limits](BETA_REVIEW.md).
+- Added application version checks, an embedded-site input inventory and a source-only review package. [Internal findings and qualification limits](archive/ENGINEERING_REVIEWS.md#pinhive-0937-and-connect-093741-operational-integration).
 
 ### Prior development changes
 
@@ -220,7 +255,7 @@ All notable project changes are documented here.
 
 - Added development-only host checks for separate wallet eligibility and local consent, signed volunteering, a second CAR read after requested retrieval and bounded traffic sampling. Normal Connect writes remain disabled.
 
-- Migrated the development browser cases to intercepted Edge pages, synthetic ownership proofs and mock companion responses. Added a [three-state local preview](RELEASE.md#synthetic-moop-preview). No public wallet interaction, listener or build is required.
+- Migrated the development browser cases to intercepted Edge pages, synthetic ownership proofs and mock companion responses. Added a [three-state local preview](archive/RELEASE_HISTORY.md#synthetic-moop-preview). No public wallet interaction, listener or build is required.
 - Revalidate eligibility after the request prompt, on wallet return and before protected reads and pin review. Keep free CID validation, public evidence, voluntary contributions and safety settings independent. Require both live sessions when displaying private local readings.
 - Linked publication continuity review to readback in the same host session, checked the node again after journal review, and compared digest-bound legacy and saved histories separately. No new write or migration authority.
 

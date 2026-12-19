@@ -37,15 +37,18 @@ async function assertClearedDashboard(page, status = "guest") {
 // Debit the age from both wall and monotonic freshness. Keep the explicit
 // future-clock, expiry and version rejection probes below.
 const sampleAge = 100;
-async function packagedWebsite(t, age = sampleAge) {
+async function packagedWebsite(t, age = sampleAge, peerId) {
   const dir = resolve(process.env.PINHIVE_CONNECT_TEST_BUILD);
   const source = await readFile(new URL("../native/Bundles.cs", import.meta.url), "utf8");
-  const boot = source.split("const string WebsiteBootstrap =")[1].split("#endif")[0];
-  const script = [...boot.matchAll(/"([^"]*)"/g)].map(match => match[1]).join("");
-  const flags = source.match(/const string Flags = "([^"]+)"/)[1].replace("observer.cjs", "website.cjs").split(" ");
-  const digest = createHash("sha256").update(await readFile(join(dir, "website.cjs"))).digest("hex").toUpperCase();
+  const file = peerId ? "operations.cjs" : "website.cjs";
+  const seal = source.split("const string SealWorker =")[1].split("const string Bootstrap =")[0];
+  const boot = peerId ? source.split("const string OperationalBootstrap =")[1].split("const string WebsiteBootstrap =")[0] :
+    source.split("const string WebsiteBootstrap =")[1].split("#endif")[0];
+  const script = [...boot.replace("SealWorker +", seal).matchAll(/"([^"]*)"/g)].map(match => match[1]).join("");
+  const flags = source.match(/const string Flags = "([^"]+)"/)[1].replace("observer.cjs", file).split(" ");
+  const digest = createHash("sha256").update(await readFile(join(dir, file))).digest("hex").toUpperCase();
   const { version } = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
-  const child = spawn(join(dir, "runtime", "node.exe"), [...flags, "--eval", script, "website.cjs", version, digest], {
+  const child = spawn(join(dir, "runtime", "node.exe"), [...flags, "--eval", script, file, version, digest], {
     cwd: dir, env: { SystemRoot: process.env.SystemRoot }, windowsHide: true, stdio: ["pipe", "pipe", "ignore"]
   });
   child.stdin.on("error", () => {});
@@ -71,7 +74,8 @@ async function packagedWebsite(t, age = sampleAge) {
   }
   await frame("site");
   async function begin(checkAge = sampleAge) {
-    decide(`launch ${Date.now() - checkAge} ${90000 - checkAge} 0.43.1`);
+    if (peerId) decide("owner " + createHash("sha256").update(peerId).digest("hex") + " 1700000000 read local hold");
+    decide(`launch ${Date.now() - checkAge} ${90000 - checkAge} 0.43.1` + (peerId ? " " + peerId + " " + version + ".58" : ""));
     const [point, token] = await frame("ready");
     return `${browserOrigin}/#connect=${point}.${token}`;
   }
@@ -83,6 +87,31 @@ async function packagedWebsite(t, age = sampleAge) {
     closed
   };
 }
+
+test("packaged operational worker shows only the approved Peer ID in IPFS Desktop settings", { timeout: 30000 }, async t => {
+  const peerId = "QmZWmkZfpK4XGRwF6NsnMx8CCE1QEndheLK1Aps36d4Yaz";
+  const worker = await packagedWebsite(t, sampleAge, peerId);
+  const browser = await chromium.launch({ channel: "msedge", chromiumSandbox: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(6000);
+  await localOnly(page);
+  await page.goto(worker.url);
+  const [decision] = await worker.frame("approval");
+  const row = page.locator('[data-settings-section="connection"] #desktop-peer-id');
+  assert.equal(await row.textContent(), "");
+  await new Promise(resolve => setTimeout(resolve, 1050));
+  worker.decide("allow " + decision);
+  await worker.frame("connected");
+  await row.filter({ hasText: peerId }).waitFor({ state: "attached" });
+  await page.locator("#settings-button").click();
+  await row.waitFor();
+  assert.equal(await row.textContent(), peerId);
+  assert.equal(await page.locator("#app-settings").evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  worker.decide("revoke");
+  await row.waitFor({ state: "hidden" });
+  assert.equal(await row.textContent(), "");
+});
 
 test("the installed browser completes the packaged website authorization and revocation with a fixture", { timeout: 20000 }, async t => {
   const worker = await packagedWebsite(t);
@@ -372,7 +401,7 @@ test("guest pages, keyboard access and mobile indicators use the actual packaged
   const response = await desktop.goto(browserOrigin + "/");
   assert.equal(response.status(), 200);
   assert.match(await desktop.locator("#pin-preview-empty").textContent(), /Viewing files requires MOOP Access/);
-  assert.match(await desktop.locator("#cid-input").getAttribute("placeholder"), /Example format/);
+  assert.equal(await desktop.locator("#cid-input").getAttribute("placeholder"), "Example: ipfs://bafy…");
   assert.equal(await desktop.locator("#cid-input").inputValue(), "");
   await desktop.locator("#connect-trial-drive").press("Enter");
   assert.equal(await desktop.locator("#connect-trial-panel").evaluate(panel => panel.matches(":popover-open")), true);

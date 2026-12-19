@@ -78,6 +78,15 @@
     const indicator = document.getElementById("companion-indicator");
     indicator.dataset.connected = String(recent);
     indicator.dataset.state = recent ? "connected" : snapshotState ? "expired" : "disconnected";
+    const desktopState = document.getElementById("desktop-state");
+    desktopState.dataset.state = recent ? "connected" : snapshotState ? "expired" : id || busy ? "connecting" : "disconnected";
+    const statusText = recent ? "Connected" : snapshotState ? "Historical readings" :
+      id ? "Awaiting readings" : busy ? "Connecting…" : "Not connected";
+    if (desktopState.textContent !== statusText) desktopState.textContent = statusText;
+    document.getElementById("desktop-guidance").textContent = recent ? "IPFS Desktop was detected at the last check." :
+      snapshotState ? "Refresh your readings to check the current node status." :
+      id ? "Website access approved. Waiting for the first node reading." :
+      busy ? "Check the address and code in PinHive Connect." : "Start IPFS Desktop and open PinHive Connect to approve a new tab.";
     get("heading").textContent = labels[activeIcon];
     const access = activeIcon === "website";
     const badge = get("state");
@@ -326,6 +335,11 @@
       try { await request; } finally { if (refreshing === request) refreshing = null; }
     }, delay);
   }
+  function showPeer(peerId) {
+    if (mode !== "verified-local") return;
+    document.getElementById("desktop-peer-id").textContent = peerId ?? "";
+    document.getElementById("desktop-peer").hidden = !peerId;
+  }
   function clear(message, reason) {
     attachOperations?.();
     clearTimeout(refreshTimer);
@@ -340,6 +354,7 @@
     busy = false;
     disconnecting = false;
     snapshotState = null;
+    showPeer();
     lastReading = lastActivity = grantExpiresAt = grantDeadline = null;
     lastTermination = reason;
     if (lifecycle) {
@@ -596,15 +611,22 @@
           (mode === "verified-local" ? !/^[0-9]{1,3}(?:\.[0-9]{1,3}){2}$/.test(result.kuboVersion) || !Number.isSafeInteger(result.validForMs) ||
             result.validForMs < 0 || result.validForMs > lifecycle.freshnessMs :
             Object.hasOwn(result, "kuboVersion") || Object.hasOwn(result, "validForMs"))) throw Error("Invalid status");
+      if (result.peerId !== undefined || result.buildVersion !== undefined) {
+        if (!lifecycle || !result.buildVersion?.startsWith(result.version + ".") ||
+            !/^\d+\.\d+\.\d+\.\d{1,5}$/.test(result.buildVersion) ||
+            !(await import("./js/cid.js")).isKuboPeerId(result.peerId)) throw Error("Invalid node details");
+        if (id !== grant || !grantIsCurrent()) return;
+      }
       const stamp = new Date(result.observedAt).toLocaleTimeString();
       const display = state => {
         if (!grantIsCurrent()) return;
         snapshotState = state;
+        showPeer(state === "ready" ? result.peerId : undefined);
         if (state !== "ready") attachOperations?.();
         get("reading").textContent = mode === "synthetic" ?
           "Synthetic status: " + state + ". Connect v" + result.version + " · sampled " + stamp :
           (state === "ready" ? "Node identity verified at " : "Historical identity check at ") + stamp +
-            " · Kubo " + result.kuboVersion + " · Connect v" + result.version;
+            " · Kubo " + result.kuboVersion + " · Connect v" + (result.buildVersion ?? result.version);
         paintReadings();
         paintIndicators();
       };

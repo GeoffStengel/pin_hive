@@ -24,6 +24,7 @@ function allowed() {
 
 // A failed SRI check, redirect and a transport error can all reject fetch
 // with TypeError. A diagnostic response can never authorize startup.
+const changed = Symbol("release changed");
 const unreachable = Symbol("release marker unavailable");
 async function fetchMarker(url) {
   const request = { mode: "same-origin", credentials: "omit", redirect: "error",
@@ -47,13 +48,15 @@ async function fetchMarker(url) {
       const reader = probe.body.getReader();
       const expected = new TextEncoder().encode(revision + "\n");
       let offset = 0;
+      let matches = true;
       try {
         while (true) {
           const { done, value } = await reader.read().catch(() => { throw unreachable; });
           if (done) break;
-          if (value.some(byte => byte !== expected[offset++])) throw error;
+          if (offset + value.length > expected.length) throw error;
+          for (const byte of value) if (byte !== expected[offset++]) matches = false;
         }
-        if (offset === expected.length) throw unreachable;
+        if (offset === expected.length) throw matches ? unreachable : changed;
       } finally { void reader.cancel().catch(() => {}); }
     } else void probe.body?.cancel().catch(() => {});
     if (probe.status === 429 || probe.status >= 500) throw unreachable;
@@ -61,50 +64,63 @@ async function fetchMarker(url) {
   }
 }
 
-// An outage invalidates the grant, never the user's unsent form inputs.
-// Only a separate successful SRI request may end a pause.
+// A failed check revokes grants without replacing the mounted interface.
 let paused = false;
 let retryTimer;
 let retries = 0;
 let generation = 0;
-const delays = [1000, 3000, 8000];
+const delays = [1000, 3000, 8000, 30000];
 const frozen = new Set();
 const suspension = new EventTarget();
 export function onPause(callback) {
   suspension.addEventListener("pause", callback, { signal: lifetime });
 }
 
-function schedule() {
-  if (stopped || !paused || retryTimer || retries >= delays.length || document.hidden) return;
-  retryTimer = setTimeout(recover, delays[retries++]);
+function schedule(immediate = false) {
+  if (stopped || !paused || document.hidden) return;
+  if (immediate) clearTimeout(retryTimer);
+  else if (retryTimer) return;
+  retryTimer = setTimeout(recover, immediate ? 0 : delays[Math.min(retries++, delays.length - 1)]);
+}
+
+function status(message, detail) {
+  const site = document.getElementById("status-website");
+  if (!site) return;
+  const label = "Website access · " + message;
+  site.setAttribute("aria-label", label);
+  site.querySelector(".connect-tip").textContent = label;
+  site.dataset.releaseDetail = detail;
+  document.getElementById("status-icons").dispatchEvent(new Event("pinhive:status-change"));
+}
+
+function freeze(items) {
+  for (const item of items) {
+    if (!item.inert) { item.inert = true; frozen.add(item); }
+  }
+}
+
+// Only the three existing status buttons and their panel work before startup
+// or after a terminal failure. Keep the DOM in place, including form values.
+function lockShell() {
+  freeze(document.querySelectorAll("body > :not(.app-frame), .app-frame > :not(.app-header,#status-panel), .app-header > :not(#status-icons), #status-panel [data-open-settings]"));
+}
+
+function freezeSensitive() {
+  freeze(document.querySelectorAll("#connect-wallet-button,[data-verify-access],.viewer-guide > button,#download-connect,#installer-file,[data-connect-wallet]"));
 }
 
 function pause() {
+  if (stopped) return;
   if (!paused) {
     paused = true;
+    generation++;
     document.documentElement.dataset.releasePaused = "true";
-    document.body.inert = false;
     if (initialized) {
-      for (const item of document.querySelectorAll(":popover-open")) item.hidePopover();
-      for (const item of document.querySelectorAll("dialog[open]")) item.close();
+      document.getElementById("wallet-dropdown")?.hidePopover();
       suspension.dispatchEvent(new Event("pause"));
-
-      const site = document.getElementById("status-website");
-      site.setAttribute("aria-label", "Website access · Version check unavailable. Wallet actions paused. Guest browsing available.");
-      site.querySelector(".connect-tip").textContent = site.getAttribute("aria-label");
-      // The mounted SRI-checked shell remains usable for ordinary guest work.
-      // Wallet grants were cleared above. Never replay a prompt on recovery.
-      for (const item of document.querySelectorAll("#connect-wallet-button,#verify-access,#download-connect,#installer-file,[data-connect-wallet]")) {
-        if (!item.inert) { item.inert = true; frozen.add(item); }
-      }
-      document.body.removeAttribute("aria-busy");
+      freezeSensitive();
     }
-  }
-  if (!initialized && retries >= delays.length && !document.querySelector('body > [role="alert"]')) {
-    const notice = document.createElement("p");
-    notice.setAttribute("role", "alert");
-    notice.textContent = "PinHive could not reach the version check. Reconnect and reload pinhive.xyz. Do not sign anything here.";
-    document.body.prepend(notice);
+    status("Version check unavailable. Wallet actions paused.", "PinHive will retry automatically. Your inputs stay in this tab.");
   }
   schedule();
 }
@@ -113,24 +129,23 @@ function stop(reason) {
   if (stopped) return;
   if (reason === unreachable && allowed()) return pause();
   stopped = true;
+  generation++;
   clearTimeout(retryTimer);
   session.abort();
-  frozen.clear();
-  delete document.documentElement.dataset.releasePaused;
-  const brand = document.createElement("strong");
-  brand.className = "brand-name";
-  brand.textContent = "PinHive";
-  const notice = document.createElement("p");
-  notice.setAttribute("role", "alert");
-  notice.textContent = "PinHive could not confirm this version. Close this tab and reopen pinhive.xyz. Do not sign anything here.";
-  document.body.replaceChildren(brand, notice);
   document.body.inert = false;
-  document.body.removeAttribute("aria-busy");
+  document.documentElement.dataset.releasePaused = "blocked";
+  document.documentElement.dataset.releaseBlocked = "true";
+  for (const item of document.querySelectorAll(":popover-open:not(#status-panel)")) item.hidePopover();
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  lockShell();
+  status(reason === changed ? "Version changed" : "Verification failed",
+    "Actions are disabled. Reload to check the current version.");
 }
 
 async function recover() {
   retryTimer = undefined;
-  if (stopped || !paused || document.hidden || activeCheck) return;
+  if (stopped || !paused || document.hidden) return;
+  if (activeCheck) return schedule();
   const attempt = generation;
   try {
     await verify();
@@ -139,14 +154,15 @@ async function recover() {
     paused = false;
     retries = 0;
     delete document.documentElement.dataset.releasePaused;
+    status("Disconnected", "");
     if (!initialized) return await mount();
-    const site = document.getElementById("status-website");
-    site.setAttribute("aria-label", "Website access · Disconnected");
-    site.querySelector(".connect-tip").textContent = site.getAttribute("aria-label");
-    for (const button of document.getElementById("status-icons").children) button.removeAttribute("aria-disabled");
-    for (const item of frozen) item.inert = false;
-    frozen.clear();
+    thaw();
   } catch (error) { stop(error); }
+}
+
+function thaw() {
+  for (const item of frozen) item.inert = false;
+  frozen.clear();
 }
 
 async function checkRevision() {
@@ -193,24 +209,69 @@ function loadStyles() {
   });
 }
 
+// The shared template starts with the terminal companion's compact preview.
+// Paint the public guest layout while the marker is pending, without importing
+// viewer or wallet code. The existing shell lock covers all these controls.
+let restoreViewer;
+function paintGuestViewer() {
+  const get = id => document.getElementById(id);
+  const item = (tag, label, className) => {
+    const node = document.createElement(tag);
+    node.textContent = label;
+    if (className) node.className = className;
+    if (tag === "button") node.type = "button";
+    return node;
+  };
+  get("preview-entered-cid").textContent = "Inspect CID";
+  get("frame-contributions").textContent = "Pins unverified · Storage unmeasured";
+  get("frame-capacity").textContent = get("capacity-value").textContent + " planned";
+  const original = get("pin-preview-empty");
+  const card = original.cloneNode(false);
+  card.classList.add("viewer-guide");
+  const icon = original.querySelector(".preview-empty-icon").cloneNode(true);
+  icon.querySelector("path").setAttribute("d", "M20 8H5a2 2 0 0 1 0-4h12v4M3 6v12a2 2 0 0 0 2 2h15V8m0 4h-5v4h5");
+  card.append(icon, item("h3", "Connect wallet if needed"),
+    item("p", "We check your MOOP balance. Sign a message if eligible.", "muted-note"),
+    item("button", "Connect", "button button-primary"));
+  const badge = item("span", "Content not retrieved", "viewer-progress");
+  const offline = item("button", "Inspect offline content", "button button-outline button-small");
+  offline.id = "inspect-offline-cid";
+  original.replaceWith(card);
+  get("pin-viewer-heading").append(badge);
+  get("pin-preview-mount").after(offline);
+  restoreViewer = () => {
+    card.replaceWith(original);
+    badge.remove();
+    offline.remove();
+  };
+}
+
 async function start() {
   const shell = document.getElementById("pinhive-shell");
   if (!allowed() || !(shell instanceof HTMLTemplateElement) || shell.dataset.revision !== revision ||
       !shell.content.querySelector("#main-content") || !shell.content.querySelector("#cid-input")) throw Error();
-  await requireCurrent();
-  await mount();
-}
-
-async function mount() {
-  const shell = document.getElementById("pinhive-shell");
   await loadStyles();
   if (!allowed()) throw Error();
   const icon = document.createElement("link");
   icon.rel = "icon";
   icon.href = root + revision + "/logo.png";
   document.head.append(icon);
+  // Render the verified layout once. Until the marker matches, only the
+  // existing status popover is active. No app imports, storage or provider.
+  shell.replaceWith(shell.content);
+  lockShell();
+  if (PINHIVE_WALLET_VIEWER) paintGuestViewer();
+  bindStatusPopover(id => document.getElementById(id));
+  await requireCurrent();
+  await mount();
+}
+
+async function mount() {
+  if (!allowed() || paused) throw Error();
   document.body.inert = true;
-  document.body.replaceChildren(shell.content);
+  thaw();
+  restoreViewer?.();
+  restoreViewer = undefined;
   await import("../js/script.js");
   if (!allowed() || document.documentElement.dataset.localPinInterface !== "guest" ||
       document.getElementById("app-version")?.textContent !== "v" + PINHIVE_VERSION) throw Error();
@@ -220,28 +281,24 @@ async function mount() {
 
 function resume() {
   if (stopped || document.hidden) return;
-  if (paused) {
-    if (!retryTimer && !activeCheck) { retries = 0; schedule(); }
-    return;
-  }
-  if (!initialized) return;
-  document.body.setAttribute("aria-busy", "true");
-  document.body.inert = true;
+  if (paused) return schedule(true);
+  if (!initialized || document.documentElement.dataset.releaseChecking) return;
+  document.documentElement.dataset.releaseChecking = "true";
+  freezeSensitive();
   void requireCurrent().then(() => {
-    if (!allowed()) return stop();
-    document.body.removeAttribute("aria-busy");
-    document.body.inert = false;
-  }, stop);
+    if (!stopped && !paused) thaw();
+  }, () => { /* requireCurrent already revoked access. */ }).finally(() => {
+    delete document.documentElement.dataset.releaseChecking;
+  });
 }
 
-if (self !== top) document.documentElement.replaceChildren();
-else {
+if (self === top) {
   navigator.serviceWorker?.addEventListener("controllerchange", stop);
   addEventListener("pageshow", event => { if (event.persisted) resume(); });
   document.addEventListener("visibilitychange", resume);
   addEventListener("online", () => { if (paused) resume(); });
   addEventListener("offline", () => {
-    if (!initialized || stopped) return;
+    if (stopped || (!initialized && !activeCheck && !paused)) return;
     generation++;
     pause();
   });

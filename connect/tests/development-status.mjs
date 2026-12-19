@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
@@ -128,7 +129,10 @@ if (process.env.PINHIVE_CONNECT_TEST_BUILD) {
     const page = await browser.newPage({ serviceWorkers: "block" });
     page.setDefaultTimeout(6000);
     const pending = Promise.withResolvers();
+    const peerId = "QmZWmkZfpK4XGRwF6NsnMx8CCE1QEndheLK1Aps36d4Yaz";
+    const nodeHash = createHash("sha256").update(peerId).digest("hex");
     const bridge = await openStatusBridge({ site: site.origin, port: bridgePort, version,
+      peerId, nodeHash, buildVersion: version + ".58",
       snapshot: { observedAt: Date.now() - 100, remainingMs: 89900, kuboVersion: "0.43.1" },
       report(state) { if (state.state === "approval") pending.resolve(state); } });
     t.after(() => bridge.close());
@@ -145,6 +149,8 @@ if (process.env.PINHIVE_CONNECT_TEST_BUILD) {
     await page.goto(site.origin + "/#connect=" + bridge.point + "." + bridge.launch);
     const code = page.locator("#connect-trial-status .connect-code");
     await code.waitFor({ state: "visible" });
+    const peer = page.locator('[data-settings-section="connection"] #desktop-peer-id');
+    assert.equal(await peer.textContent(), "");
     const decision = await pending.promise;
     assert.equal(page.url(), site.origin + "/");
     assert.equal(await code.textContent(), decision.code);
@@ -152,6 +158,9 @@ if (process.env.PINHIVE_CONNECT_TEST_BUILD) {
     const status = page.waitForResponse(response => response.url() === bridge.api + "/status");
     bridge.decide("allow", decision.id);
     assert.equal((await status).status(), 200);
+    await peer.filter({ hasText: peerId }).waitFor({ state: "attached" });
+    assert.equal(await page.locator("#desktop-peer").evaluate(el => el.hidden), false);
+    assert.ok((await page.locator("#connect-trial-reading").textContent()).includes(version + ".58"));
     if (controllerChange) {
       // Simulate a browser lifecycle signal without registering a worker.
       await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event("controllerchange")));
@@ -162,6 +171,8 @@ if (process.env.PINHIVE_CONNECT_TEST_BUILD) {
       bridge.decide("revoke");
       await page.locator("#connect-trial-status").filter({ hasText: "ended in PinHive Connect" }).waitFor();
     }
+    assert.equal(await peer.textContent(), "");
+    assert.equal(await page.locator("#desktop-peer").evaluate(el => el.hidden), true);
     assert.deepEqual(paths, ["/discover", "/challenge", "/review", "/status"]);
   }
   const edge = { skip: process.env.PINHIVE_TEST_EDGE !== "1", timeout: 30000 };

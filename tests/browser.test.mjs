@@ -173,6 +173,9 @@ async function fixture(testContext, options = {}) {
         const { EIP712Domain, ...types } = payload.types;
         if (payload.primaryType === "MoopAccess") {
           mock.proofs++;
+          mock.proofStarted?.resolve();
+          if (mock.waitForProof) await mock.waitForProof;
+          if (mock.proofError) return { mockError: mock.proofError };
           assert.deepEqual(payload, TypedDataEncoder.getPayload(accessDomain, accessTypes, payload.message));
           assert.equal(payload.message.token, MOOP_CONFIG.tokenAddress);
           assert.equal(payload.message.origin, new URL(appUrl).origin);
@@ -267,7 +270,7 @@ async function verifyMoop(page) {
   if (await badge.textContent() === "MOOP Verified") return;
   const closed = !await badge.isVisible();
   if (closed) await page.locator("#connect-wallet-button").click();
-  await waitForText(page, "#moop-status-badge", "Verify ownership");
+  await waitForText(page, "#moop-status-badge", "Ready to verify");
   await page.locator("#verify-access").click();
   await waitForText(page, "#moop-status-badge", "MOOP Verified");
   if (closed) await page.keyboard.press("Escape");
@@ -442,7 +445,7 @@ for (const change of ["expired proof", "lower balance", "different signer"]) {
     await page.locator("#sign-request-button").click();
     await waitForText(page, "#cid-form-message", "request saved locally");
     const saved = page.locator("#request-saved");
-    if (change === "expired proof") await page.clock.fastForward(300001);
+    if (change === "expired proof") await page.clock.fastForward(28_800_000);
     if (change === "lower balance") mock.balance = unit - 1n;
     if (change === "different signer") {
       mock.account = secondAccount;
@@ -742,7 +745,7 @@ test("navigation resets disclosures and scrolling while preserving drafts, filte
   await discover.locator("summary").click();
   assert.equal(await page.locator("#feed-discover-address").inputValue(), "unfinished source");
   await openWorkspace(page, "Pin");
-  assert.equal(await page.locator("#cid-input").inputValue(), "");
+  assert.equal(await page.locator("#cid-input").inputValue(), cid);
 });
 
 test("reports a disabled Founding Hive separately from failures and retains prior figures", { timeout: 30_000 }, async (testContext) => {
@@ -962,8 +965,8 @@ test("follows a signed publisher without a wallet, advances the snapshot and ret
 test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the exact signed envelope", { timeout: 30_000 }, async (testContext) => {
   const { page, mock } = await fixture(testContext, { ensName: "volunteer-test.eth" });
   await page.locator("#connect-wallet-button").click();
-  await page.locator("#settings-wallet-button").click();
-  await verifyMoop(page);
+  await page.locator("#verify-access").click();
+  await waitForText(page, "#moop-status-badge", "MOOP Verified");
   await page.keyboard.press("Escape");
   await page.locator("#request-preservation").click();
   await waitForText(page, "#request-wallet-status", "MOOP Verified");
@@ -1007,11 +1010,15 @@ test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the 
   await page.reload();
   await card.getByText("Signed and saved locally").waitFor();
   await page.getByRole("button", { name: /^Wallet settings for/ }).click();
-  await page.getByRole("button", { name: "Disconnect wallet" }).click();
+  await waitForText(page, "#wallet-connection-status", "Account detected");
+  assert.ok(await page.locator("#settings-wallet-button").isHidden());
+  await page.locator("#wallet-provider-select").press("End");
+  await waitForText(page, "#wallet-connection-status", "Not connected");
+  assert.equal(mock.proofs, 1);
   await page.reload();
   await page.locator("#connect-wallet-button").click();
-  await page.locator("#settings-wallet-button").waitFor();
-  await page.locator("#settings-wallet-button").click();
+  await page.locator("#verify-access").click();
+  await waitForText(page, "#moop-status-badge", "MOOP Verified");
   await waitForText(page, "#wallet-button-label", "volunteer-test.eth");
   assert.equal(mock.history.filter((method) => method === "eth_requestAccounts").length, 1);
 });
@@ -1019,12 +1026,12 @@ test("connects, checks MOOP, verifies ENS, signs once, copies and downloads the 
 test("wallet choice and recheck use passive account access and coalesce an explicit authorization", { timeout: 30_000 }, async (testContext) => {
   const { page, mock } = await fixture(testContext, { multipleWallets: true });
   const header = page.locator("#connect-wallet-button");
-  await header.getByText("Connect", { exact: true }).waitFor();
+  await header.getByText("Wallet", { exact: true }).waitFor();
   assert.equal(mock.history.length, 0);
   await header.click();
   const settings = page.getByRole("dialog", { name: "Wallet", exact: true });
   await settings.getByLabel("Browser wallet").selectOption({ label: "Brave Wallet" });
-  const connect = page.locator("#settings-wallet-button");
+  const connect = page.locator("#verify-access");
   await waitForText(page, "#wallet-connection-status", "Not connected");
   const expectConnectionColor = (color) => page.waitForFunction((expected) =>
     getComputedStyle(document.getElementById("wallet-connection-status")).color === expected, color);
@@ -1038,7 +1045,7 @@ test("wallet choice and recheck use passive account access and coalesce an expli
   await connect.click();
   await waitForText(page, "#wallet-connection-status", "Connecting");
   await page.evaluate(() => {
-    document.getElementById("settings-wallet-button").click();
+    document.getElementById("verify-access").click();
     window.mockWalletEvent("connect");
   });
   response.resolve();
@@ -1047,25 +1054,27 @@ test("wallet choice and recheck use passive account access and coalesce an expli
   assert.equal(mock.history.filter((method) => method === "eth_requestAccounts").length, 1);
   mock.connectionError = null;
   await connect.click();
-  await waitForText(page, "#moop-status-badge", "Verify ownership");
+  await waitForText(page, "#moop-status-badge", "MOOP Verified");
   await expectConnectionColor("rgb(188, 247, 124)");
-  assert.equal(await settings.locator("#moop-eligibility").getByRole("button", { name: "Check MOOP balance" }).count(), 1);
+  assert.equal(await settings.locator("#moop-eligibility").getByRole("button", { name: "Check MOOP balance" }).count(), 0);
   assert.equal(await settings.locator("#moop-eligibility").getByRole("button", { name: /connect wallet/i }).count(), 0);
   assert.equal(await settings.getByRole("button", { name: "Disconnect wallet", exact: true }).count(), 1);
-  await settings.getByRole("button", { name: "Check MOOP balance" }).click();
-  await waitForText(page, "#moop-status-badge", "Verify ownership");
+  mock.balance = 2n * unit;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await waitForText(page, "#moop-token-balance", "2 MOOP");
+  await waitForText(page, "#moop-status-badge", "MOOP Verified");
   assert.equal(mock.history.filter((method) => method === "eth_requestAccounts").length, 2);
   assert.equal(await page.locator("#companion-indicator").getAttribute("data-connected"), "false");
   await verifyMoop(page);
   assert.equal(mock.proofs, 1);
   await settings.getByLabel("Browser wallet").selectOption({ label: "MetaMask" });
-  await waitForText(page, "#moop-status-badge", "Verify ownership");
+  await waitForText(page, "#moop-status-badge", "Ready to verify");
   assert.equal(mock.proofs, 1);
   assert.equal(mock.lastWallet, "MetaMask");
   assert.equal(mock.history.filter((method) => method === "eth_requestAccounts").length, 2);
   await page.reload();
   await page.getByRole("button", { name: /^Wallet settings for/ }).click();
-  await waitForText(page, "#moop-status-badge", "Verify ownership");
+  await waitForText(page, "#moop-status-badge", "Ready to verify");
   assert.equal(await settings.getByLabel("Browser wallet").locator("option:checked").textContent(), "MetaMask");
   assert.equal(mock.lastWallet, "MetaMask");
   assert.equal(mock.history.filter((method) => method === "eth_requestAccounts").length, 2);
@@ -1084,8 +1093,9 @@ test("catches a silent wallet change on tab return and keeps request creation in
   await waitForText(page, "#request-wallet-status", "MOOP Verified");
   await review(page, "Review kept during wallet check");
   await page.locator("#connect-wallet-button").click();
-  await page.getByRole("button", { name: "Check MOOP balance" }).click();
-  await page.waitForFunction(() => document.getElementById("check-moop-balance").getAttribute("aria-busy") === "false");
+  mock.balance = 2n * unit;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await waitForText(page, "#moop-token-balance", "2 MOOP");
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("#request-review").isVisible(), true);
   assert.equal(await page.locator("#cid-input").inputValue(), cid);
@@ -1114,8 +1124,30 @@ test("wallet dropdown supports keyboard, clipboard and mobile dismissal independ
   await trigger.press("Enter");
   await wallet.waitFor();
   await wallet.getByText("Ethereum mainnet", { exact: true }).last().waitFor();
-  await wallet.getByRole("button", { name: "Copy address" }).click();
+  const copy = wallet.getByRole("button", { name: "Copy address", exact: true });
+  const icon = await copy.locator("svg path").getAttribute("d");
+  const addressRow = wallet.locator(".wallet-address-row");
+  const idleBorder = await addressRow.evaluate(row => getComputedStyle(row).borderColor);
+  await copy.hover();
+  assert.ok(await copy.evaluate(button => {
+    const style = getComputedStyle(button);
+    return style.backgroundColor === "rgba(0, 0, 0, 0)" && style.borderWidth === "0px";
+  }));
+  await copy.press("Enter");
   await waitForCopyConfirmation(page, "Wallet address copied");
+  assert.equal(await copy.locator("svg path").getAttribute("d"), icon);
+  assert.ok(await copy.evaluate(button => {
+    const check = getComputedStyle(button, "::after");
+    const row = getComputedStyle(button.closest(".wallet-address-row"));
+    const style = getComputedStyle(button);
+    return style.backgroundColor === "rgba(0, 0, 0, 0)" && style.borderWidth === "0px" &&
+      button === document.activeElement && check.content.includes("\u2713") &&
+      check.color === row.borderColor && check.color !== style.color && check.top === "1px" && check.right === "2px";
+  }));
+  assert.notEqual(await addressRow.evaluate(row => getComputedStyle(row).borderColor), idleBorder);
+  await wallet.locator("#copy-wallet-address.clipboard-confirmed").waitFor({ state: "detached", timeout: 3000 });
+  assert.equal(await addressRow.evaluate(row => getComputedStyle(row).borderColor), idleBorder);
+  assert.equal(await copy.locator("svg path").getAttribute("d"), icon);
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), firstAccount.address);
   assert.equal(await wallet.getByRole("link", { name: "View wallet on Etherscan" }).getAttribute("href"), `https://etherscan.io/address/${firstAccount.address}`);
   await page.keyboard.press("Escape");
@@ -1126,6 +1158,12 @@ test("wallet dropdown supports keyboard, clipboard and mobile dismissal independ
     await trigger.click();
     const bounds = await wallet.boundingBox();
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= 650);
+    const row = await addressRow.boundingBox();
+    const identity = await wallet.locator(".wallet-identity").boundingBox();
+    const button = await copy.boundingBox();
+    assert.ok(button.width >= 44 && button.height >= 44 && button.x >= identity.x + identity.width &&
+      button.x + button.width <= row.x + row.width && button.y >= row.y &&
+      button.y + button.height <= row.y + row.height, "Copy address at " + width);
     const networkLines = await wallet.locator("#wallet-network").evaluate((node) => {
       const text = document.createRange();
       text.selectNodeContents(node);
@@ -1159,7 +1197,7 @@ test("request eligibility uses the single wallet dropdown and keeps the draft ac
   const context = page.locator("#request-wallet-status");
   const wallet = page.getByRole("dialog", { name: "Wallet", exact: true });
   const opener = page.locator("#connect-wallet-button");
-  await context.getByText("Connect a wallet to sign.", { exact: true }).waitFor();
+  await context.getByText(/Connect an Ethereum wallet if needed/).waitFor();
   assert.equal(await page.locator("#moop-eligibility").count(), 1);
   assert.equal(await page.locator("#request-panel #moop-eligibility").count(), 0);
   assert.equal(await wallet.isVisible(), false);
@@ -1173,15 +1211,16 @@ test("request eligibility uses the single wallet dropdown and keeps the draft ac
   assert.equal(await opener.evaluate((node) => document.activeElement === node), true);
   await opener.click();
   mock.chain = "0x89";
-  await page.locator("#settings-wallet-button").click();
+  await page.locator("#verify-access").click();
   await wallet.getByText("Wrong network", { exact: true }).waitFor();
   await wallet.getByRole("button", { name: "Close wallet" }).click();
   await context.getByText("Switch your wallet to Ethereum mainnet.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Review request" }).isDisabled(), true);
   mock.chain = "0x1";
   await page.evaluate(() => window.mockWalletEvent("chainChanged", "0x1"));
-  await context.getByText(/Sign a message to verify ownership/).waitFor();
+  await context.getByText(/Sign a message if eligible/).waitFor();
   assert.equal(await page.getByRole("button", { name: "Review request" }).isDisabled(), true);
+  assert.equal(mock.proofs, 0);
   await page.locator("#request-wallet-action").click();
   await context.getByText("MOOP Verified", { exact: true }).waitFor();
   assert.equal(await page.locator("#request-wallet-action").isVisible(), false);
@@ -2628,6 +2667,212 @@ test("the static Content Security Policy blocks inline scripts", { timeout: 15_0
   assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).isVisible(), true);
 });
 
+test("closing the wallet signature keeps a single session action and never logs in on return", async t => {
+  for (const connected of [false, true]) {
+    const width = connected ? 375 : 1280;
+    const { page, mock } = await fixture(t, { connected, contextOptions: { viewport: { width, height: 740 } } });
+    const header = page.locator("#connect-wallet-button");
+    const menu = page.locator("#wallet-dropdown");
+    const connection = page.locator("#wallet-connection-status");
+    const actions = menu.locator("#verify-access:visible, #settings-wallet-button:visible");
+    const assertAction = async label => assert.deepEqual(await actions.allInnerTexts(), [label]);
+    const expected = connected ? "Account detected" : "Not connected";
+    await page.locator("#cid-input").fill(cid);
+    await header.click();
+    await waitForText(page, "#moop-status-badge", connected ? "Ready to verify" : "Not connected");
+    await assertAction("Connect");
+    assert.equal(await connection.innerText(), expected);
+    assert.equal(mock.proofs, 0);
+    const release = Promise.withResolvers();
+    t.after(release.resolve);
+    mock.waitForProof = release.promise;
+    mock.proofStarted = Promise.withResolvers();
+    mock.proofError = 4001;
+    await actions.click();
+    await mock.proofStarted.promise;
+    await assertAction("Cancel and disconnect");
+    assert.equal(await connection.innerText(), "Verifying…");
+    release.resolve();
+    await waitForText(page, "#moop-status-badge", "Verification declined");
+    await assertAction("Connect");
+    await page.evaluate(() => {
+      window.mockWalletEvent("connect");
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.waitForFunction(() => !document.querySelector("#verify-access").disabled);
+    assert.equal(await connection.innerText(), expected);
+    assert.equal(await connection.getAttribute("data-tone"), "neutral");
+    assert.match(await menu.innerText(), /Signature declined/);
+    assert.equal(await header.getAttribute("title"), connected ? firstAccount.address : null);
+    assert.ok(await page.locator("#storage-dashboard").isHidden());
+    assert.equal(mock.proofs, 1);
+    assert.equal(await page.locator("#cid-input").inputValue(), cid);
+    await assertAction("Connect");
+    mock.proofError = null;
+    await actions.click();
+    await waitForText(page, "#moop-status-badge", "MOOP Verified");
+    await assertAction("Disconnect wallet");
+    assert.equal(await connection.innerText(), "Connected");
+    assert.equal(mock.history.filter(method => method === "eth_requestAccounts").length, Number(!connected));
+    assert.equal(mock.proofs, 2);
+    await actions.click();
+    await assertAction("Connect");
+    assert.equal(await connection.innerText(), "Not connected");
+  }
+});
+
+test("a detected account can be disconnected without signing", async t => {
+  const { page, mock } = await fixture(t, { connected: true });
+  await page.locator("#connect-wallet-button").click();
+  await waitForText(page, "#moop-status-badge", "Ready to verify");
+  const select = page.locator("#wallet-provider-select");
+  await select.press("End");
+  await waitForText(page, "#wallet-connection-status", "Not connected");
+  await page.reload();
+  await page.locator("#connect-wallet-button").click();
+  await waitForText(page, "#wallet-connection-status", "Not connected");
+  assert.ok(await page.locator("#settings-wallet-button").isHidden());
+  assert.equal(mock.proofs, 0);
+  assert.ok(!mock.history.includes("eth_requestAccounts"));
+});
+
+test("MOOP Access checks a connected balance before signing and expires after eight hours without reconnecting", async t => {
+  const { page, mock } = await fixture(t, { connected: true, clock: true });
+  const guide = page.locator(".viewer-guide");
+  const action = guide.getByRole("button", { name: "Connect", exact: true });
+  const header = page.locator("#connect-wallet-button");
+  await page.locator("#cid-input").fill(cid);
+  await header.click();
+  await waitForText(page, "#moop-status-badge", "Ready to verify");
+  await page.keyboard.press("Escape");
+  await openPersonalStorage(page);
+  await openWorkspace(page, "Pin");
+  assert.equal(mock.proofs, 0);
+  mock.balance = unit - 1n;
+  await action.click();
+  await waitForText(page, ".viewer-guide", "Insufficient balance");
+  assert.equal(mock.proofs, 0);
+  mock.balance = unit;
+  mock.failBalance = true;
+  await action.click();
+  await waitForText(page, ".viewer-guide", "balance could not be verified");
+  assert.equal(mock.proofs, 0);
+  mock.failBalance = false;
+  await page.clock.fastForward(15_001);
+  mock.proofError = 4001;
+  await action.click();
+  await waitForText(page, ".viewer-guide", "Signature declined");
+  assert.equal(mock.proofs, 1);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await action.waitFor();
+  assert.match(await guide.innerText(), /Signature declined/);
+  mock.proofError = null;
+  await action.click();
+  await waitForText(page, ".viewer-guide", "Preview text and JSON");
+  await page.clock.fastForward(300_001);
+  await openPersonalStorage(page);
+  assert.ok(await page.locator("#storage-dashboard").isVisible());
+  await openWorkspace(page, "Pin");
+  assert.equal(mock.proofs, 2);
+  await page.clock.fastForward(28_500_000);
+  await waitForText(page, ".viewer-guide", "Verification expired");
+  assert.equal(await header.getAttribute("title"), firstAccount.address);
+  await action.click();
+  await waitForText(page, ".viewer-guide", "Preview text and JSON");
+  assert.equal(mock.proofs, 3);
+  assert.ok(!mock.history.includes("eth_requestAccounts"));
+  assert.equal(await page.locator("#cid-input").inputValue(), cid);
+});
+
+test("MOOP Access coalesces prompts across sections and discards an interrupted signature", async t => {
+  const { page, mock } = await fixture(t);
+  const release = Promise.withResolvers();
+  t.after(release.resolve);
+  mock.waitForProof = release.promise;
+  mock.proofStarted = Promise.withResolvers();
+  await page.locator("#cid-input").fill(cid);
+  await page.locator(".viewer-guide button").dblclick();
+  await mock.proofStarted.promise;
+  await openPersonalStorage(page);
+  assert.ok(await page.locator("#personal-access button").isDisabled());
+  await page.locator("#connect-wallet-button").click();
+  assert.ok(await page.locator("#verify-access").isDisabled());
+  await page.locator("#settings-wallet-button").click();
+  release.resolve();
+  await waitForText(page, "#wallet-connection-status", "Not connected");
+  assert.ok(await page.locator("#storage-dashboard").isHidden());
+  assert.equal(mock.proofs, 1);
+  assert.equal(mock.history.filter(method => method === "eth_requestAccounts").length, 1);
+  assert.equal(await page.locator("#cid-input").inputValue(), cid);
+});
+
+test("wallet prompt deadlines remain five minutes for connection and website signing", async t => {
+  for (const connected of [false, true]) {
+    const { page, mock } = await fixture(t, { connected, clock: true });
+    const release = Promise.withResolvers();
+    t.after(release.resolve);
+    if (connected) mock.waitForProof = release.promise;
+    else mock.waitForConnection = release.promise;
+    await page.locator("#connect-wallet-button").click();
+    await page.locator("#verify-access").click();
+    await waitForText(page, "#moop-verification-message", connected ? "Approve the ownership" : "Approve the account");
+    await page.clock.fastForward(299_000);
+    assert.ok(await page.locator("#verify-access").isDisabled());
+    await page.clock.fastForward(1_000);
+    await waitForText(page, "#moop-status-badge", connected ? "Signature failed" : "Connection failed");
+    release.resolve();
+    assert.ok(await page.locator("#storage-dashboard").isHidden());
+    assert.equal(mock.proofs, Number(connected));
+  }
+});
+
+test("direct master preview shows the centered Content Viewer and shares the header wallet", async t => {
+  for (const width of [390, 1366]) {
+    const { page, mock } = await fixture(t, { contextOptions: { viewport: { width, height: 844 } } });
+    assert.equal(await page.locator("html").getAttribute("data-local-pin-interface"), "terminal");
+    const guide = page.locator("#pin-preview-empty.viewer-guide");
+    const action = guide.locator("button");
+    const header = page.locator("#connect-wallet-button");
+    const wallet = page.locator("#settings-wallet-button");
+    await waitForText(page, "#pin-viewer-heading", "Content not retrieved");
+    assert.equal(await guide.locator("h3").innerText(), "Connect wallet if needed");
+    assert.equal(await action.innerText(), "Connect");
+    await page.locator("#cid-input").fill(cid);
+    assert.equal(await guide.evaluate(el => getComputedStyle(el).alignItems), "center");
+    const button = await action.boundingBox(), panel = await guide.boundingBox();
+    assert.ok(button.height >= 44 && Math.abs(button.x + button.width / 2 - panel.x - panel.width / 2) < 1);
+    assert.ok((await page.locator("#inspect-offline-cid").boundingBox()).y >= panel.y + panel.height);
+    if (width === 1366) {
+      await header.click();
+      assert.equal(mock.proofs, 0);
+      assert.ok(await wallet.isHidden());
+      await page.locator("#verify-access").click();
+      await waitForText(page, "#moop-status-badge", "MOOP Verified");
+      await page.keyboard.press("Escape");
+    } else await action.press("Enter");
+    await waitForText(page, "#pin-preview-empty h3", "Preview text and JSON");
+    assert.ok(await action.isHidden());
+    if (width === 390) await page.locator("#inspect-offline-cid:focus").waitFor();
+    assert.equal(await wallet.textContent(), "Disconnect wallet");
+    assert.equal(await page.locator("#cid-input").inputValue(), cid);
+    await page.locator("#wallet-dropdown").waitFor({state:"hidden"});
+    await openPersonalStorage(page);
+    assert.ok(await page.locator("#storage-dashboard").isVisible());
+    await openWorkspace(page, "Pin");
+    await page.locator("#request-preservation").click();
+    await waitForText(page, "#request-wallet-status", "MOOP Verified");
+    assert.ok(await page.locator("#request-wallet-action").isHidden());
+    assert.equal(mock.proofs, 1);
+    await header.click();
+    await wallet.click();
+    await waitForText(page, "#request-wallet-status", "Connect an Ethereum wallet");
+    assert.equal(await guide.locator("h3").textContent(), "Connect wallet if needed");
+    assert.equal(mock.history.filter(method => method === "eth_requestAccounts").length, 1);
+    assert.equal(mock.signatures, 0);
+  }
+});
+
 test("content viewer keeps local JSON inert and shares fresh inventory observations across cards", { timeout: 30_000 }, async (testContext) => {
   const json = JSON.stringify({ example: '<script>window.previewExecuted = true</script>',
     markup: '<a href="#sample" download>Sample</a><form></form><svg></svg>' });
@@ -2813,7 +3058,7 @@ for (const change of ["expiration", "balance loss", "account switch"]) {
     await page.locator("#pin-to-device").click();
     const confirm = page.locator("#submit-local-pin");
     await confirm.waitFor();
-    if (change === "expiration") await page.clock.fastForward(300001);
+    if (change === "expiration") await page.clock.fastForward(28_800_000);
     if (change === "balance loss") mock.balance = unit - 1n;
     if (change === "account switch") mock.account = secondAccount;
     if (change !== "expiration") await confirm.click();
@@ -3750,7 +3995,7 @@ test("checks the companion at startup, restores a same-tab pairing, and recovers
   const connectedTextColor = await textColor();
   await waitForDotColor("rgb(168, 229, 120)");
   assert.equal(calls.filter((path) => path === "/pair").length, 1);
-  assert.equal(await page.locator("#wallet-button-label").textContent(), "Connect");
+  assert.equal(await page.locator("#wallet-button-label").textContent(), "Wallet");
   await page.locator("#companion-indicator").click();
   assert.equal(await settings.locator("#ipfs-desktop-actions button:visible").count(), 1);
   assert.equal(await settings.locator("#companion-service-state").isVisible(), false);
@@ -4081,8 +4326,28 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   const checkConnection = page.locator("#check-companion-connection");
   await checkConnection.click();
   await waitForText(page, "#local-companion-connection", "PinHive could not reach its local connection service");
+  const desktop = page.locator('[data-settings-section="connection"]');
+  assert.equal(await desktop.locator("#desktop-state").innerText(), "Not connected");
+  assert.equal(await desktop.locator("#desktop-status #check-companion-connection").isVisible(), true);
+  assert.deepEqual(await desktop.locator("details").evaluateAll(rows =>
+    rows.map(row => [row.querySelector("summary").innerText, row.open])),
+    [["Connection help", false], ["Technical details", false]]);
+  const originalSize = page.viewportSize();
+  for (const width of viewportWidths) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await desktop.evaluate(section => {
+      const top = selector => section.querySelector(selector).getBoundingClientRect().top;
+      const title = section.querySelector(".desktop-download strong").getBoundingClientRect();
+      const download = section.querySelector(".desktop-install").getBoundingClientRect();
+      if (download.left < title.right || download.top >= title.bottom || download.height < 44) return false;
+      return section.scrollWidth <= section.clientWidth && top("#desktop-status") < top(".desktop-install") &&
+        top(".desktop-install") < top("#local-companion-startup") && top("#local-companion-startup") < top(".peer-details");
+    }), `IPFS Desktop layout at ${width}px`);
+  }
+  await page.setViewportSize(originalSize);
   await page.locator("#local-companion-startup summary").click();
   await page.locator("#local-companion-startup").getByText("winpty node.exe companion/start.mjs").waitFor();
+  assert.ok(await desktop.getByRole("button", { name: "Connection troubleshooting" }).isVisible());
   assert.equal(await checkConnection.textContent(), "Connect IPFS Desktop");
   companionAvailable = true;
   apiVersion += 1;
@@ -4105,6 +4370,7 @@ test("volunteer pairing, status and explicit confirmation work without a wallet 
   kuboConnected = true;
   await checkConnection.click();
   await waitForText(page, "#local-companion-connection", "IPFS Desktop connected");
+  assert.equal(await desktop.locator("#desktop-state").innerText(), "Connected");
   await page.keyboard.press("Escape");
 
   const card = page.locator(".community-request-card");
@@ -4397,7 +4663,8 @@ test("signature decline and verified local save use distinct notifications with 
   await page.keyboard.press("Escape");
   await page.evaluate((address) => window.mockWalletEvent("accountsChanged", [address]), firstAccount.address);
   await page.locator("#connect-wallet-button").click();
-  await page.locator("#settings-wallet-button").waitFor();
+  await page.locator("#verify-access").waitFor();
+  assert.ok(await page.locator("#settings-wallet-button").isHidden());
 });
 
 test("oversized pasted request or feed JSON is rejected rather than truncated into a valid import", { timeout: 30_000 }, async (testContext) => {
@@ -4436,7 +4703,7 @@ test("wallet account and network transitions block stale signing and clear stale
   await waitForText(page, "#wallet-button-label", secondAccount.address.slice(0, 6));
   assert.ok(await page.locator("#request-review").isHidden());
   assert.ok(await page.getByRole("button", { name: "Review request" }).isDisabled());
-  await waitForText(page, "#request-wallet-status", "Sign a message to verify ownership");
+  await waitForText(page, "#request-wallet-status", "Sign a message if eligible");
 
   await review(page, "Typed-data not supported");
   mock.signError = 4200;
@@ -4451,7 +4718,7 @@ test("wallet account and network transitions block stale signing and clear stale
   await page.evaluate(() => window.mockWalletEvent("chainChanged", "0x89"));
   await page.locator("#connect-wallet-button").click();
   await waitForText(page, "#moop-status-badge", "Wrong network");
-  assert.equal(await page.locator("#wallet-connection-status").getAttribute("data-tone"), "success");
+  assert.equal(await page.locator("#wallet-connection-status").getAttribute("data-tone"), "neutral");
   await page.keyboard.press("Escape");
   finishSignature();
   await waitForText(page, "#cid-form-message", "wallet account or network changed");
@@ -4460,8 +4727,8 @@ test("wallet account and network transitions block stale signing and clear stale
 
   mock.account = null;
   await page.evaluate(() => window.mockWalletEvent("disconnect"));
-  await waitForText(page, "#request-wallet-status", "Connect a wallet to sign");
-  await waitForText(page, "#wallet-button-label", "Connect");
+  await waitForText(page, "#request-wallet-status", "Connect an Ethereum wallet");
+  await waitForText(page, "#wallet-button-label", "Wallet");
   assert.equal(await page.locator("#connect-wallet-button").getAttribute("title"), null);
   assert.equal(await page.locator("#connect-wallet-button").getAttribute("aria-describedby"), "wallet-tip");
   assert.equal(await page.locator("#moop-wallet-ens").isHidden(), true);
@@ -5284,6 +5551,8 @@ test("signed website access keeps public and unpaired tabs independent of wallet
   await waitForText(site, '[data-settings-section="connection"]', "Your personal IPFS node");
   assert.equal(await site.locator("#status-icons .connect-icon").count(), 3);
   assert.equal(await site.locator("#settings-connection-mount").isVisible(), false);
+  assert.equal(await site.locator("#desktop-state").innerText(), "Not connected");
+  assert.ok(await site.locator("#desktop-guidance").isVisible());
   assert.match(await site.locator("#local-companion-connection").textContent(), /cannot access your IPFS node.*Connect to PinHive.*new.*tab/i);
   assert.equal(await site.locator("#connect-trial-icons,[data-connect-action]").count(), 0);
   assert.equal(await site.locator("#check-companion-connection").isVisible(), false);
@@ -5517,6 +5786,7 @@ test("signed website access clears readings after stream loss, node change and r
     await visit();
     await waitForText(page, "#connect-trial-reading", "Node identity verified");
     const prior = state.status;
+    assert.equal(await page.locator("#desktop-state").textContent(), "Connected");
     await page.keyboard.press("Escape");
     await page.locator("#my-hive-tab").click();
     if (reason === "node") await checkApprovedPopovers(page, paths);
@@ -5540,6 +5810,7 @@ test("signed website access clears readings after stream loss, node change and r
       await waitForText(page, "#connect-trial-status", "ended unexpectedly");
     }
     await checkDisconnected(page);
+    assert.equal(await page.locator("#desktop-state").textContent(), "Not connected");
     assert.equal((await local.post("/status", prior)).code, 401);
     assert.equal(await page.locator("#connect-trial-pins-count").isVisible(), false);
     assert.equal(await page.locator(".connect-icon[data-confirmed=true]").count(), 0);
@@ -5706,7 +5977,7 @@ test("theme preview checks wallet geometry and Downloads from the unpaired Conne
   }
   assert.equal(await at("setup-intro").textContent(),
     "IPFS Desktop runs your node. PinHive Connect securely connects it to PinHive. You can follow this guide without either app.");
-  for (const width of [320, 390, 768, 1366]) {
+  for (const width of [320, 375, 390, 430, 768, 1366]) {
     await page.setViewportSize(themeSize(width));
     for (let i=0; i<themeNames.length; i++) {
       await swatch(page,i).click();
@@ -5717,6 +5988,15 @@ test("theme preview checks wallet geometry and Downloads from the unpaired Conne
       assert.equal(page.url(), origin);
       assert.ok(await at("download-connect").isDisabled());
       assert.equal(await at("settings-downloads").locator("a:not(.desktop-install),input,form").count(),0);
+      const cards = at("settings-downloads").locator(".download-entry");
+      assert.deepEqual(await cards.locator("h3").allTextContents(), ["IPFS Desktop", "PinHive Connect"]);
+      assert.deepEqual(await cards.locator(".download-action").allTextContents(), ["Download", "Download"]);
+      assert.ok(await cards.evaluateAll(entries => entries.every(card => {
+        const box = selector => card.querySelector(selector).getBoundingClientRect();
+        const name = box("h3"), version = box(".download-version"), action = box(".download-action");
+        return card.scrollWidth <= card.clientWidth && name.bottom <= version.top &&
+          action.left >= name.right && action.top < version.bottom && action.height >= 44;
+      })), `Downloads layout at ${width}px`);
       await page.keyboard.press("Tab");
       assert.ok(await page.locator("#settings-downloads .desktop-install").evaluate(el => el === document.activeElement));
       await page.locator("#settings-downloads .help-topic summary").press("Enter");
@@ -5726,18 +6006,22 @@ test("theme preview checks wallet geometry and Downloads from the unpaired Conne
       await at("connect-wallet-button").click();
       await at("verify-access").waitFor();
       const layout = await at("wallet-dropdown").evaluate(el => {
-        const buttons = [...el.querySelectorAll(".wallet-verification-actions .button, #settings-wallet-button")];
+        const buttons = [...el.querySelectorAll(".wallet-verification-actions .button")];
         const boxes = buttons.map(b=>b.getBoundingClientRect());
-        const [verify,balance,copy,token,wallet,disconnect] = boxes;
+        const [verify,token,wallet] = boxes;
         return {
           within: el.scrollWidth <= el.clientWidth + 1 && boxes.every(b => b.height >= 44 && b.width >= 44),
-          aligned: Math.abs(balance.width-copy.width)<1 && balance.x===token.x && copy.x===wallet.x &&
-            boxes.every(b=>Math.abs(b.height-verify.height)<1) && disconnect.top>wallet.bottom,
-          columns: balance.y === copy.y ? 2 : 1,
+          aligned: verify.x===token.x && Math.abs(token.width-wallet.width)<1 && Math.abs(wallet.right-verify.right)<1 &&
+            boxes.every(b=>Math.abs(b.height-verify.height)<1) && el.querySelector("#settings-wallet-button").hidden,
+          columns: token.y === wallet.y ? 2 : 1,
           typography: new Set(buttons.map(b=>getComputedStyle(b).fontSize)).size
         };
       });
       assert.deepEqual(layout, {within:true, aligned:true, columns:width<360?1:2, typography:1}, width+" "+themeNames[i]);
+      await page.keyboard.press("Tab");
+      assert.ok(await at("wallet-provider-select").evaluate(el=>el===document.activeElement));
+      await page.keyboard.press("Tab");
+      assert.ok(await at("copy-wallet-address").evaluate(el=>el.matches(":focus-visible")));
       await page.keyboard.press("Tab");
       assert.ok(await at("verify-access").evaluate(b=>b.matches(":focus-visible.button-primary")));
       await page.keyboard.press("Escape");
@@ -5746,12 +6030,16 @@ test("theme preview checks wallet geometry and Downloads from the unpaired Conne
   await at("connect-wallet-button").click();
   await at("verify-access").click();
   await waitForText(page, "#moop-status-badge", "MOOP Verified");
-  await at("settings-wallet-button").click();
   assert.ok(await at("verify-access").isHidden());
+  assert.ok(await at("settings-wallet-button").evaluate(el =>
+    el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().top > document.getElementById("wallet-etherscan").getBoundingClientRect().bottom));
+  await at("settings-wallet-button").click();
+  assert.ok(await at("settings-wallet-button").isHidden());
+  assert.ok(await at("copy-wallet-address").isHidden());
   const notice = page.locator("#toast-stack .toast").filter({ hasText: "Wallet disconnected in this tab" });
   assert.ok(await notice.isVisible());
-  await at("settings-wallet-button").click();
-  await at("verify-access").waitFor();
+  await at("verify-access").click();
+  await waitForText(page, "#moop-status-badge", "MOOP Verified");
   assert.ok(await notice.isHidden());
   await checkDisconnected(page);
   assert.deepEqual([paths,errors,[...issues]],[[],[],[]]);
@@ -6243,8 +6531,9 @@ test("Inspect CID distinguishes signed observation from retrieval authority", as
   await waitForText(page, "#connect-trial-reading", "Node identity verified");
   await page.keyboard.press("Escape");
   await page.locator("#pin-tab").click();
-  await page.locator(".viewer-guide").getByRole("button", { name: "Verify Ownership" }).click();
+  await page.locator(".viewer-guide").getByRole("button", { name: "Connect", exact: true }).click();
   await waitForText(page, ".viewer-guide h3", "Retrieval unavailable");
+  assert.equal(await page.locator(".viewer-guide").getByRole("button").count(), 0);
   assert.ok(await page.locator('[data-connect-action="viewer"]').isHidden());
   assert.deepEqual(state.calls, []);
 });
@@ -6256,7 +6545,7 @@ test("Inspect CID cancels during recheck, recovers from refused retrieval and dr
   await waitForText(page, "#connect-trial-reading", "Node identity verified");
   await page.keyboard.press("Escape");
   await page.locator("#pin-tab").click();
-  await page.locator(".viewer-guide").getByRole("button", { name: "Verify Ownership" }).click();
+  await page.locator(".viewer-guide").getByRole("button", { name: "Connect", exact: true }).click();
   await waitForText(page, ".viewer-guide h3", "Ready to explore");
   await page.locator("#cid-input").fill(root.cid.toString());
   const retrieve = page.getByRole("button", { name: "Retrieve Content" });
@@ -6962,7 +7251,7 @@ for (const change of ["expiry", "silent switch", "balance"]) {
     const { page, mock } = await fixture(t, { verified: true, clock: true });
     await selectArchive(page);
     await page.getByText("File · index.html").waitFor();
-    if (change === "expiry") await page.clock.fastForward(300001);
+    if (change === "expiry") await page.clock.fastForward(28_800_000);
     else {
       if (change === "silent switch") mock.account = secondAccount;
       else mock.balance = unit - 1n;
@@ -7024,7 +7313,7 @@ for (const change of ["expiry", "balance", "RPC failure", "silent switch"]) {
     await waitForText(page, "#cid-form-message", "Approve the typed pin request");
     await mock.signatureStarted.promise;
     assert.equal(mock.signatures, 1);
-    if (change === "expiry") await page.clock.fastForward(300001);
+    if (change === "expiry") await page.clock.fastForward(28_800_000);
     if (change === "balance") mock.balance = unit - 1n;
     if (change === "RPC failure") mock.failBalance = true;
     if (change === "silent switch") mock.account = secondAccount;

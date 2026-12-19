@@ -373,7 +373,7 @@ export function windowsController(control, createDesktop = reviewedDesktop) {
       if (bind[3] === "read" && bind[4] === "local") {
         // An enrolled status-only grant does not require a provider or
         // authorize any operational route. Discard any previous controller.
-        inner = websiteController(control);
+        inner = websiteController({ ...control, nodeHash: bind[1] });
         return;
       }
       lifetime = new AbortController();

@@ -1067,6 +1067,13 @@ test("native result reader keeps identity, inventory, counters and cancellation 
     }
     assert.equal(client.stats.sent, 221 * (mode === "revoke" ? 4 : order.length));
   }
+  for (const match of [true, false]) {
+    const scoped = ownerReader(key => "221 180\n" + JSON.stringify(replies[key]));
+    const emitted = [];
+    await identify(match ? expected : Buffer.alloc(32), (...row) => emitted.push(row), scoped, true);
+    if (match) assert.equal(emitted[0].at(-1), ID);
+    else assert.deepEqual(emitted, [["error", "mismatch"]]);
+  }
   const cancel = new AbortController();
   const client = ownerReader(() => { cancel.abort(); return "221 110\n{}"; });
   await assert.rejects(client.read("version", cancel.signal));

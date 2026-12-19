@@ -126,7 +126,14 @@ async function fixture(fault="",input=frame){
     assert.equal(o.host,"127.0.0.1");assert.equal(o.port,5001);assert.equal(o.method,"POST");
     assert.equal(o.agent,false);assert.equal(o.headers["Content-Length"],"0");assert.ok(allowed.includes(o.path));
   }
-  assert.ok(!JSON.stringify(out).includes(peer)&&!JSON.stringify(out).includes(cid)&&!JSON.stringify(out).includes(sha(peer)));
+  // Only the scoped identity proof can return the matched public ID to the native owner.
+  const identityProof=scoped&&input.includes("|I|")&&out[0]?.startsWith("identity|");
+  const sanitized=identityProof?out.map(line=>line.split("|").slice(0,-1).join("|")):out;
+  if(identityProof){
+    assert.equal(out.length,1);assert.equal(out[0].split("|").length,7);
+    assert.equal(out[0].split("|").at(-1),peer);
+  }
+  assert.ok(!JSON.stringify(sanitized).includes(peer)&&!JSON.stringify(out).includes(cid)&&!JSON.stringify(out).includes(sha(peer)));
   assert.ok(!JSON.stringify(out).includes(syntheticReadKey));
   assert.equal(headers,scoped&&require.main!==module?sent:0);
   return {out,order:calls.map(o=>allowed.indexOf(o.path)),exitCode,proofs,sent};

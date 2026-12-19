@@ -157,7 +157,9 @@ sealed partial class WebsiteConnection : IDisposable {
 
   void SendObservation(string action){
     Send(action+" "+observedAt.ToString(CultureInfo.InvariantCulture)+" "+
-      remainingSnapshot.ToString(CultureInfo.InvariantCulture)+" "+kuboVersion);
+      remainingSnapshot.ToString(CultureInfo.InvariantCulture)+" "+kuboVersion+
+      (action=="launch"&&BuildIdentity.Operational&&owner.VerifiedPeerId.Length>0?
+        " "+owner.VerifiedPeerId+" "+LocalWindow.BuildVersion:""));
   }
 
   static bool Token(string value,int digits){
@@ -198,7 +200,7 @@ sealed partial class WebsiteConnection : IDisposable {
     if(phase==Phase.Waiting&&fields[2]=="approval"&&fields.Length==6&&Token(fields[3],64)&&Regex.IsMatch(fields[4],@"\A[0-9A-F]{8}\z")&&
         int.TryParse(fields[5],NumberStyles.None,CultureInfo.InvariantCulture,out seconds)&&seconds>0&&seconds<=BuildIdentity.ApprovalMs/1000){
       phase=Phase.Review;pending=fields[3];displayedCode=fields[4];requestAge.Restart();
-      status.Text="Share node identity, pin counts and storage usage for up to 8 hours. Reject unexpected requests or any address or code mismatch.";
+      status.Text="Share your public Peer ID, pin counts and storage usage for up to 8 hours. Reject unexpected requests or any address or code mismatch.";
       code.Visible=allow.Visible=reject.Visible=matched.Visible=true;
       shareCids.Visible=shareTraffic.Visible=true;
       owner.DrawApprovalAttention();
@@ -451,6 +453,10 @@ sealed partial class WebsiteConnection : IDisposable {
     Reading details=null;
     try{details=await owner.ReadWebsiteDetails(check,includeCids);}
     catch(Unavailable error){
+      if(error.Message.StartsWith("rpc-",StringComparison.Ordinal)){
+        if(ReferenceEquals(detailCheck,check))Revoke(LocalWindow.DiscoveryMessage(error.Message),true);
+        return;
+      }
       if(error.Message=="key-expired"){
         if(ReferenceEquals(detailCheck,check))Revoke("Read access expired. Verify your node again.");
         return;

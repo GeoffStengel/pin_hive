@@ -11,7 +11,7 @@ import {
   requireValidSignature, signRequest
 } from "../js/requests.js";
 import { createRequestStore, REQUEST_STORAGE_KEY } from "../js/request-store.js";
-import { accessDomain, accessTypes, accessLifetime, createWalletSession, discoverWalletProviders } from "../js/wallet.js";
+import { accessDomain, accessTypes, accessLifetime, websiteAccessLifetime, createWalletSession, discoverWalletProviders } from "../js/wallet.js";
 
 const cidV0 = "QmRTV3h1jLcACW4FRfdisokkQAk4E4qDhUzGpgdrd4JAFy";
 const cidV1 = "bafkreig6g5k5tu5k6vgwvwstzn6lzppjtoxzdzczb4fthrcfngetoz4klm";
@@ -261,6 +261,7 @@ test("MOOP Access binds one explicit ownership proof to a mainnet account, origi
       methods.push(method);
       if (method === "eth_accounts") return account ? [account] : [];
       if (method === "eth_chainId") return chain;
+      if (method === "eth_requestAccounts") return [];
       if (method === "eth_call") {
         if (rpcDown) throw Error("fixture offline");
         assert.equal(params[0].to, "0x75965be2a4c8ba0e9003a512c1914b71e4101ef0");
@@ -326,7 +327,22 @@ test("MOOP Access binds one explicit ownership proof to a mainnet account, origi
   await wallet.verifyAccess();
   wallet.assertAccess(session);
   assert.equal(methods.length, count);
-  tick += accessLifetime;
+  assert.equal(accessLifetime, 300_000);
+  assert.equal(websiteAccessLifetime, 28_800_000);
+  assert.equal(session.grant.end, clock + 28_800_000);
+  await assert.rejects(wallet.signHostChallenge({
+    account, origin, token: MOOP_CONFIG.tokenAddress, nonce: "0x" + "01".repeat(32),
+    purpose: "Verify wallet ownership for PinHive only. No transfer or device access.",
+    expiresAt: clock / 1000 + 301
+  }, session.grant, new AbortController().signal), /Invalid Connect ownership challenge/);
+  assert.equal(methods.length, count);
+  tick += 300_001;
+  assert.equal(wallet.snapshot().grant, session.grant);
+  tick = 28_799_999;
+  await wallet.refreshOnReturn();
+  assert.equal(wallet.snapshot().grant, session.grant);
+  tick++;
+  assert.equal(wallet.current().connection, "connected");
   assert.equal(dashboard(), false);
   assert.equal(localLease, "b".repeat(64));
   assert.throws(() => wallet.assertAccess(session));
@@ -337,6 +353,12 @@ test("MOOP Access binds one explicit ownership proof to a mainnet account, origi
   balance = unit + 1n;
   await wallet.verifyAccess();
   assert.throws(() => wallet.assertAccess(session));
+  clock += 28_799_999;
+  assert.equal(wallet.hasAccess(), true);
+  clock++;
+  assert.equal(wallet.hasAccess(), false);
+  assert.equal(wallet.current().connection, "connected");
+  await wallet.verifyAccess();
   clock--;
   assert.equal(wallet.hasAccess(), false);
   await wallet.verifyAccess();
@@ -372,7 +394,7 @@ test("MOOP Access binds one explicit ownership proof to a mainnet account, origi
   } finally { hold.resolve(); }
   assert.equal(status(), "disconnected");
   assert.equal(wallet.hasAccess(), false);
-  assert.ok(methods.every(method => ["eth_call","eth_accounts","eth_chainId","eth_signTypedData_v4"].includes(method)));
+  assert.ok(methods.every(method => ["eth_call","eth_accounts","eth_requestAccounts","eth_chainId","eth_signTypedData_v4"].includes(method)));
 });
 
 test("passive checks coalesce without invalidating an unchanged reviewed wallet", async () => {
@@ -465,6 +487,47 @@ test("events during a single explicit authorization reconcile the final account 
   assert.equal(state.address, anotherSigner.address);
   assert.equal(state.connection, "connected");
   assert.equal(state.status, "wrongNetwork");
+});
+
+test("one MOOP action accepts the authorized account announcement but never signs for a replacement", async () => {
+  for (const change of ["none", "account", "provider", "network", "disconnect"]) {
+    let address, signatures = 0, connections = 0;
+    const events = new Map();
+    const provider = {
+      on: (name, handler) => events.set(name, handler),
+      async request({ method, params }) {
+        if (method === "eth_accounts") return address ? [address] : [];
+        if (method === "eth_chainId") return "0x1";
+        if (method === "eth_requestAccounts") {
+          connections++;
+          address = signer.address;
+          events.get("accountsChanged")([address]);
+          if (change === "account") address = anotherSigner.address;
+          if (change === "network") events.get("chainChanged")("0x89");
+          if (change === "provider") wallet.setProvider({ ...provider });
+          if (change === "disconnect") events.get("disconnect")();
+          return [signer.address];
+        }
+        if (method === "eth_call") {
+          const value = params[0].data === "0x313ce567" ? 18n : 10n ** 18n;
+          return "0x" + value.toString(16).padStart(64, "0");
+        }
+        assert.equal(method, "eth_signTypedData_v4");
+        signatures++;
+        return signer.signTypedData(accessDomain, accessTypes, JSON.parse(params[1]).message);
+      }
+    };
+    const wallet = createWalletSession(provider, () => {}, async () => null, { origin: "https://fixture.invalid" });
+    await wallet.start();
+    const pending = wallet.verifyAccess();
+    assert.equal(wallet.verifyAccess(), pending);
+    if (change === "none") await pending;
+    else await assert.rejects(pending);
+    assert.equal(wallet.hasAccess(), change === "none", change);
+    assert.equal(signatures, Number(change === "none"), change);
+    assert.equal(connections, 1);
+    wallet.disconnectLocally();
+  }
 });
 
 test("passive reads retain an authorization outcome until an account is available", async () => {

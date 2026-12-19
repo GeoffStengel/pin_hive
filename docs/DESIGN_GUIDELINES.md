@@ -1,6 +1,6 @@
 # PinHive interface guidelines
 
-Use the current logo, dark teal and green palette, compact application frame, and four primary tabs.
+Use the current logo, approved [Digital Network production theme](UI_UX_GUIDELINES.md), compact application frame, and four primary tabs.
 
 - Use one workspace with expandable content and minimal navigation. Workspaces handle tasks and popups primarily handle confirmations.
 - Give each screen one primary task. Replace the active content when changing tasks, and use contextual actions.
@@ -25,7 +25,7 @@ Keep the active step, unfinished input, connections, and operation results in th
 
 Move focus to the new tab when the focused content was hidden. Leave intentional focus on the destination heading or form control. Settings dismissal returns focus to its trigger when that trigger is still usable. Skip to content is visible on keyboard focus and moves focus to the main workspace without changing routes.
 
-The wallet dropdown is the single location for wallet identity, network, MOOP balance, and wallet actions. Request Pin to Hive shows a short eligibility message and offers the same dropdown when attention is needed. Keep Settings → Advanced Tools collapsed by default. Contextual JSON and recovery shortcuts select the relevant item there. Keep ordinary CID copying and sharing in view.
+The wallet dropdown shows identity, network and MOOP balance and manages account selection and disconnect. The same **Connect** action works in the dropdown, Content Viewer, My Hive, request form, Personal and protected tool dialog. Explain the connection, balance check and conditional message signature before the action. Keep Settings → Advanced Tools collapsed by default. Contextual JSON and recovery shortcuts select the relevant item there. Keep ordinary CID copying and sharing in view.
 
 In My Requests, show signed and saved state, the latest available publisher receipt, and feed membership as separate evidence. Show the connected node's preservation evidence separately. A pending publisher receipt records submission and pending size verification. An accepted receipt records admission for publication.
 
@@ -43,11 +43,18 @@ Place temporary notifications in a compact overlay inside the workspace. Preserv
 
 The footer tour opens only on request. The Storage steps preview each tab without starting polling or changing browser history. Leaving those steps restores the prior workspace. On close, keyboard focus returns to the tour button.
 
-In Pin, put **Preview content** beside the shared CID field, an accessible clear control inside the field, and the viewer below it. Open the viewer by default and read preview bytes only on explicit request. Put pinning and CID health below it. Keep the CID, preview and scroll context during routine checks. Briefly confirm a verified pin on the initiating action and announce it to screen readers. Keep measured size and recovery details accessible. Leaving Pin clears temporary input and evidence displays. Explicit handoffs set the new CID. Preserve unfinished requests, a resumable pin confirmation and any approved write.
+In Pin, preserve **Inspect CID** beside the shared CID field, an accessible clear control inside the field, and the viewer below it. Open the viewer by default and read preview bytes only on explicit request. Put pinning and CID health below it. Keep the CID, preview and scroll context during routine checks. Briefly confirm a verified pin on the initiating action and announce it to screen readers. Keep measured size and recovery details accessible. Leaving Pin retains the entered viewer CID in the current tab and clears previews and temporary evidence. Keep contextual request and local review inputs separate. Explicit handoffs set the new CID. Preserve unfinished requests, a resumable pin confirmation and any approved write.
 
 In My Requests, group secondary actions in a wrapping toolbar with icons and short accessible labels. Put the exact historical browser balance in Technical details. Put the explicit Founding Hive submission first after signing and show the service's independently checked admission alongside the status receipt. A receipt describes admission at the time it occurred.
 
 ## Diagnostics and operation feedback
+
+For each meaningful failure, show the time, severity, affected operation and a
+safe next step when known. Use [approved diagnostic fields](SECURITY.md#diagnostic-data).
+Keep the user's work intact when reporting fails. Use a short, sanitized explanation
+instead of raw exception text. Show retained reports across workspace navigation only
+within the approved tab lifetime. Test refusal, cancellation, offline recovery, copy
+failure, clearing and the report limit with synthetic data.
 
 Keep routine behavior quiet. Record optional-service disablement and recovery as information, and report real availability problems as warnings or errors. A cancelled confirmation and a completed check that finds no pin are ordinary outcomes.
 
@@ -68,7 +75,7 @@ Browser budgets conserve resources. Authenticated companion limits apply indepen
 | Verify Pin | 15 seconds per CID and 20 per hour. | 40 pin-status reads per hour across callers because the route also supports the pin review flow. Pin confirmation's own verification remains mandatory. |
 | Storage metrics | 30 seconds between explicit checks and 20 per hour. | 20 reads per hour; Node Activity keeps its own sampling cadence and an hourly ceiling. |
 | Pin inventory | 15 seconds between explicit refreshes, 30 per hour. Single-flight loading and paging retain prior evidence. | 30 reads per hour. Separate page requests may follow immediately. |
-| Wallet balance refresh | 15 seconds between manual refreshes and 20 per hour. Account-change reconciliation and pre-sign checks use existing identity and single-flight controls. | Wallet reads never use the companion. |
+| Wallet balance retry | After an insufficient balance or failed read, allow one explicit **Connect** retry every 15 seconds and 20 per hour. Account-change reconciliation and pre-sign checks use existing identity and single-flight controls. | Wallet reads never use the companion. |
 | Manual IPFS Desktop connection | 12 explicit checks per hour with existing single-flight and passive backoff. Immediate retry is available after correcting local setup. | Existing pairing limit of five attempts per minute and up to 48 authenticated node readings per hour. |
 
 Browser counters apply per origin. Missing storage or locks reduces coordination to the available browser facilities. Companion counters are in memory and reset on restart. Transfer limits and authorization checks still apply. Network sources may also impose their own cooldowns.
@@ -130,7 +137,7 @@ Label the ring **Data allowance used** and describe coverage as the share of tim
 
 ## Help & How-to Guides
 
-Use **MOOP Access**, **Hold at least 1 MOOP to unlock this feature.**, **Connect Wallet** and **MOOP Verified**. Show the prompt when a protected tool is requested. Storage → Personal keeps the five-step guide and guest summary available ahead of verification. Keep planning, safety limits, cancellation and disconnect separate from the private dashboard. In the temporary public profile explain that verification is unavailable and omit the wallet action. See the [complete access policy](SECURITY.md#moop-access).
+Use **MOOP Access**, **Hold at least 1 MOOP to unlock this feature.**, **Connect** and **MOOP Verified**. Show the prompt when a protected tool is requested. Storage → Personal keeps the five-step guide and guest summary available ahead of verification. Keep planning, safety limits, cancellation and disconnect separate from the private dashboard. In the restricted wallet-free recovery profile explain that verification is unavailable and omit the wallet action. See the [complete access policy](SECURITY.md#moop-access).
 
 In About and Getting started, explain that PinHive has no recurring or request fees, requests leave MOOP balances unchanged, and volunteers choose whether to preserve content. Acquiring MOOP and running a node can involve outside costs. Keep provider usage and equipment costs separate from PinHive's tracking settings.
 
@@ -149,3 +156,16 @@ Use authenticated, expiring participant records with distinct verified node iden
 ## Live verification
 
 Compare the exact Publication CID and verified publisher wallet in a separate wallet-free browser. Use fixtures for stale and unavailable states. Use an already-pinned test CID to verify the volunteer flow without a new write. [Live community discovery tests](COMMUNITY_FEED_PROTOCOL.md#live-community-discovery-tests)
+
+## Wording and evidence
+
+Use the approved labels for each workspace and action. Keep Pin Request, Pin Request Feed,
+Pin Request Publisher, Pin to My Device, Request Pin to Hive, My Pins, My Pin Requests,
+My Publications, IPFS Desktop, The Hive and The Living Hive as vocabulary references.
+Preserve approved shorter labels in context. Wording changes must leave persisted fields,
+protocol identifiers and signed structures intact. Separate following publishers from
+MOOP eligibility. Distinguish measured traffic, estimates, advisory monthly allowances,
+provider charges, physical disk usage and request limits.
+
+Test visible feedback immediately and after cooldown expiry. Check that copying and
+navigation still work under network limits. Test the companion's independent limits.

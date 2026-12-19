@@ -186,7 +186,7 @@ test("private package pins the exact compatibility matrix, recovery implementati
     const changed = rows.map(row => row.path === path ? { ...row, sha256: "0".repeat(64) } : row);
     await assert.rejects(windowsPlan(changed), /Unreviewed Connect source inputs/, path);
   }
-  assert.equal(plan.assembly, "0.9.41.57");
+  assert.equal(plan.assembly, "0.9.41.58");
   assert.equal(plan.executionAuthorized,false);
   assert.equal(plan.productionApproved,false);
   assert.equal(plan.windowsX64.ownerLocalExportQualified, true);

@@ -139,7 +139,7 @@ export function initializeLocalPinning({ openManual }) {
     "This site cannot access your IPFS node. Open IPFS Desktop to manage files and pins. " +
     "With PinHive Connect, choose Connect to PinHive and use the new tab. Approve only if the address and code match. " +
     "See Storage → Personal for setup and Settings → Downloads for availability.";
-  get("companion-connection").querySelector(".peer-details").hidden = true;
+  get("desktop-local-details").hidden = true;
   get("kubo-storage").hidden = true;
   get("share-community-feed").textContent = "Prepare publication";
   get("publication-step-label").textContent = "Step 1 of 3 · Select Pin Requests";

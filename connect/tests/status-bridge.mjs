@@ -16,12 +16,12 @@ const nonce = "a".repeat(64);
 const hash = value => createHash("sha256").update(value).digest("hex");
 const signatureFormat = { dsaEncoding: "ieee-p1363" };
 
-async function exercise(t, snapshot, requestReading, operations) {
+async function exercise(t, snapshot, requestReading, operations, details) {
   const events = new EventEmitter();
   let time = 0;
   const site = snapshot ? integratedOrigin : websiteOrigin;
   const bridge = await openStatusBridge({
-    site, port: operations ? undefined : 0, operations, nodeHash:operations?.nodeHash,
+    site, port: operations ? undefined : 0, operations, nodeHash:operations?.nodeHash, ...details,
     version, snapshot, requestReading, report: state => events.emit(state.state, state), now: () => time, wall: () => observedAt + time
   });
   t.after(() => bridge.close());
@@ -213,6 +213,27 @@ test("the integrated profile grants only the recent allowlisted snapshot to the 
   assert.equal(bridge.refresh({ observedAt: observedAt + 3000, remainingMs: 90000, kuboVersion: "0.36.0" }), false);
   assert.equal(bridge.refresh({ observedAt: observedAt + 3000, remainingMs: 90000, kuboVersion: "0.43.1" }), true);
   assert.equal((await (await send("/status", signed("status", id, 3))).json()).state, "ready");
+  await reader.cancel();
+});
+
+test("Peer ID is bound to the enrolled hash and only shared in recent authorized status", async t => {
+  const peerId = "QmZWmkZfpK4XGRwF6NsnMx8CCE1QEndheLK1Aps36d4Yaz";
+  const snapshot = { observedAt, remainingMs: 3000, kuboVersion: "0.43.1" };
+  const details = { peerId, buildVersion: version + ".58", nodeHash: hash(peerId) };
+  for (const changed of [{ nodeHash: nonce }, { peerId: "invalid" }, { buildVersion: "9.9.9.9" }]) {
+    await assert.rejects(openStatusBridge({ site: integratedOrigin, port: 0, version, snapshot,
+      wall: () => observedAt, ...details, ...changed }), /Invalid node details/);
+  }
+  const { bridge, advance, send, signed, connect } = await exercise(t, snapshot, null, null, details);
+  const discovery = await send("/discover", { launch: bridge.launch, nonce });
+  assert.ok(!(await discovery.text()).includes(peerId));
+  const { id, reader } = await connect();
+  const status = await (await send("/status", signed("status", id, 1))).json();
+  assert.equal(status.peerId, peerId);
+  assert.equal(status.buildVersion, details.buildVersion);
+  assert.ok(!JSON.stringify(status).includes(details.nodeHash));
+  advance(2000);
+  assert.equal((await (await send("/status", signed("status", id, 2))).json()).peerId, undefined);
   await reader.cancel();
 });
 

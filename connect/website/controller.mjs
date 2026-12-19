@@ -2,14 +2,14 @@ import { approvedReadings, integratedOrigin, openStatusBridge, websiteOrigin } f
 
 // The private host is a construction-time capability. Neither stdin commands
 // nor a web request can install or replace one. Distributed builds omit it.
-export function websiteController({ version, integrated, send, stop, operations, intercept, now, wall }) {
+export function websiteController({ version, integrated, send, stop, operations, nodeHash, intercept, now, wall }) {
   let bridge;
-  async function launch(snapshot) {
+  async function launch(snapshot, peerId, buildVersion) {
     await bridge?.close(false);
     bridge = null;
     let ended = false;
     bridge = await openStatusBridge({
-      operations, nodeHash: operations?.nodeHash, intercept, now, wall,
+      operations, nodeHash: operations?.nodeHash ?? nodeHash, peerId, buildVersion, intercept, now, wall,
       site: integrated ? integratedOrigin : websiteOrigin, version, snapshot,
       requestReading: integrated ? id => send("read-request", id) : undefined,
       report: data => {
@@ -30,11 +30,11 @@ export function websiteController({ version, integrated, send, stop, operations,
       else if (integrated) send("ended");
       return;
     }
-    const snapshot = /^(launch|refresh) ([1-9][0-9]{11,14}) ([1-9][0-9]{0,4}) ([0-9]{1,3}(?:\.[0-9]{1,3}){2})$/.exec(command ?? "");
-    if (integrated && snapshot) {
+    const snapshot = /^(launch|refresh) ([1-9][0-9]{11,14}) ([1-9][0-9]{0,4}) ([0-9]{1,3}(?:\.[0-9]{1,3}){2})(?: ([1-9A-HJ-NP-Za-km-z]{46,52}) ([0-9]{1,5}(?:\.[0-9]{1,5}){3}))?$/.exec(command ?? "");
+    if (integrated && snapshot && (!snapshot[5] || snapshot[1] === "launch")) {
       const value = { observedAt: Number(snapshot[2]), remainingMs: Number(snapshot[3]), kuboVersion: snapshot[4] };
       if (snapshot[1] === "launch") {
-        try { await launch(value); } catch (error) {
+        try { await launch(value, snapshot[5], snapshot[6]); } catch (error) {
           // Pass only a recovery category over IPC. Never export OS error text or node details.
           send("unavailable", error.code === "EADDRINUSE" ? "port-busy" :
             error.code === "INVALID_SNAPSHOT" && ["snapshot-clock", "snapshot-version", "snapshot-expired",

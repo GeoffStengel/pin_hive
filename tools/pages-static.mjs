@@ -23,7 +23,7 @@ function requireSafe(condition, reason) {
   if (!condition) throw Error("Static Pages review refused: " + reason);
 }
 
-async function checkedBuild() {
+export async function checkedBuild() {
   requireSafe(process.platform === "win32" && process.arch === "x64" &&
     !("ESBUILD_BINARY_PATH" in process.env) && !process.env.NODE_PATH && !process.env.NODE_OPTIONS,
     "review the offline tool environment");
@@ -73,6 +73,21 @@ function walletEntry(source) {
   return 'import { requireCurrent, lifetime, onPause } from "../tools/pages-start.js";\n' + source;
 }
 
+// The public shell uses the same compact popover before and after startup.
+// Move only this DOM binding into the SRI entry, without importing the app.
+function shellStatus(inputs) {
+  const path = "js/workspaces.js";
+  const source = text(inputs.get(path));
+  const binding = source.match(/^function bindStatusPopover\(get\) \{[^]*?^\}/m)?.[0];
+  requireSafe(binding, "status popover boundary");
+  inputs.set(path, Buffer.from(once(once(source, binding, ""), "  bindStatusPopover(get);", "")));
+  return once(binding, "    guide.hidden = false;", `    if (opener.dataset.releaseDetail) {
+      get("status-detail").textContent = opener.dataset.releaseDetail;
+      status.hidden = true;
+    }
+    guide.hidden = Boolean(opener.dataset.releaseDetail);`);
+}
+
 function scopedSource(path, source, profile) {
   if (path === entry || path.startsWith("js/vendor/")) return source;
   if (path === "js/script.js" && profile === primary) source = walletEntry(source);
@@ -84,7 +99,7 @@ function scopedSource(path, source, profile) {
   if (path === "js/wallet.js" && profile === primary) {
     // Check after the asynchronous read-only preflight. Revalidate wallet
     // state after the marker round trip before issuing either prompt.
-    const prompt = 'await readProvider(activeProvider, { method: "eth_requestAccounts" }';
+    const prompt = 'accounts = await readProvider(activeProvider, { method: "eth_requestAccounts" }';
     source = once(source, prompt, [
       "await requireCurrent();",
       "if (prompting !== operation || disconnectedLocally || epoch !== operation.epoch) return;",
@@ -133,6 +148,7 @@ async function bundle(files, profile, revision, css, current) {
     platform: "browser", format: "esm", target: "es2022", charset: "utf8",
     minify: true, legalComments: "inline", sourcemap: false,
     define: { PINHIVE_VERSION: JSON.stringify(version), PINHIVE_REVISION: JSON.stringify(revision),
+      PINHIVE_WALLET_VIEWER: JSON.stringify(profile === primary),
       PINHIVE_STYLE_SRI: JSON.stringify(integrity(css)), PINHIVE_MARKER_SRI: JSON.stringify(integrity(current)) },
     plugins: [{ name: "public-only", setup(api) {
       api.onResolve({ filter: /.*/ }, args => {
@@ -167,14 +183,9 @@ export {version};
 // even gets requested, in a frame. Never select the next URL from page input.
 function bootstrap(revision, appIntegrity) {
   return Buffer.from(`function fail() {
-  const notice = document.createElement("p");
-  notice.setAttribute("role", "alert");
-  notice.textContent = "PinHive could not confirm this version. Close this tab and reopen pinhive.xyz. Do not sign anything here.";
-  document.body.replaceChildren(notice);
+  document.documentElement.dataset.releaseBlocked = "true";
 }
-if (self !== top) {
-  document.documentElement.replaceChildren();
-} else if (isSecureContext && window.origin === "https://pinhive.xyz" &&
+if (self === top && isSecureContext && window.origin === "https://pinhive.xyz" &&
     location.origin === window.origin && ["/", "/index.html"].includes(location.pathname) &&
     document.querySelector("template#pinhive-shell")?.dataset.revision === "${revision}" &&
     import.meta.url === "https://pinhive.xyz/${revision}/start.js" &&
@@ -214,8 +225,10 @@ async function buildReview(profile, includeDownload) {
   const builder = digest(text(await readPublicFile(root, "tools/pages-static.mjs")));
   const revision = "r-" + digest(JSON.stringify([hosting, version, profile, builder, inventory(inputs)]));
   const current = Buffer.from(revision + "\n");
-  const css = Buffer.concat([inputs.get("css/style.css"), Buffer.from("\nbody[inert]:not([aria-busy]){visibility:hidden}\n")]);
+  const css = Buffer.concat([inputs.get("css/style.css"), Buffer.from("\n:root{background-color:var(--background)}[data-release-blocked] #status-website{color:var(--warning)}\n")]);
   requireSafe(!/@import\b|url\s*\(/i.test(text(css)), "unreviewed stylesheet assets");
+  const popover = shellStatus(inputs);
+  inputs.set(entry, Buffer.from(text(inputs.get(entry)) + "\n" + popover + "\n"));
   const js = await bundle(inputs, profile, revision, css, current);
   const start = bootstrap(revision, integrity(js));
   const files = new Map([
@@ -224,18 +237,19 @@ async function buildReview(profile, includeDownload) {
     [revision + "/logo.png", inputs.get("images/pin_hive_logo_128.png")],
     ["LICENSE", inputs.get("LICENSE")], ["js/vendor/LICENSES.txt", inputs.get("js/vendor/LICENSES.txt")]
   ]);
-  // Nothing in the application template is live until the entry verifies readiness.
+  // Keep the template dormant until the origin, module and stylesheet checks pass.
   let html = text(inputs.get("index.html"));
   html = once(html, '  <link rel="icon" type="image/png" sizes="128x128" href="images/pin_hive_logo_128.png">\n', "");
   html = once(html, '  <link rel="stylesheet" href="css/style.css">\n', "");
   html = once(html, '  <script src="js/script.js" type="module"></script>',
     '  <script type="module" src="/' + revision + '/start.js" integrity="' + integrity(start) + '" crossorigin="anonymous"></script>');
   // First paint precedes the verified stylesheet. HTML colour hints require no inline CSS or CSP exception.
-  html = once(html, "<body>", '<body bgcolor="#0d1020" text="#f0f4ff">\n  <noscript>Open pinhive.xyz directly with JavaScript enabled. Do not sign anything here.</noscript>\n  <template id="pinhive-shell" data-revision="' + revision + '">');
+  html = once(html, "<body>", '<body bgcolor="#0d1020" text="#f0f4ff">\n  <template id="pinhive-shell" data-revision="' + revision + '">');
   html = once(html, "</body>", "  </template>\n</body>").replaceAll("images/pin_hive_logo_128.png", "/" + revision + "/logo.png");
   checkDocument(html);
   const references = [...html.matchAll(/\bsrc="([^"]+)"/g)].map(match => match[1]);
-  requireSafe(references.length === 4 && references[0] === "/" + revision + "/start.js" &&
+  // The header and Preserve PinHive use the logo file. Downloads uses inline SVG icons.
+  requireSafe(references.length === 3 && references[0] === "/" + revision + "/start.js" &&
     references.slice(1).every(path => path === "/" + revision + "/logo.png"), "unversioned resource");
   requireSafe((html.match(/<script\b/gi) ?? []).length === 1 && !/<(?:base|link)\b|preview-palettes|preview-source|\.msix\b|setup-access/i.test(html) &&
     (offer ? html.includes('id="download-connect" aria-describedby="connect-availability" aria-disabled="true"') &&

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { SigningKey, TypedDataEncoder, computeAddress } from "ethers";
 import { chromium } from "playwright-core";
 import { APP_VERSION, MOOP_CONFIG } from "../js/config.js";
-import { accessDomain, accessLifetime, accessTypes } from "../js/wallet.js";
+import { accessDomain, websiteAccessLifetime, accessTypes } from "../js/wallet.js";
 import { productionHeaders, primary, releaseContents, releaseMediaType } from "./release.mjs";
 
 const site = "https://preview.pinhive.invalid";
@@ -42,7 +42,7 @@ export async function provideFixture(page, mode, origin = site) {
       assert.equal(message.purpose, "Verify wallet ownership for PinHive only. No transfer or device access.");
       assert.match(message.nonce, /^0x[0-9a-f]{64}$/);
       const remaining = Number(message.expiresAt) * 1000 - Date.now();
-      assert.ok(remaining > 0 && remaining <= accessLifetime && !seen.has(message.nonce));
+      assert.ok(remaining > 0 && remaining <= websiteAccessLifetime && !seen.has(message.nonce));
       seen.add(message.nonce);
       return key.sign(TypedDataEncoder.hash(accessDomain, accessTypes, message)).serialized;
     }
@@ -410,7 +410,7 @@ export async function openPreview(browser, mode, example, themes = false, { inte
     const badge = page.locator("#moop-status-badge");
     await page.locator("#connect-wallet-button").click();
     await badge.filter({ hasText: mode === "guest" ? "No wallet" :
-      mode === "verified" ? "Verify ownership" : "Insufficient balance" }).waitFor();
+      mode === "verified" ? "Ready to verify" : "Insufficient balance" }).waitFor();
     if (mode === "verified") {
       await page.locator("#verify-access").click();
       await badge.filter({ hasText: "MOOP Verified" }).waitFor();

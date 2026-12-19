@@ -75,12 +75,14 @@ test("all website inventories separate official Desktop releases from help and k
       for (const id of ids.split(/\s+/)) assert.equal(html.split('id="' + id + '"').length, 2, profile + " " + id);
     }
     assert.equal(html.split('id="download-connect"').length, 2);
-    assert.equal(policy.assembly, "0.9.41.57");
+    assert.equal(policy.assembly, "0.9.41.58");
     assert.ok(downloads.includes("Windows 11 x64 · Portable ZIP"));
     assert.match(downloads, /No authenticated ZIP available yet/);
-    assert.match(downloads, /<button type="button"[^>]*id="download-connect"[^>]* disabled>Download for Windows · Unavailable/);
+    assert.match(downloads, /<button type="button"[^>]*aria-label="Download for Windows · Unavailable" id="download-connect" aria-describedby="connect-availability" disabled><svg[^>]+>.*<\/svg>Download<\/button>/);
     assert.deepEqual([...downloads.matchAll(/href="([^"]+)"/g)].map(match => match[1]),
-      ["https://github.com/ipfs/ipfs-desktop/releases"]);
+      ["https://github.com/ipfs/ipfs-desktop/releases", "#download-arrow"]);
+    assert.equal(downloads.match(/<a\s/g)?.length, 1);
+    assert.equal(downloads.match(/class="download-version"/g)?.length, 2);
     // The setup action inside the local-only section is excluded by both public profiles.
     assert.equal(html.includes('id="setup-desktop-link"'), profile === "embedded");
     assert.equal(html.split('href="https://github.com/ipfs/ipfs-desktop/releases"').length - 1,
@@ -145,7 +147,7 @@ test("distribution scan reports only categories for synthetic private material",
 test("website development does not carry forward a historical manifest or advance Connect", async () => {
   const { assembly, websiteEvidence, version } = await import("../tools/release-evidence.mjs");
   assert.equal(version, APP_VERSION);
-  assert.equal(assembly, "0.9.41.57");
+  assert.equal(assembly, "0.9.41.58");
   await assert.rejects(websiteEvidence(), /No reviewed website manifest for this version/);
 });
 
@@ -197,7 +199,7 @@ test("only the tested Desktop and provider policy matches the operational compil
     assert.equal(plan.sourceHash, hash(old.inputs.map(row => row.path + " " +
       (row.path === "connect/kubo-compatibility.json" ? hash(next) : row.sha256.toUpperCase())).join("\n")));
     assert.equal(plan.commitment,hash(["PinHive.Operational.v1",plan.policyDigest,hash(next)].join("\n")));
-    assert.equal(plan.assembly,APP_VERSION + ".57");
+    assert.equal(plan.assembly,APP_VERSION + ".58");
     assert.equal(plan.buildAuthorized || plan.productionApproved, false);
     assert.equal(build.includes(plan.commitment),providersQualified);
     plans.push(plan);
@@ -212,7 +214,7 @@ test("distribution packet matches exact website, recovery inventory, notices and
   const site = JSON.parse(packet.get("website.json"));
   const windows = JSON.parse(packet.get("windows-history.json"));
   const plan = JSON.parse(packet.get("windows-plan.json"));
-  assert.equal(plan.assembly, site.version + ".57");
+  assert.equal(plan.assembly, site.version + ".58");
   assert.equal(plan.executionAuthorized, false);
   assert.equal(plan.productionApproved, false);
   assert.equal(plan.productionWrites, false);

@@ -13,6 +13,7 @@ public sealed class ConnectedOwner : IDisposable {
   readonly Process process;
   readonly FileStream image;
   readonly int port;
+  internal int RpcPort {get{return port;}}
   public readonly long EpochMilliseconds;
   internal int ProcessId {get{return process.Id;}}
   internal long Started {get{return process.StartTime.ToFileTimeUtc();}}
@@ -22,18 +23,18 @@ public sealed class ConnectedOwner : IDisposable {
 
   // Only the installed, reviewed Desktop image may own the production
   // endpoint. The disposable test constructor continues to reject 5001.
-  internal static ConnectedOwner ForDesktop(int pid) {
+  internal static ConnectedOwner ForDesktop(int pid, int rpc) {
 #if REVIEWED_DESKTOP
     string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
       BuildIdentity.DesktopImage);
-    return new ConnectedOwner(pid, 5001, path, BuildIdentity.DesktopDigest, true);
+    return new ConnectedOwner(pid, rpc, path, BuildIdentity.DesktopDigest, true);
 #else
     throw new InvalidDataException();
 #endif
   }
 
   ConnectedOwner(int pid, int serverPort, string expectedPath, string expectedDigest, bool desktop) {
-    if (pid <= 0 || !(desktop ? serverPort == 5001 : ValidPort(serverPort)) || !Path.IsPathRooted(expectedPath))
+    if (pid <= 0 || !(desktop ? serverPort > 1024 && serverPort <= 65535 : ValidPort(serverPort)) || !Path.IsPathRooted(expectedPath))
       throw new InvalidDataException();
     port = serverPort;
     process = Process.GetProcessById(pid);

@@ -13,7 +13,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Separate from the historical .49 approval. Never take this pin from an
 # argument, the release record, the environment or the policy being checked.
-$candidateCommitment = '0CE5D997CAFC2C5F18BB4B33033A1B7A47F294EC9A72E1E04A41E274B0456761'
+$candidateCommitment = 'A80A533A411EDC2CCF51B14A81DE2BA2B2D46D22AB8E4E4009A4AF1750DC5066'
 # A development build pins the actual source and embedded website, without
 # asserting public qualification, approved providers or release authority.
 if ($DevelopmentCandidate -and ($OperationalCandidate -or $OperationalAcceptance -or
@@ -167,17 +167,17 @@ if ($IncludeWebsiteTrial) {
   foreach ($file in $websiteSources) { Assert-PlainPath (Join-Path $project $file) }
   # Re-review any change to provider destinations, activation or volume authority.
   if (!$OperationalCandidate) {
-    Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalAccess.cs') 'D96791857409EE5086765B05485DB8A3FCAA6F36E715DE942ADDC498AB1FB8BD'
+    Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalAccess.cs') 'EBCFC7BF416693113E81EDD8DD1F0A524CD6E78E71B925A4A2D8559FC16F0E9D'
     Assert-Digest (Join-Path $PSScriptRoot 'native/OperationalHost.cs') '1ACBE0647708E66A15AC3070857CCD8F5C0983E8ACD8CD039AD32497670BD375'
-    Assert-Digest (Join-Path $PSScriptRoot 'observer/windows-host.mjs') 'DDAF4A68BD057BFE69AF3DFEBB455A14196510D5E55065202228628DB6B41003'
+    Assert-Digest (Join-Path $PSScriptRoot 'observer/windows-host.mjs') '8286B854B1BE92DD966591F907E55B2F98C4650E7AACFBB0732B8E804B1E0851'
     Assert-Digest (Join-Path $PSScriptRoot 'observer/operations.mjs') 'F74CEFE517F0876933D2994AE1D7E7EB28B11030558E8DF31E3B215B8121F734'
   }
   Assert-Digest (Join-Path $PSScriptRoot 'native/StorageBinding.cs') '041EAAF5A07A3675CB418AD6945DF52FA54F697219FE80C127AD58E4B3A6BC2F'
-  Assert-Digest (Join-Path $PSScriptRoot 'native/WebsiteConnection.cs') '6A16FBE825222A4B7C3A3AF8B36F92E01B15DC7B94E210D0EE0D63BC39F6EAFB'
+  Assert-Digest (Join-Path $PSScriptRoot 'native/WebsiteConnection.cs') 'F0F4B571D378A3E1B326C48C664FA81F58FAA1E99B20215F69C0BE77EB873287'
   Assert-Digest (Join-Path $PSScriptRoot 'native/PrivateStorage.cs') 'FE409913ECA541FBAC9165C66AF6F033D2C447428F51257FCDAAE825D3B83658'
   Assert-Digest (Join-Path $PSScriptRoot 'observer/review.mjs') '6C8A1B3A440D6B2BCB38B4FA85B666313C6032E50F645E46F78187D12790F587'
   $definition = Join-Path $PSScriptRoot 'packaging/operational.json'
-  Assert-Digest $definition '7725050E8FB52EB418F5C27AA473D49E14BF584C7C421FE8C8B8855CEA1711BE'
+  Assert-Digest $definition 'C64396AAB608C15C34B60458175F44A7D58A601178E3EB084186B11800E8774E'
   Assert-PlainPath $definition
   $definitionBytes = [IO.File]::ReadAllBytes($definition)
   $operational = [Text.Encoding]::UTF8.GetString($definitionBytes) | ConvertFrom-Json
@@ -212,7 +212,7 @@ if ($IncludeWebsiteTrial) {
     "$file $(File-Hash $path)"
   }
   $sourceHash = Bytes-Hash ([Text.Encoding]::UTF8.GetBytes(($rows -join "`n")))
-  if ($inputs.Count -ne 60 -or $sourceHash -cne 'F9AD1A128B38EFA8759366ADFFB3669016EFD59483C7618C7A94A5FBE47A16E6' -or
+  if ($inputs.Count -ne 60 -or $sourceHash -cne 'A228F96D4F58EFD72261524014BD63D6F3A58C3B7D6444D476758E549427B35F' -or
       $sourceHash -cne $operational.sourceHash) { throw 'Unreviewed operational graph' }
 }
 $version = (Get-Content -LiteralPath (Join-Path $project 'package.json') -Raw | ConvertFrom-Json).version

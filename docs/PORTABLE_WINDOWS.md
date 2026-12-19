@@ -1,6 +1,23 @@
 # PinHive Connect portable Windows distribution
 
-## December 16, 2026 · Windows x64 release candidate 0.9.41.57
+**Source changed after packaging.** The [viewer update](archive/DEVELOPMENT_HISTORY.md#content-viewer-and-wallet-continuity)
+postdates .58. Preserve the existing artifact. Use a new version for a build containing
+the updated viewer. Earlier signing examples confer no release authority.
+
+## December 17, 2026 · Windows x64 candidate 0.9.41.58
+
+The current website build retains the authenticated **0.9.41.57** download. The new **0.9.41.58** candidate is unsigned. Both independent builds and internal repeats matched. All nine ZIP entries matched the compiled files.
+
+| Local item | SHA-256 |
+| --- | --- |
+| `release/PinHive-Connect-0.9.41.58-portable-win-x64.zip` (41,108,715 bytes) | `c264de016cd9a8adc0362199488d3e5f51e21eff94a8c2ae7b02c9078f451472` |
+| `connect/.build/qualified/0.9.41.58/A/a1e739502a189d38/PinHiveConnect.exe` | `a1e739502a189d38d4c56d63ac7522dd1da131c6dc50341b116567d2c17f0983` |
+| Application inventory | `b17ff77f5f5684d6a1825a4c66d5194ad43e305d5f5193362af07728fb3f8460` |
+| Unsigned record in `release/` named by its digest with suffix `.record` | `195c0cae6d395ad7f65a5a993de0c90151fa90f3d7fecfc63753f7ffc985081e` |
+
+The candidate policy is `release/portable-policy-0.9.41.58.unsigned.json`. It references the signed .57 floor. The existing signing command reads `release/portable-policy.json`, which still selects .57. Only when choosing .58 for release, preserve the old policy, verify the floor is still current and select the candidate policy under that active filename. Confirm the displayed version and hash before signing. Keep `portable-download.json` and the authenticated .57 assets until the hosted .58 proof and bytes verify.
+
+## December 16, 2026 · Historical build notes for 0.9.41.57
 
 The actual GitHub asset and its canonical release record are prepared locally in ignored `release/`. The record is unsigned. Only the owner can sign and publish after acceptance. The release tag is `connect-v0.9.41.57` in `GeoffStengel/pin_hive`.
 
@@ -66,7 +83,7 @@ Git Bash checked the public key fingerprint and refused all four portable operat
 
 ## Owner release process
 
-For .57, the owner signs the record above and uses the single line in `release/0764092fcaab95ee1730709bef7e177ba35d36673a21f74fad43340f3d2ee39b.release.txt` as proof in the GitHub release description. The signing command creates this file only after verifying the signature.
+For .57, the owner signs its version-specific record and uses the single line in `release/0764092fcaab95ee1730709bef7e177ba35d36673a21f74fad43340f3d2ee39b.release.txt` as proof in the GitHub release description. The signing command creates this file only after verifying the signature.
 
 First review the [native acceptance results](../connect/tests/NATIVE-ACCEPTANCE.md) and complete outstanding interactive checks. Only genuine matching release passes in `connect/.build/qualified/VERSION/{A,B}/BUILD_ID` qualify. Never rename or sign the development builds. Keep the release directory, matched builds and evidence locally for renewal.
 

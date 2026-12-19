@@ -18,6 +18,7 @@ import { clearWorkspaceNotifications, dismissNotification, notify } from "./noti
 /* WALLET ONLY */
 import { createWalletSession, discoverWalletProviders, formatMoopBalance } from "./wallet.js";
 import { initializeViewer } from "./viewer.js";
+import { cardIcon } from "./content-cards.js";
 /* END WALLET ONLY */
 import { initializeSettings, initializeTour, initializeWorkspaces, resetDisclosures } from "./workspaces.js";
 import { createRequestStore } from "./request-store.js";
@@ -684,11 +685,14 @@ workspaces.onChange((workspace, subsection, previousWorkspace) => {
   if (workspace !== "explore") community.leaveExplore();
   if (previousWorkspace === "pin" && workspace !== "pin") {
     if (pinMode === "request") suspendedRequestCid = cidInput.value;
+    const keepViewerCid = pinMode === "entry";
     localPinning.leaveWorkspace();
     health.reset();
     showPinMode("entry");
-    selectSharedCid("");
-    clearPinValidation();
+    if (!keepViewerCid) {
+      selectSharedCid("");
+      clearPinValidation();
+    }
     previewDisclosure.open = true;
     if (!signing && !pendingSignature && !review && savedRequest.hidden) {
       showMessage(formStatus, "");
@@ -1060,6 +1064,8 @@ recoveryActions.addEventListener("click", () => {
 /* WALLET ONLY */
 /* START: Wallet verification display */
 const connectWalletButton = document.querySelector("#connect-wallet-button");
+const walletMenu = document.getElementById("wallet-dropdown");
+const ownershipButton = document.getElementById("verify-access");
 // The recovery build omits this entire wallet section.
 const hiveAction = document.createElement("button");
 hiveAction.type = "button";
@@ -1078,12 +1084,14 @@ const moopTokenBalance = document.querySelector("#moop-token-balance");
 const walletNetwork = document.querySelector("#wallet-network");
 const walletExplorer = document.querySelector("#wallet-etherscan");
 const copyWalletAddress = document.querySelector("#copy-wallet-address");
+copyWalletAddress.append(cardIcon("copy"));
 const walletActionMessage = document.querySelector("#wallet-action-message");
 const moopVerificationMessage = document.querySelector("#moop-verification-message");
 const walletConnectionStatus = document.querySelector("#wallet-connection-status");
 const settingsWalletButton = document.querySelector("#settings-wallet-button");
-const checkBalanceButton = document.querySelector("#check-moop-balance");
 const walletProviderSelect = document.querySelector("#wallet-provider-select");
+const walletProviderField = document.getElementById("wallet-provider-field");
+const disconnectOption = new Option("Disconnect wallet", "disconnect");
 const requestWalletStatus = document.querySelector("#request-wallet-status");
 const walletPauseKey = "pinhive-wallet-disconnected";
 const walletChoiceKey = "pinhive-wallet-provider";
@@ -1110,55 +1118,66 @@ function rememberWallet(key) {
   }
 }
 
+const verificationSteps = "We check your MOOP balance. Sign a message if eligible.";
 const walletMessages = {
-  disconnected: ["Not connected", "Connect an Ethereum wallet to check your MOOP balance."],
-  unavailable: ["No wallet", "Install or enable an Ethereum browser wallet to check your MOOP balance."],
+  disconnected: ["Not connected", "Connect an Ethereum wallet if needed. " + verificationSteps],
+  unavailable: ["No wallet", "Install or enable an Ethereum browser wallet, then try again."],
   connecting: ["Connecting", "Approve the account connection in your wallet."],
-  checking: ["Checking", "Checking the selected wallet and its MOOP balance on Ethereum mainnet."],
-  wrongNetwork: ["Wrong network", "Switch your wallet to Ethereum mainnet to check eligibility."],
-  ready: ["Verify ownership", "Sign a message to verify ownership for five minutes. No gas or device access."],
+  checking: ["Checking", "Checking your MOOP balance on Ethereum mainnet…"],
+  wrongNetwork: ["Wrong network", "Switch your wallet to Ethereum mainnet."],
+  ready: ["Ready to verify", verificationSteps],
   eligible: ["MOOP Verified", "MOOP Verified"],
-  expired: ["Verification expired", "Verification expired. Verify ownership again to continue."],
-  declined: ["Verification declined", "You declined the ownership signature."],
-  ineligible: ["Insufficient balance", "Insufficient balance. You can still save drafts or volunteer storage."],
-  checkFailed: ["Check failed", "The network or MOOP balance could not be verified. Use Check MOOP balance to try again."],
-  connectionFailed: ["Connection failed", "The wallet did not respond. Unlock or open it and try again."],
-  connectionDeclined: ["Connection declined", "You declined the connection request. Connect again whenever you are ready."],
+  expired: ["Verification expired", "Verification expired. " + verificationSteps],
+  declined: ["Verification declined", "Signature declined. Choose Connect to retry. " + verificationSteps],
+  signatureFailed: ["Signature failed", "No MOOP access granted. Check your wallet, then choose Connect to retry signing."],
+  ineligible: ["Insufficient balance", "Insufficient balance. Hold at least 1 MOOP on Ethereum mainnet, then retry. " + verificationSteps],
+  checkFailed: ["Check failed", "MOOP balance could not be verified. Check your wallet and retry. " + verificationSteps],
+  connectionFailed: ["Connection failed", "Unlock your wallet and reconnect. " + verificationSteps],
+  connectionDeclined: ["Connection declined", "Connection declined. Reconnect when ready. " + verificationSteps],
   connectionPending: ["Approval pending", "Open your wallet and finish its existing connection request."]
 };
 
 const walletConnectionLabels = {
   disconnected: "Not connected", unavailable: "No wallet found", checking: "Checking wallet…",
-  connecting: "Connecting wallet…", connected: "Connected", connectionFailed: "Connection failed",
+  connecting: "Connecting wallet…", connected: "Account detected", connectionFailed: "Connection failed",
   connectionDeclined: "Connection declined", connectionPending: "Approval pending"
 };
 
-const requestWalletMessages = {
-  eligible: "MOOP Verified",
-  ready: walletMessages.ready[1],
-  expired: walletMessages.expired[1],
-  declined: walletMessages.declined[1],
-  ineligible: "At least 1 MOOP is required to sign.",
-  wrongNetwork: "Switch your wallet to Ethereum mainnet.",
-  disconnected: "Connect a wallet to sign.",
-  unavailable: "An Ethereum browser wallet is required to sign.",
-  checking: "Checking MOOP eligibility…",
-  checkFailed: "MOOP eligibility could not be verified.",
-  connecting: "Approve the connection in your wallet.",
-  connectionPending: "Finish connecting in your wallet.",
-  connectionFailed: "Wallet connection failed.",
-  connectionDeclined: "Wallet connection declined."
-};
+function accessPresentation() {
+  const { status, connection, refreshing } = wallet.current();
+  const unavailable = !wallet.provider();
+  const chooseWallet = walletProviders.length > 0 && unavailable;
+  const disabled = verifyingAccess || refreshing || connection === "connecting" ||
+    status === "checking" || status === "connectionPending";
+  const label = verifyingAccess ? "Verifying…" : chooseWallet ? "Choose wallet" :
+    unavailable ? "Wallet settings" : "Connect";
+  const message = chooseWallet ? "Choose a browser wallet in the wallet menu." :
+    unavailable ? walletMessages.unavailable[1] :
+    verifyingAccess && refreshing ? walletMessages.checking[1] :
+    verifyingAccess && status === "ready" ? "Approve the ownership message in your wallet." :
+    walletMessages[status][1];
+  return { status, connection, chooseWallet, disabled, label, message };
+}
 
-function updateWalletDisplay({ status, connection, address, ens, balance, network, refreshing }) {
+function updateWalletDisplay({ status, connection, address, ens, balance, network }) {
+  // hasAccess publishes the expired state immediately. Do not repaint a stale grant.
+  if (status === "eligible" && !wallet.hasAccess()) return;
   walletStatus = status;
   if (["eligible", "ineligible", "disconnected"].includes(status)) dismissNotification("wallet-connection");
-  const [label, message] = walletMessages[status];
+  const [label] = walletMessages[status];
+  const presentation = accessPresentation();
+  const { chooseWallet, message } = presentation;
+  const connected = connection === "connected";
+  const verified = status === "eligible";
+  // Never display Connect and Disconnect together. During a pending proof
+  // the user can still disconnect to cancel it.
+  const showDisconnect = connected && (verified || verifyingAccess);
   const shortAddress = address ? `${address.slice(0, 6)}…${address.slice(-4)}` : "";
   moopStatusBadge.textContent = label;
   moopStatusBadge.classList.toggle("eligible", status === "eligible");
   moopStatusBadge.classList.toggle("ineligible", status === "ineligible");
-  moopVerificationMessage.textContent = message;
+  moopVerificationMessage.hidden = verified;
+  moopVerificationMessage.textContent = verified ? "" : message;
   moopWalletAddress.textContent = ens || shortAddress || "Not connected";
   moopWalletAddress.title = address ?? "";
   moopWalletEns.textContent = ens ? shortAddress : "";
@@ -1170,18 +1189,16 @@ function updateWalletDisplay({ status, connection, address, ens, balance, networ
   if (address) walletExplorer.href = `https://etherscan.io/address/${address}`;
   else walletExplorer.removeAttribute("href");
 
-  const chooseWallet = walletProviders.length > 1 && !wallet.provider();
-  const context = chooseWallet ? "Choose a wallet to continue." : requestWalletMessages[status];
-  if (requestWalletStatus.textContent !== context) requestWalletStatus.textContent = context;
-  requestWalletStatus.dataset.eligible = String(status === "eligible");
-  updateAccess(status, connection, chooseWallet, refreshing);
-  const connected = connection === "connected";
+  if (requestWalletStatus.textContent !== message) requestWalletStatus.textContent = message;
+  requestWalletStatus.dataset.eligible = String(verified);
+  updateAccess(presentation, verified, showDisconnect);
   if (connected) dismissNotification("wallet-disconnected");
   const connecting = connection === "connecting";
-  walletConnectionStatus.textContent = chooseWallet ? "Choose a wallet" : walletConnectionLabels[connection];
-  walletConnectionStatus.dataset.tone = connected ? "success" :
+  walletConnectionStatus.textContent = chooseWallet ? "Choose a wallet" : verified ? "Connected" :
+    connected && verifyingAccess ? "Verifying…" : walletConnectionLabels[connection];
+  walletConnectionStatus.dataset.tone = verified ? "success" :
     ["connectionFailed", "connectionDeclined"].includes(connection) ? "error" : "neutral";
-  walletButtonLabel.textContent = ens || shortAddress || "Connect";
+  walletButtonLabel.textContent = ens || shortAddress || "Wallet";
   const walletTip = document.getElementById("wallet-tip");
   walletTip.hidden = Boolean(address);
   if (address) {
@@ -1191,12 +1208,17 @@ function updateWalletDisplay({ status, connection, address, ens, balance, networ
     connectWalletButton.removeAttribute("title");
     connectWalletButton.setAttribute("aria-describedby", walletTip.id);
   }
-  connectWalletButton.setAttribute("aria-label", address ? `Wallet settings for ${ens ? `${ens}, ` : ""}${address}` : "Connect Wallet");
-  settingsWalletButton.disabled = connecting || connection === "checking" || !wallet.provider();
-  settingsWalletButton.textContent = connecting ? "Connecting wallet…" : connected ? "Disconnect wallet" : "Connect Wallet";
-  checkBalanceButton.disabled = !connected || refreshing;
-  checkBalanceButton.setAttribute("aria-busy", String(connected && refreshing));
-  walletProviderSelect.disabled = connecting;
+  connectWalletButton.setAttribute("aria-label", address ? `Wallet settings for ${ens ? `${ens}, ` : ""}${address}` : "Wallet menu");
+  settingsWalletButton.parentElement.hidden = settingsWalletButton.hidden = !showDisconnect;
+  settingsWalletButton.textContent = verifyingAccess && !verified ? "Cancel and disconnect" : "Disconnect wallet";
+  // Keep account management available without requiring an ownership signature.
+  const manageAccount = connected && !showDisconnect;
+  if (manageAccount && !disconnectOption.isConnected) walletProviderSelect.add(disconnectOption);
+  if (!manageAccount) disconnectOption.remove();
+  walletProviderField.querySelector("label").textContent = manageAccount && walletProviders.length === 1 ?
+    "Manage wallet" : "Browser wallet";
+  walletProviderField.hidden = !manageAccount && !chooseWallet && walletProviders.length < 2;
+  walletProviderSelect.disabled = connecting || verifyingAccess;
   dashboard.setIdentity(address, ens);
   community.setIdentity(address, ens);
 
@@ -1218,7 +1240,11 @@ access.recheck = async (ticket, requester) => {
 };
 let verifyingAccess = false;
 guideInspection = initializeViewer({ access, input: cidInput, mount: previewMount, disclosure: previewDisclosure, legacy: previewButton,
-  walletState: () => wallet.current(), requestAccess, openConnection: () => settings.open("connection"),
+  walletState: () => {
+    const view = accessPresentation();
+    if (view.status === "disconnected" && wallet.provider()) view.message = verificationSteps;
+    return view;
+  }, requestAccess, openConnection: () => settings.open("connection"),
   preparePreservation(cid) {
     // Explicit selection only. The user must still choose and approve an operation.
     selectSharedCid(cid);
@@ -1228,15 +1254,10 @@ guideInspection = initializeViewer({ access, input: cidInput, mount: previewMoun
   }
 });
 
-function updateAccess(status, connection, chooseWallet, refreshing) {
-  const verified = status === "eligible" && wallet.hasAccess();
-  const connected = connection === "connected";
-  const message = chooseWallet ? "Choose a wallet to continue." : walletMessages[status][1];
+function updateAccess({ message, disabled, label }, verified, showDisconnect) {
   const moveFocus = verified && welcome.contains(document.activeElement);
   showHiveWelcome(!verified);
-  hiveNote.textContent = connected || chooseWallet || connection === "connecting" ||
-    ["connectionDeclined", "connectionFailed", "connectionPending", "wrongNetwork"].includes(status) ?
-    message : "MOOP Verification unlocks protected features.";
+  hiveNote.textContent = message;
   if (moveFocus) document.querySelector('[data-hive][aria-selected="true"]')?.focus();
   for (const copy of document.querySelectorAll("[data-access-copy]")) copy.hidden = verified;
   for (const text of document.querySelectorAll("[data-access-message]")) {
@@ -1244,13 +1265,11 @@ function updateAccess(status, connection, chooseWallet, refreshing) {
     text.dataset.eligible = String(verified);
   }
   for (const button of document.querySelectorAll("[data-verify-access]")) {
-    // In the wallet, the dedicated balance action already handles this state.
-    button.hidden = verified || (button.id === "verify-access" && (!connected || status === "ineligible"));
-    button.disabled = verifyingAccess || refreshing || connection === "connecting" || status === "wrongNetwork";
-    button.textContent = verifyingAccess ? "Verifying…" : !connected ? "Connect Wallet" :
-      status === "ineligible" || (button.closest("#hive-welcome") && status === "checkFailed") ? "Check balance" : "Verify ownership";
+    button.hidden = verified || (button === ownershipButton && (showDisconnect || !wallet.provider()));
+    button.disabled = disabled;
+    button.textContent = label;
   }
-  guideInspection?.refresh?.(verifyingAccess);
+  guideInspection?.refresh?.();
   if (verified && accessDialog.open) accessDialog.close();
   if (privateDashboard.inert === !verified) return;
   const hadFocus = privateDashboard.contains(document.activeElement);
@@ -1273,74 +1292,69 @@ for (const button of document.querySelectorAll("[data-verify-access]")) {
 }
 async function requestAccess(event) {
   if (!event.isTrusted || verifyingAccess || wallet.hasAccess()) return;
+  const { disabled, chooseWallet, status } = accessPresentation();
+  if (disabled) return;
   if (!wallet.provider()) {
     if (accessDialog.open) accessDialog.close();
-    if (!document.getElementById("wallet-dropdown").matches(":popover-open")) connectWalletButton.click();
+    if (!walletMenu.matches(":popover-open")) connectWalletButton.click();
+    if (chooseWallet) walletProviderSelect.focus();
     return;
   }
-  if (wallet.current().connection !== "connected") {
-    settingsWalletButton.click();
-    return;
-  }
-  if (wallet.current().status === "ineligible" ||
-      (event.currentTarget.closest(".viewer-guide, #hive-welcome") && ["checkFailed", "wrongNetwork"].includes(wallet.current().status))) {
-    checkBalanceButton.click();
-    return;
-  }
+  const opener = event.currentTarget;
   verifyingAccess = true;
   updateWalletDisplay(wallet.current());
   try {
+    if (status === "ineligible" || status === "checkFailed") {
+      const revision = wallet.snapshot().revision;
+      if (!await allowBalanceCheck() || revision !== wallet.snapshot().revision) return;
+    }
+    selectedWalletHere = true;
+    rememberWallet(walletProviders.find(({ provider }) => provider === wallet.provider())?.key);
+    saveWalletPause(false);
     await wallet.verifyAccess();
   } catch {
-    notify("MOOP Access could not be verified.", { type: "warning", key: "moop-access" });
+    const outcome = wallet.current();
+    if (outcome.connection === "disconnected" && ["declined", "signatureFailed"].includes(outcome.status))
+      saveWalletPause(true);
+    // The shared status gives the specific recovery step. Keep release failures separate.
+    if (outcome.status === "ready")
+      notify("MOOP Access could not be verified.", { type: "warning", key: "moop-access" });
   } finally {
     verifyingAccess = false;
     updateWalletDisplay(wallet.current());
-  }
-}
-function showWalletFailure() {
-  if (["connectionDeclined", "connectionPending", "connectionFailed", "checkFailed", "wrongNetwork"].includes(walletStatus)) {
-    notify(walletMessages[walletStatus][1], { type: "warning", key: "wallet-connection", important: walletStatus === "wrongNetwork" });
+    if (document.activeElement === document.body) {
+      if (opener.getClientRects().length) opener.focus({ preventScroll: true });
+      else if (opener === ownershipButton && walletMenu.matches(":popover-open"))
+        walletMenu.querySelector("[autofocus]").focus({ preventScroll: true });
+    }
   }
 }
 copyWalletAddress.addEventListener("click", () => {
   const { address } = wallet.snapshot();
   if (address) void copyText(address, "Wallet address", copyWalletAddress);
 });
-settingsWalletButton.addEventListener("click", async () => {
-  if (settingsWalletButton.disabled) return;
-  if (wallet.current().connection === "connected") {
-    saveWalletPause(true);
-    wallet.disconnectLocally();
-    settingsWalletButton.focus();
-    notify("Wallet disconnected in this tab.", { key: "wallet-disconnected" });
+function disconnectWallet(event) {
+  if (!event.isTrusted || wallet.current().connection !== "connected") return;
+  saveWalletPause(true);
+  wallet.disconnectLocally();
+  ownershipButton.focus();
+  notify("Wallet disconnected in this tab.", { key: "wallet-disconnected" });
+}
+settingsWalletButton.addEventListener("click", disconnectWallet);
+const reserveWalletBalance = browserRequestBudget("wallet-balance", { cooldown: 15_000, limit: 20 });
+async function allowBalanceCheck() {
+  const nextAt = await reserveWalletBalance();
+  if (!nextAt) return true;
+  notify(cooldownMessage(nextAt), { type: "info", key: "wallet-refresh-cooldown" });
+  return false;
+}
+walletProviderSelect.addEventListener("change", event => {
+  const selected = walletProviderSelect.value;
+  if (selected === disconnectOption.value) {
+    walletProviderSelect.value = String(walletProviders.findIndex(entry => entry.provider === wallet.provider()));
+    disconnectWallet(event);
     return;
   }
-  selectedWalletHere = true;
-  rememberWallet(walletProviders.find(({ provider }) => provider === wallet.provider())?.key);
-  saveWalletPause(false);
-  await wallet.connect();
-  showWalletFailure();
-});
-const reserveWalletBalance = browserRequestBudget("wallet-balance", { cooldown: 15_000, limit: 20 });
-let manualBalanceCheck = false;
-checkBalanceButton.addEventListener("click", async () => {
-  if (checkBalanceButton.disabled || manualBalanceCheck) return;
-  manualBalanceCheck = true;
-  try {
-    const nextAt = await reserveWalletBalance();
-    if (nextAt) {
-      notify(cooldownMessage(nextAt), { type: "info", key: "wallet-refresh-cooldown" });
-      return;
-    }
-    await wallet.refresh();
-    showWalletFailure();
-  } finally {
-    manualBalanceCheck = false;
-  }
-});
-walletProviderSelect.addEventListener("change", () => {
-  const selected = walletProviderSelect.value;
   const chosen = selected === "" ? null : walletProviders[Number(selected)];
   selectedWalletHere = true;
   rememberWallet(chosen?.key);
@@ -1381,6 +1395,8 @@ updateRequestActions();
 /* WALLET ONLY */
 try {
   selectedWalletKey = sessionStorage.getItem(walletChoiceKey);
+  // A former local simulation cannot select an installed provider.
+  if (selectedWalletKey === "preview") selectedWalletKey = null;
   if (sessionStorage.getItem(walletPauseKey) === "true") wallet.disconnectLocally();
 } catch {
   // Provider authorization can still be checked without session storage.
@@ -1395,10 +1411,11 @@ const scanWallets = discoverWalletProviders(window, (providers) => {
     wallet.setProvider(providers[0].provider, { activate: false });
   }
   const selected = providers.findIndex(({ provider }) => provider === wallet.provider());
-  walletProviderSelect.replaceChildren(new Option("Choose a wallet", ""), ...providers.map(({ name }, index) =>
+  const placeholder = new Option("Choose a wallet", "");
+  placeholder.hidden = selected >= 0 && providers.length === 1;
+  walletProviderSelect.replaceChildren(placeholder, ...providers.map(({ name }, index) =>
     new Option(name, String(index))));
   walletProviderSelect.value = selected < 0 ? "" : String(selected);
-  document.querySelector("#wallet-provider-field").hidden = providers.length < 2 && (!providers.length || selected >= 0);
   updateWalletDisplay(wallet.current());
 });
 let walletReturnFrame = 0;

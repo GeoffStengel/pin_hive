@@ -327,7 +327,9 @@ export function initializeSettings({ openPreferences }) {
   const get = (id) => document.getElementById(id);
   bindStatusPopover(get);
   const dialog = get("app-settings");
-  const connection = get("companion-connection");
+  const connection = get("local-connection-content");
+  const connectionHelp = get("local-companion-startup");
+  const technicalDetails = get("companion-connection").querySelector(".peer-details");
   /* WALLET ONLY */
   const walletTrigger = get("connect-wallet-button");
   const walletDropdown = get("wallet-dropdown");
@@ -361,15 +363,20 @@ export function initializeSettings({ openPreferences }) {
 
   function restoreConnection() {
     if (dialog.open) return;
-    get("inline-connection-mount").append(connection);
+    get("inline-connection-mount").prepend(connection);
+    get("inline-connection-help").append(connectionHelp);
   }
+  restoreConnection();
 
   function open(section, tool) {
     const alreadyOpen = dialog.open;
     /* WALLET ONLY */
     if (walletDropdown.matches(":popover-open")) walletDropdown.hidePopover();
     /* END WALLET ONLY */
-    get("settings-connection-mount").append(connection);
+    if (!alreadyOpen) {
+      get("settings-connection-mount").append(connection);
+      technicalDetails.before(connectionHelp);
+    }
     for (const details of sections) details.open = details.dataset.settingsSection === section;
     if (!alreadyOpen) show();
     if ((section === "advanced" && advanced.contains(tool)) || (section === "help" && guides.contains(tool))) {

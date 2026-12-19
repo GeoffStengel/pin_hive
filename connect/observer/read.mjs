@@ -198,7 +198,7 @@ export async function measure(expected,includeRoots,emit,client=reader(),wait=de
 /* END: One consent */
 
 /* START: Setup uses only version and offline identity. No inventory, counters or retries. */
-export async function identify(expected,emit,client=reader()){
+export async function identify(expected,emit,client=reader(),includePeer=false){
   let stage="version";
   try{
     const {Version}=await client.read("version");
@@ -210,7 +210,7 @@ export async function identify(expected,emit,client=reader()){
     stage="invalid";
     const {calls,sent,received,active}=client.stats;
     check(calls===2&&sent+received<=1048576&&active<=6000,"Budget");
-    emit("identity",Version,calls,sent,received,Math.round(active));
+    emit("identity",Version,calls,sent,received,Math.round(active),...(includePeer?[response.ID]:[]));
   }catch(error){
     emit("error",failure(error,stage));
   }

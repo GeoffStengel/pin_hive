@@ -59,6 +59,8 @@ test("the proposed Downloads UI starts disabled and preserves the independent De
   const {html,entry}=await proposal(pins);
   assert.match(html,/github.com\/ipfs\/ipfs-desktop\/releases/);
   assert.match(html,/id="download-connect" aria-describedby="connect-availability" aria-disabled="true"/);
+  assert.ok(html.includes(`<p class="download-version">v${pins.version}</p>`));
+  assert.ok(html.includes("<p>Windows 11 · x64 · ZIP</p>"));
   assert.ok(!html.includes(data.url));
   assert.throws(()=>portablePanel(html,entry,pins));
 });

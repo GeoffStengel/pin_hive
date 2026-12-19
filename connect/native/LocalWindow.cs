@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 
 public sealed partial class LocalWindow:Form {
 
+  internal static readonly string BuildVersion=Assembly.GetExecutingAssembly().GetName().Version.ToString(4);
   internal readonly CheckBox Inventory;
   internal readonly Button StartCheck,CancelCheck;
   internal Reading Last;
@@ -102,6 +103,7 @@ public sealed partial class LocalWindow:Form {
     Incoming=Metric(stats,"Received",88);Outgoing=Metric(stats,"Sent",113);Total=Metric(stats,"Combined traffic",138);
     Total.ForeColor=lime;
     Note=TextAt(this,"",22,430,448,58,10,muted);
+    TextAt(this,"v"+BuildVersion,228,495,154,36,9.5f,muted).TextAlign=ContentAlignment.MiddleCenter;
     var quit=ActionButton(this,"Exit",385,495,83);
     card.TabIndex=0;quit.TabIndex=2;
     ChangeNode.TabIndex=0;
@@ -176,9 +178,30 @@ public sealed partial class LocalWindow:Form {
     Note.Text="Node ID matched before and after the check. Traffic is provisional and stays in this session.";
     SaveActivity(m);
   }
+  internal static string DiscoveryMessage(string reason){
+    switch(reason){
+      case "offline":return "Open IPFS Desktop, wait for startup and check again.";
+      case "rpc-address":return "The Kubo API address is invalid or unsupported. Only IPv4 loopback RPC on 127.0.0.1 is supported.";
+      case "rpc-path":return "The local Kubo API file could not be read safely. Check the repository location and access.";
+      case "rpc-missing":return "Desktop is open but its loopback RPC is not listening. Wait for the daemon to start and check again.";
+      case "rpc-bind":return "The RPC listener is not exclusively on 127.0.0.1. Connect stopped before sending a request.";
+      case "rpc-owner":return "Another process owns the RPC port. Check IPFS Desktop before retrying.";
+      case "rpc-response":return "The RPC response was incomplete, invalid or too large. Check the Kubo service and retry.";
+      case "rpc-connect":return "The verified RPC listener refused or lost the connection. Check Desktop and retry.";
+      case "rpc-scope":return "This observer requires the operational Connect build for custom RPC ports.";
+      default:return "Could not confirm the RPC listener and its owner. Check IPFS Desktop and retry.";
+    }
+  }
   internal void Fail(string reason){
     Failure=reason;MarkSampleHistorical();IdentityResult=null;ageTimer.Stop();age.Reset();
-    if(reason.StartsWith("version|",StringComparison.Ordinal)){
+    if(reason.StartsWith("rpc-",StringComparison.Ordinal)){
+      detectedAt=DateTime.UtcNow;detected=false;ClearAccess();
+#if WEBSITE_TRIAL
+      RevokeWebsite();
+#endif
+      State.Text="RPC unavailable";State.ForeColor=amber;Note.Text=DiscoveryMessage(reason);return;
+    }
+    if(System.Text.RegularExpressions.Regex.IsMatch(reason,@"\Aversion\|[0-9]{1,3}(?:\.[0-9]{1,3}){2}\z")){
       detectedAt=DateTime.UtcNow;detected=true;
       var reported=reason.Substring(8);
       State.Text="Unsupported version";State.ForeColor=amber;
@@ -208,6 +231,8 @@ public sealed partial class LocalWindow:Form {
         if(BuildIdentity.Operational){Note.Text="An enrolled read grant is required. Verify the approved Desktop setup or use guest browsing.";break;}
 #endif
         Note.Text=deniedOwner!=0?"Kubo refused this read. If you have a separate read-only Kubo key, enter it in Settings.":"Kubo refused this read. Verify the node again. Keep access restrictions enabled.";break;
+      case "version":Note.Text="No valid Kubo version response. Check the Desktop RPC endpoint and access.";break;
+      case "identity":Note.Text="Kubo did not return a usable offline identity. Verify again after Desktop starts.";break;
       case "image":State.Text="Kubo unverified";Note.Text="Connect requires the reviewed Kubo 0.43.1 bundled with IPFS Desktop. The location or file could not be verified.";break;
       case "offline":State.Text="Unavailable";Note.Text="Open IPFS Desktop and let it finish starting. Return to My node to verify again.";break;
       case "mismatch":case "changed":State.Text="Node changed";Note.Text="Compare the node ID in IPFS Desktop. Use Settings to forget this session before setting up a different node.";break;

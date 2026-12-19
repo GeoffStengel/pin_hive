@@ -28,13 +28,13 @@ public sealed partial class LocalWindow {
   bool blocked,selecting,identity,resetting;
   bool HasNode {get{return !blocked&&Observation.IsFingerprint(expected);}}
   internal bool Enrolled {get{return !selecting&&HasNode;}}
-  static string Digest(string text){
+  internal static string Digest(string text){
     text=text.Trim();
     if(Observation.IsFingerprint(text))return text.ToLowerInvariant();
     if(!IsPublicPeerId(text))return "";
     using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(Encoding.ASCII.GetBytes(text))).Replace("-","").ToLowerInvariant();
   }
-  static bool IsPublicPeerId(string text){
+  internal static bool IsPublicPeerId(string text){
     bool hashed=Regex.IsMatch(text,@"\AQm[1-9A-HJ-NP-Za-km-z]{44}\z");
     bool ed25519=Regex.IsMatch(text,@"\A12D3Koo[1-9A-HJ-NP-Za-km-z]{45}\z");
     if(!hashed&&!ed25519)return false;
@@ -151,18 +151,20 @@ public sealed partial class LocalWindow {
   }
   void DetectDesktop(){
     bool ready=false;
+    string reason="rpc-inspect";
+    int pid,port;
     try{
 #if QUALIFICATION
       if(SyntheticDetection!=null)ready=SyntheticDetection();
       else
 #endif
-      ready=Desktop.Owner()!=0;
-    }catch{ready=false;}
+      ready=Desktop.RequireOwner(out pid,out port)!=0;
+    }catch(Unavailable error){reason=error.Message;}
     detected=ready;detectedAt=DateTime.UtcNow;
-    Hint.Text=ready?"IPFS Desktop found · Verify your node":"○   IPFS Desktop · Not detected";
+    Hint.Text=ready?"IPFS Desktop found · Verify your node":"○   Desktop RPC · Unavailable";
     Hint.ForeColor=ready?lime:inactive;
     Preview.Text=ready?"Check the Peer ID in IPFS Desktop before approving access. Guest browsing shares no node data.":
-      "Open IPFS Desktop, wait for startup and check again. You can also browse as a guest.";
+      DiscoveryMessage(reason);
     Detect.Text=Detect.AccessibleName=ready?"Check again":"Check IPFS Desktop";
   }
   internal void ShowSetup(bool choose){
@@ -172,7 +174,7 @@ public sealed partial class LocalWindow {
 #endif
     Home.Visible=BackHome.Visible=false;activity=false;selecting=true;identity=choose;resetting=choose&&expected.Length!=0;
     ClearInput();setup.Visible=true;setup.BringToFront();card.Visible=stats.Visible=card.Enabled=stats.Enabled=false;
-    sectionTitle.Text=!choose?"Getting started":resetting?"Settings  ·  v"+BuildIdentity.Version:"Node setup";
+    sectionTitle.Text=!choose?"Getting started":resetting?"Settings  ·  v"+BuildVersion:"Node setup";
     Heading.Text=!choose?"Welcome":resetting?"My node":"Check your node ID";
     Intro.Text=!choose?"Check your IPFS node without a wallet. You decide what a PinHive tab can read.":
       resetting?(blocked?"Node changed. Check its ID before forgetting this node.":
@@ -339,7 +341,7 @@ public sealed partial class LocalWindow {
     if(connected){
       Guide.Text=website.SnapshotRecent?"Keep Connect open. Your approved tab refreshes readings automatically.":
         "Use Refresh readings in your PinHive tab to update the historical measurements.";
-    }else if(websiteFeedback!=null&&!checking)Guide.Text=websiteFeedback;
+    }else if(websiteFeedback!=null&&!checking&&Failure==null)Guide.Text=websiteFeedback;
     connectWebsite.Text=connected?"Website connected":!Enrolled?"Set up my node":!Recent?"Verify and connect":"Connect to PinHive";
     connectWebsite.AccessibleName=connectWebsite.Text;
     connectWebsite.Enabled=!checking&&!(website?.Active??false);
@@ -379,6 +381,23 @@ public sealed partial class LocalWindow {
   internal Func<bool> SyntheticDetection {get;set;}
   internal Func<System.Threading.Tasks.Task<Reading>> SyntheticIdentity {get;set;}
 #endif
+  Button toggleDetails;
+  Label verifiedDetails;
+  bool expanded;
+  internal string VerifiedPeerId {get{return Recent&&publicPeerId.Length>0&&Digest(publicPeerId)==expected?publicPeerId:"";}}
+  void PaintDetails(){
+    var peer=VerifiedPeerId;
+    bool available=!checking&&peer.Length>0&&IdentityResult.RpcPort>0;
+    if(!available)expanded=false;
+    toggleDetails.Visible=available;
+    toggleDetails.Text=expanded?"Node details −":"Node details +";
+    toggleDetails.AccessibleName=expanded?"Collapse node details":"Expand node details";
+    Title.Width=available?224:(Title.Left==54?374:408);
+    Guide.Visible=!expanded;
+    verifiedDetails.Visible=expanded;
+    verifiedDetails.Text=expanded?"Peer ID\r\n"+peer+"\r\nKubo "+IdentityResult.Version+
+      "    RPC 127.0.0.1:"+IdentityResult.RpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture):"";
+  }
   void BuildHome(){
     Home=Block(56,426);
     Title=TextAt(Home,"My node",20,15,412,42,16,paper,true);
@@ -386,6 +405,22 @@ public sealed partial class LocalWindow {
     ReadyMark.Font=new Font("Segoe UI Symbol",17,FontStyle.Bold);
     ReadyMark.AccessibleName="Recently verified";
     Guide=TextAt(Home,"",20,62,405,66,10.5f,muted);
+    toggleDetails=ActionButton(Home,"Node details +",282,18,144);
+    verifiedDetails=TextAt(Home,"",20,58,410,78,9.25f,paper);
+    verifiedDetails.Font=new Font("Consolas",9.25f);
+    verifiedDetails.Visible=toggleDetails.Visible=false;
+    toggleDetails.Click+=(s,e)=>{
+      expanded=!expanded;
+      if(expanded&&Recent&&Desktop.Owner()!=IdentityResult.OwnerStamp)Fail("changed");
+      RenderHome();
+    };
+    var detailTimer=new Timer{Interval=2000};
+    verifiedDetails.VisibleChanged+=(s,e)=>detailTimer.Enabled=verifiedDetails.Visible;
+    detailTimer.Tick+=(s,e)=>{
+      if(Recent&&Desktop.Owner()!=IdentityResult.OwnerStamp)Fail("changed");
+      if(!Recent)RenderHome();
+    };
+    FormClosed+=(s,e)=>detailTimer.Dispose();
     Availability=Metric(Home,"IPFS Desktop",143);
     Verified=Metric(Home,"Node identity",182);
     ResourceMode=Metric(Home,"Website access",221);
@@ -431,7 +466,7 @@ public sealed partial class LocalWindow {
     sectionTitle.Text="My node";
     bool recent=Recent,known=expected.Length!=0;
     ReadyMark.Visible=recent&&!checking;
-    Title.Left=recent&&!checking?54:20;Title.Width=recent&&!checking?374:408;
+    Title.Left=recent&&!checking?54:20;
     Title.Text=checking?"Checking your node…":blocked?"Check your node ID":recent?"Your node is ready":
       Failure=="offline"?"IPFS Desktop unavailable":VerifiedSession?"Previously verified":known?"Verification needed":"Guest access";
     Guide.Text=checking?"Comparing your public ID with IPFS Desktop. No activity measurement is running.":
@@ -464,6 +499,7 @@ public sealed partial class LocalWindow {
     connectWebsite.AccessibleDescription="Open local PinHive and approve sharing the latest read-only node status.";
     PaintWebsite();
 #endif
+    PaintDetails();
     Activity.TabIndex=2;Settings.TabIndex=1;
     Activity.Top=371;
     Activity.Width=406;
@@ -513,6 +549,7 @@ public sealed partial class LocalWindow {
     CancelButton=CancelCheck;PaintState();BackHome.Focus();
   }
   internal void AcceptIdentity(Reading result){
+    if(result.PeerId!=null&&Digest(result.PeerId)==expected)publicPeerId=result.PeerId;
     IdentityResult=result;MatchedAt=result.Checked;age.Restart();ageTimer.Stop();ageTimer.Start();
     detectedAt=result.Checked;detected=true;
   }
@@ -543,8 +580,8 @@ public sealed partial class LocalWindow {
           var prior=readAccess;
           bool stock=true;
           try{
-            long ownerStamp=Desktop.Owner();
-            if(ownerStamp==0)throw new Unavailable("offline");
+            int pid,rpc;
+            long ownerStamp=Desktop.RequireOwner(out pid,out rpc);
             using(var probe=new ReadAccess(expected,ownerStamp))
               await check.Run(expected,false,null,true,'\0',probe);
           }catch(Unavailable error)when(error.Message=="access"&&check.OwnerStamp!=0){

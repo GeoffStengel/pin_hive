@@ -2,6 +2,9 @@
 param(
   [Parameter(ParameterSetName='Preview',Mandatory)][switch]$Preview,
   [Parameter(ParameterSetName='LiveServer',Mandatory)][switch]$LiveServer,
+  [Parameter(ParameterSetName='Preview')]
+  [Parameter(ParameterSetName='LiveServer')]
+  [switch]$SimulatedWallet,
   [Parameter(ParameterSetName='Review',Mandatory)][switch]$Review,
   [Parameter(ParameterSetName='Check',Mandatory)][switch]$Check,
   [Parameter(ParameterSetName='Rollback',Mandatory)][switch]$Rollback
@@ -23,11 +26,12 @@ try {
   }
   if (@(Get-Service VSSERV,BDProtSrv | Where-Object Status -eq Running).Count -ne 2) { throw 'Check Bitdefender.' }
   if ($Preview -or $LiveServer) {
-    if (Get-Process 'IPFS Desktop',ipfs,kubo,PinHiveConnect -ErrorAction SilentlyContinue) {
-      throw 'Close IPFS Desktop and Connect normally before local preview.'
-    }
-    if ($LiveServer) { & $runtime tools/live.mjs --live-server }
-    else { & $runtime tools/live.mjs }
+    # The preview uses the public transport with self-only connections. Native
+    # approvals stay in the separate tab launched by PinHive Connect.
+    $previewArguments = @()
+    if ($LiveServer) { $previewArguments += '--live-server' }
+    if ($SimulatedWallet) { $previewArguments += '--simulated-wallet' }
+    & $runtime tools/live.mjs @previewArguments
   } else {
     & $runtime tools/website.mjs $PSCmdlet.ParameterSetName
   }

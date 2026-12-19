@@ -126,9 +126,9 @@ sealed class OperationalAccess : IDisposable {
   internal OperationalAccess(string node,long owner,ReadAccess verifiedRead,ReadAccess testGrant=null){
     if(!Observation.IsFingerprint(node)||owner==0)throw new InvalidDataException();
     Node=node.ToLowerInvariant();stamp=owner;
-    int pid;
-    if(Desktop.Owner(out pid)!=stamp)throw new InvalidDataException();
-    process=ConnectedOwner.ForDesktop(pid);
+    int pid,rpc;
+    if(Desktop.RequireOwner(out pid,out rpc)!=stamp)throw new Unavailable("changed");
+    process=ConnectedOwner.ForDesktop(pid,rpc);
     try{
       string prefix="PinHive.Connect/v1/"+Node+"/";
       // Borrow the identity proof. Reopening the target here could silently

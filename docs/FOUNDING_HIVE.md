@@ -1,6 +1,6 @@
 # Founding Hive
 
-The optional Founding Hive accepts existing [EIP-712 preservation requests](PIN_REQUEST_PROTOCOL.md), checks them independently, and makes accepted records available for a publisher to review. The browser site also works without the service. Readers and volunteers can browse and pin without a wallet. A requester needs an eligible wallet but can sign, submit, and check status without pairing or installing IPFS Desktop. The first implementation is a private loopback pilot on the publisher's machine.
+The optional Founding Hive accepts existing [EIP-712 preservation requests](PIN_REQUEST_PROTOCOL.md), checks them independently, and makes accepted records available for a publisher to review. The browser site also works without the service. Browsing and voluntary contributions remain wallet-free. Personal pinning through PinHive follows [MOOP Access](SECURITY.md#moop-access). A requester needs an eligible wallet but can sign, submit, and check status without pairing or installing IPFS Desktop. The first implementation is a private loopback pilot on the publisher's machine.
 
 ## Start the local service
 

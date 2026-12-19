@@ -1,6 +1,6 @@
 # Windows distribution rehearsal
 
-Current application and private package hashes are in [portable Windows distribution](../../docs/PORTABLE_WINDOWS.md). The current portable release candidate is 0.9.41.57. See [portable signing and renewal](../../docs/PORTABLE_WINDOWS.md#owner-release-process) for the Node-based ZIP workflow. The .51 pairing result and .52 expiry correction are in [native acceptance](../tests/NATIVE-ACCEPTANCE.md#portable-session). Microsoft signing applies to the retained MSIX option. The earlier .51 instructions below describe the previous checkpoint.
+Current application and private package hashes are in [portable Windows distribution](../../docs/PORTABLE_WINDOWS.md). The unsigned portable candidate is 0.9.41.58. The authenticated website download remains 0.9.41.57. See [portable signing and renewal](../../docs/PORTABLE_WINDOWS.md#owner-release-process) for the Node-based ZIP workflow. The .51 pairing result and .52 expiry correction are in [native acceptance](../tests/NATIVE-ACCEPTANCE.md#portable-session). Microsoft signing applies to the retained MSIX option. The earlier .51 instructions below describe the previous checkpoint.
 
 ## v0.9.41 portable candidate
 

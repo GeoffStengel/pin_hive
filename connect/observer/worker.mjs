@@ -49,7 +49,7 @@ process.stdin.on("data",async chunk=>{
     emit("socket",sequence,port,key);
   });
   const client=frame[4]?ownerReader((key,seq,signal)=>exchange(key,seq,"owner",signal)):reader(exchange);
-  if(frame[3]==="I")await identify(expected,emit,client);
+  if(frame[3]==="I")await identify(expected,emit,client,Boolean(frame[4]));
   else if(frame[3]==="S"||frame[3]==="D")await readDetails(expected,frame[3]==="D",emit,client);
   else await measure(expected,frame[3]==="1",emit,client);
   clearTimeout(watchdog);

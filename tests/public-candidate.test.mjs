@@ -156,7 +156,7 @@ for (const enabled of [false, true]) test("public guest navigation and community
   const gate = page.getByRole("dialog", { name: "MOOP Access" });
   assert.ok(await gate.isVisible());
   assert.ok(await gate.getByText("Hold at least 1 MOOP to unlock this feature.").isVisible());
-  assert.equal(await gate.getByRole("button", { name: "Connect Wallet" }).count(), Number(enabled));
+  assert.equal(await gate.getByRole("button", { name: "Wallet settings" }).count(), Number(enabled));
   assert.ok(await el("cid-health").isHidden());
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.activeElement.id), "open-cid-health");
@@ -280,7 +280,7 @@ for (const enabled of [false, true]) test("public Personal walkthrough teaches f
       assert.ok(await el("storage-dashboard").isHidden());
       assert.equal(await el("personal-access-heading").innerText(), "MOOP Access");
       assert.ok(await el("personal-access").getByText("Hold at least 1 MOOP to unlock this feature.").isVisible());
-      assert.equal(await el("personal-access").getByRole("button", { name: "Connect Wallet" }).count(), Number(enabled));
+      assert.equal(await el("personal-access").getByRole("button", { name: "Wallet settings" }).count(), Number(enabled));
       if (index) assert.equal(await page.evaluate(() => document.activeElement.id), "setup-title");
       if (index === 0) {
         assert.equal(await el("setup-intro").textContent(),
@@ -441,6 +441,7 @@ async function exercisePublicInspection(page, origin = site) {
   const { root, car } = await website();
   const target = "ipfs://" + root.cid + "/site/picture.png";
   await input.fill(target);
+  await page.locator(".viewer-guide button:enabled").waitFor();
   await inspect.press("Enter");
   assert.equal(await page.locator("#pin-cid-message").textContent(), "");
   assert.ok(await page.locator(".viewer-guide button:focus").isVisible());
@@ -448,15 +449,14 @@ async function exercisePublicInspection(page, origin = site) {
   assert.equal(fixture.connections ?? 0, 0);
   const card = page.locator(".viewer-guide");
   const act = name => card.getByRole("button", { name, exact: true }).press("Enter");
-  await message(page, ".viewer-guide h3", "Connect your wallet");
-  await act("Connect Wallet");
-  await message(page, ".viewer-guide h3", "Verify your access");
-  await act("Verify Ownership");
+  await message(page, ".viewer-guide h3", "Connect wallet if needed");
+  await act("Connect");
+  assert.ok(await page.locator("#wallet-dropdown").isHidden());
   await message(page, ".viewer-guide h3", "Offline inspection available");
   await message(page, ".viewer-guide", "cannot retrieve content or verify a pin");
-  await act("Review Connection");
-  await page.locator('#app-settings[open] [data-settings-section="connection"][open]').waitFor();
-  await page.keyboard.press("Escape");
+  assert.equal(await card.getByRole("button").count(), 0);
+  await page.locator("#inspect-offline-cid:focus").waitFor();
+  assert.equal(await page.locator("#app-settings[open], .viewer-import").count(), 0);
   assert.equal(await input.inputValue(), target);
   await input.fill(target);
   await input.press("Enter");
@@ -499,7 +499,7 @@ async function exercisePublicAccess(page) {
   const change = (event, value) => page.evaluate(([name, arg]) => window.fixtureEvent(name, arg), [event, value]);
   await page.goto(site + "/#storage/personal");
   await status("Connect an Ethereum wallet");
-  await el("personal-access").getByRole("button", { name: "Connect Wallet" }).press("Enter");
+  await el("personal-access").getByRole("button", { name: "Connect", exact: true }).press("Enter");
   await status("Insufficient balance");
   assert.equal(await page.locator(".viewer-guide h3").textContent(), "MOOP Access required");
   assert.equal(fixture.connections, 1);
@@ -519,15 +519,13 @@ async function exercisePublicAccess(page) {
   fixture.balance = unit;
   const verify = el("personal-access").locator("button");
   await el("pin-tab").click();
-  await page.locator(".viewer-guide").getByRole("button", { name: "Check MOOP Balance" }).click();
-  await message(page, ".viewer-guide h3", "Verify your access");
+  const retry = page.locator(".viewer-guide").getByRole("button", { name: "Connect", exact: true });
+  assert.ok(await el("storage-dashboard").isHidden());
+  await retry.evaluate(button => button.click());
+  assert.equal(fixture.proofs, 0);
+  await retry.click();
   await el("storage-tab").click();
   await el("storage-personal-tab").click();
-  await status("Sign a message");
-  assert.ok(await el("storage-dashboard").isHidden());
-  await verify.evaluate(button => button.click());
-  assert.equal(fixture.proofs, 0);
-  await verify.click();
   await status("MOOP Verified");
   assert.ok(await el("storage-dashboard").isVisible());
   assert.equal(fixture.proofs, 1);
@@ -548,9 +546,9 @@ async function exercisePublicAccess(page) {
   assert.deepEqual([fixture.proofs, fixture.approvals], [1, 1]);
   await el("storage-tab").click();
   await el("storage-personal-tab").click();
-  await page.evaluate(() => { window.fixtureOffset += 301000; window.dispatchEvent(new Event("focus")); });
+  await page.evaluate(() => { window.fixtureOffset += 28_800_000; window.dispatchEvent(new Event("focus")); });
   await status("Verification expired");
-  assert.match(await page.locator(".viewer-guide").textContent(), /Verify your access.*Verification expired/);
+  assert.match(await page.locator(".viewer-guide").textContent(), /Account detected.*Verification expired/);
   assert.ok(await el("storage-dashboard").isHidden());
   await verify.click();
   await status("MOOP Verified");
@@ -573,7 +571,7 @@ async function exercisePublicAccess(page) {
   fixture.address = null;
   await change("disconnect");
   await status("Connect an Ethereum wallet");
-  assert.equal(await page.locator(".viewer-guide h3").textContent(), "Connect your wallet");
+  assert.equal(await page.locator(".viewer-guide h3").textContent(), "Connect wallet if needed");
   await el("storage-preview").click();
   assert.ok(await el("save-preferences-button").isEnabled());
   assert.equal(fixture.unexpected, 0);
@@ -845,6 +843,9 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
         return route.fulfill({ contentType: "text/html", body: mode === "nested" && request.url() === parent ?
           '<iframe src="https://inner.invalid/"></iframe>' : frame });
       }
+      // An activated, signed Downloads panel independently checks this one URL.
+      if (request.method() === "GET" && /^https:\/\/api\.github\.com\/repos\/GeoffStengel\/pin_hive\/releases\/tags\/connect-v\d+(?:\.\d+){3}$/.test(url.href) &&
+          state.files.get("index.html")?.includes(url.href)) return route.abort("internetdisconnected");
       if (request.method() !== "GET" || url.origin !== site) {
         state.blocked.push(request.resourceType());
         return route.abort();
@@ -865,6 +866,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       // until its max-age boundary. A unique marker goes to the new origin.
       const cached = state.cache?.age < 600 && name !== "pinhive-current.txt" && state.cache.files.has(name);
       let body = (cached ? state.cache.files : state.files).get(name);
+      if (leaf === "style.css" && state.styleDelay) await state.styleDelay;
       if (mode === "old-marker" && name === "pinhive-current.txt") body = alternate.files.get(name);
       if (mode === "malformed-marker" && name === "pinhive-current.txt") body = "invalid";
       if (mode === "missing-" + leaf) body = null;
@@ -890,6 +892,24 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     return { page, context, state, parent, current, alternate };
   }
 
+  async function blockedShell(page) {
+    await page.locator("html[data-release-blocked] #status-website").waitFor();
+    assert.equal(await page.locator("body > [role=alert], body > .brand-name").count(), 0);
+    assert.equal(await page.locator(".app-frame").isVisible(), true);
+    assert.equal(await page.locator("#cid-input").evaluate(el => !!el.closest("[inert]")), true);
+    assert.equal(await page.locator("#status-icons button").count(), 3);
+    await page.locator("#status-website").click();
+    await page.locator("#status-panel:popover-open").waitFor();
+    assert.match(await page.locator("#status-detail").innerText(), /Actions are disabled/);
+    await page.locator("#status-close").click();
+  }
+
+  async function downloadLocked(page) {
+    const control = page.locator("#download-connect");
+    assert.equal(await control.getAttribute("href"), null);
+    assert.equal(await control.evaluate(el => el.matches("button:disabled,a[aria-disabled=true]")), true);
+  }
+
   for (const enabled of [true, false]) {
     const profile = enabled ? primary : "restricted-wallet-free";
     test("Pages static Edge rejects framed and partial startup " + profile, { timeout: 90000 }, async t => {
@@ -906,9 +926,14 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
           await page.goto(framed ? parent : site);
           const target = framed ? page.frame({ name: "subject" }) : page.mainFrame();
           assert.ok(target, mode);
-          if (["old-marker", "malformed-marker", "marker-mime", "missing-style.css", "swap-style.css", "missing-pinhive-current.txt", "redirect"].includes(mode))
-            await target.locator('body > p[role="alert"]').filter({ hasText: "could not confirm this version" }).waitFor();
-          assert.equal(await target.locator("form,button,input,[data-local-pin-interface]").count(), 0, mode);
+          if (["old-marker", "malformed-marker", "marker-mime", "missing-pinhive-current.txt", "redirect"].includes(mode)) {
+            await blockedShell(target);
+            assert.equal(await target.locator("[data-local-pin-interface]").count(), 0);
+          } else {
+            if (["missing-style.css", "swap-style.css", "missing-app.js", "swap-app.js", "mixed-shell", "bad-mime"].includes(mode))
+              await target.locator("html[data-release-blocked]").waitFor({state:"attached"});
+            assert.equal(await target.locator("form,button,input,[data-local-pin-interface],body > [role=alert]").count(), 0, mode);
+          }
           const counts = await target.evaluate(() => window.fixtureActivity);
           if (!mode.includes("disabled") && mode !== "sandbox") assert.deepEqual(counts, { storage: 0, provider: 0 }, mode);
           assert.deepEqual(state.blocked, [], mode);
@@ -931,7 +956,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       await ready();
       assert.equal(await page.locator("#app-version").textContent(), "v" + APP_VERSION);
       assert.equal(await page.locator("#connect-wallet-button").count(), Number(enabled));
-      assert.equal(await page.locator("#download-connect").isDisabled(), true);
+      await downloadLocked(page);
       assert.equal(await page.locator(".preview-palettes,#preview-source").count(), 0);
       assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--background").trim()), "#0d1020");
       for (const width of [320, 360, 375, 390, 414, 430, 768, 1024, 1280, 1440, 1920, 844]) {
@@ -952,14 +977,14 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       await page.evaluate(() => localStorage.setItem("fixture-return", "retained"));
       const previousChecks = state.checks.size;
       await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
-      await ready();
+      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-release-checking"));
       assert.ok(state.checks.size > previousChecks);
       assert.equal(await page.locator("#cid-input").inputValue(), FOUNDING_PUBLICATION_SOURCE.checkpoint);
       state.files = alternate.files;
       await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
-      await page.locator('body > p[role="alert"]').filter({ hasText: "could not confirm this version" }).waitFor();
+      await blockedShell(page);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      assert.equal(await page.locator("form,input,button").count(), 0);
+      assert.equal(await page.locator("#main-content[inert]").count(), 1);
       await page.reload();
       await ready();
       assert.equal(await page.locator("#connect-wallet-button").count(), Number(!enabled));
@@ -969,9 +994,9 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       assert.equal(await page.locator("#connect-wallet-button").count(), Number(enabled));
       state.files = new Map([["index.html", Buffer.from(withdrawalDocument)]]);
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-      await page.locator('body > p[role="alert"]').filter({ hasText: "could not confirm this version" }).waitFor();
+      await blockedShell(page);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      assert.equal(await page.locator("form,input,button").count(), 0);
+      assert.equal(await page.locator("#main-content[inert]").count(), 1);
       await page.reload();
       assert.equal(await page.locator("form,input,button,script").count(), 0);
       assert.equal(await page.evaluate(() => localStorage.getItem("fixture-return")), "retained");
@@ -990,7 +1015,11 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     state.outage = "offline";
     await page.goto(site);
     await paused.waitFor({state:"attached"});
-    assert.equal(await page.locator("#cid-input").count(), 0);
+    assert.equal(await page.locator("#cid-input").isVisible(), true);
+    assert.equal(await page.locator("#main-content[inert]").count(), 1);
+    await page.locator("#status-website").click();
+    assert.match(await page.locator("#status-detail").innerText(), /retry automatically/);
+    await page.keyboard.press("Escape");
     assert.deepEqual(await page.evaluate(() => window.fixtureActivity), {storage:0, provider:0});
     state.outage = null;
     await ready.waitFor();
@@ -1024,8 +1053,8 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await page.locator("#cid-input").waitFor();
     state.files = alternate.files;
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await page.locator('body > p[role="alert"]').waitFor();
-    assert.equal(await page.locator("form,input,button").count(), 0);
+    await blockedShell(page);
+    assert.equal(await page.locator("#cid-input").inputValue(), "retained during outage");
   });
 
   test("Pages static Edge bounds automatic attempts and never replays a paused wallet request", {timeout:30000}, async t => {
@@ -1044,7 +1073,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await page.waitForTimeout(14000);
     assert.equal(attempts() - start, 8); // Original and three retries, each with one diagnostic.
     assert.equal(await page.locator("dialog[open],:popover-open").count(), 0);
-    assert.equal(await page.locator("#hive-welcome button").innerText(), "Connect Wallet");
+    assert.equal(await page.locator("#hive-welcome button").innerText(), "Connect");
     state.outage = null;
     await page.evaluate(() => dispatchEvent(new Event("online")));
     await page.locator("html:not([data-release-paused]) #hive-welcome").waitFor();
@@ -1061,6 +1090,69 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await page.locator("html:not([data-release-paused]) #hive-welcome").waitFor();
     assert.equal(attempts() - start, 11);
     assert.deepEqual([fixture.connections ?? 0,fixture.proofs,fixture.attempts,fixture.unexpected,state.blocked], [0,0,0,0,[]]);
+  });
+
+  test("Pages static Edge preserves the Content Viewer through startup and shares one wallet connection", async t => {
+    const open = await offlineBrowser(t, (await get(true)).files);
+    const { browser } = await open();
+    for (const width of [390, 1366]) {
+      const { page, context, state } = await sampleTab(browser, true);
+      t.after(() => context.close());
+      const fixture = await syntheticProvider(page, 10n ** 18n, true);
+      fixture.address = null;
+      await page.setViewportSize({ width, height: 844 });
+      const header = page.locator("#connect-wallet-button");
+      const wallet = page.locator("#settings-wallet-button");
+      const guide = page.locator("#pin-preview-empty.viewer-guide");
+      const layout = () => page.evaluate(() => ["#pin-viewer-section", "#pin-preview-empty",
+        "#pin-preview-empty button", "#inspect-offline-cid", "#pin-entry-actions"].map(selector => {
+        const [el, duplicate] = document.querySelectorAll(selector);
+        if (!el || duplicate) throw Error("Missing or duplicate viewer element " + selector);
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return [x, y, width, height];
+      }));
+      const hold = Promise.withResolvers();
+      state.delay = hold.promise;
+      let initial;
+      try {
+        await page.goto(site, { waitUntil: "domcontentloaded" });
+        await page.locator("#main-content[inert] .viewer-guide").waitFor();
+        assert.equal(await guide.locator("h3").innerText(), "Connect wallet if needed");
+        assert.equal(await guide.locator("button").innerText(), "Connect");
+        assert.equal(await page.locator("#preview-entered-cid").innerText(), "Inspect CID");
+        assert.deepEqual(await page.evaluate(() => window.fixtureActivity), { storage: 0, provider: 0 });
+        initial = await layout();
+      } finally { hold.resolve(); }
+      await page.locator("html[data-local-pin-interface=guest] body:not([inert]) .viewer-guide").waitFor();
+      assert.deepEqual(await layout(), initial);
+      assert.ok(initial[2][3] >= 44 && initial[3][3] >= 44);
+      const viaHeader = width === 1366;
+      if (viaHeader) {
+        await header.click();
+        assert.ok(await wallet.isHidden());
+        assert.deepEqual([fixture.connections ?? 0, fixture.proofs], [0, 0]);
+        await page.locator("#wallet-dropdown:popover-open #verify-access").click();
+      } else await guide.getByRole("button", { name: "Connect", exact: true }).click();
+      await message(page, ".viewer-guide h3", "Offline inspection available");
+      assert.equal(await wallet.textContent(), "Disconnect wallet");
+      assert.match(await header.getAttribute("aria-label"), /Wallet settings for 0x/);
+      assert.deepEqual([fixture.connections, fixture.proofs], [1, 1]);
+      assert.equal(await page.locator("button:visible").filter({hasText:/^Verify ownership$/i}).count(), 0);
+      if (viaHeader) await page.keyboard.press("Escape");
+      await page.locator("#wallet-dropdown").waitFor({state:"hidden"});
+      assert.equal(await guide.getByRole("button").count(), 0);
+      if (!viaHeader) await page.locator("#inspect-offline-cid:focus").waitFor();
+      await page.locator("#storage-tab").click();
+      await page.locator("#storage-personal-tab").click();
+      await page.locator("#storage-dashboard").waitFor();
+      await page.locator("#pin-tab").click();
+      assert.deepEqual([fixture.connections, fixture.proofs, fixture.unexpected], [1, 1, 0]);
+      await header.click();
+      await wallet.click();
+      await message(page, ".viewer-guide h3", "Connect wallet if needed");
+      assert.equal(await header.getAttribute("aria-label"), "Wallet menu");
+      assert.deepEqual(state.blocked, []);
+    }
   });
 
   for (const width of [390, 1366]) test("Pages static Edge My Hive, status and Desktop settings at " + width, async t => {
@@ -1083,8 +1175,8 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await page.goto(site + "/#my-hive");
     await welcome.waitFor();
     await page.waitForFunction(() => [...document.images].every(i => i.complete));
-    assert.equal(await action.innerText(), "Connect Wallet");
-    assert.equal(await page.locator("#wallet-button-label").textContent(), "Connect");
+    assert.equal(await action.innerText(), "Connect");
+    assert.equal(await page.locator("#wallet-button-label").textContent(), "Wallet");
     const centered = () => page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
       const header = box(".app-header"), icons = box(".connect-icons"), actions = box(".app-header-actions");
@@ -1167,7 +1259,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
         await capture("settings");
         await section.locator('a[href="#settings-downloads"]').press("Enter");
         await page.locator("#settings-downloads[open]").waitFor();
-        assert.equal(await page.locator("#download-connect").isDisabled(), true);
+        await downloadLocked(page);
       } else {
         await section.getByText("Connection troubleshooting").click();
         await page.locator("#guide-troubleshoot[open]").waitFor();
@@ -1175,17 +1267,20 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       await page.keyboard.press("Escape");
     }
     assert.deepEqual([fixture.connections ?? 0,fixture.proofs,fixture.attempts], [0,0,0]);
+    fixture.declineProof = true;
     await action.press("Enter");
-    await message(page, "#hive-access-note", "Sign a message");
+    await message(page, "#hive-access-note", "Signature declined");
     assert.ok(await centered());
-    assert.match(await page.locator("#wallet-button-label").textContent(), /^0x.{4}…/);
+    assert.equal(await page.locator("#wallet-button-label").textContent(), "Wallet");
+    assert.ok(await page.locator("#wallet-dropdown").isHidden());
     await page.locator("#status-identity").click();
     await page.locator("#status-panel:popover-open").waitFor();
     assert.equal(await page.locator("#status-state").textContent(), "Unverified");
     assert.equal(fixture.proofs, 0);
     await page.keyboard.press("Escape");
     assert.equal(await cards.locator("strong:visible").count(), 0);
-    assert.equal(await action.innerText(), "Verify ownership");
+    assert.equal(await action.innerText(), "Connect");
+    fixture.declineProof = false;
     await action.press("Enter");
     await welcome.waitFor({state:"hidden"});
     assert.equal(await cards.locator("strong:visible").count(), 3);
@@ -1193,12 +1288,12 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await page.locator("#connect-wallet-button").click();
     await page.locator("#settings-wallet-button").click();
     await welcome.waitFor();
-    assert.equal(await action.innerText(), "Connect Wallet");
+    assert.equal(await action.innerText(), "Connect");
     await page.keyboard.press("Escape");
     fixture.balance = 10n ** 18n - 1n;
     await action.click();
     await message(page, "#hive-access-note", "Insufficient balance");
-    assert.equal(await action.innerText(), "Check balance");
+    assert.equal(await action.innerText(), "Connect");
     assert.equal(await cards.locator("strong:visible").count(), 0);
     // Disconnect is tab-local. The fixture still returns the account from eth_accounts.
     assert.deepEqual([fixture.connections,fixture.proofs,fixture.attempts,fixture.unexpected,state.blocked], [1,1,0,0,[]]);
@@ -1259,7 +1354,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await page.locator("html[data-release-paused]").waitFor({state:"attached"});
     assert.equal(await page.locator("#storage-dashboard").isVisible(), false);
     assert.equal(await area.locator('[data-eligible="true"]').count(), 0);
-    assert.equal(await page.locator("#connect-wallet-button").getAttribute("aria-label"), "Connect Wallet");
+    assert.equal(await page.locator("#connect-wallet-button").getAttribute("aria-label"), "Wallet menu");
     state.outage = null;
     await page.locator("html:not([data-release-paused]) #personal-access").waitFor();
     assert.equal(await page.locator("#storage-dashboard").isVisible(), false);
@@ -1292,7 +1387,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       state.cache = { files: prior, age: 599 };
       const checks = state.checks.size;
       await page.goto(site + "/index.html");
-      await page.locator('body > p[role="alert"]').filter({ hasText: "could not confirm this version" }).waitFor();
+      await blockedShell(page);
       // Edge rejects a wrong SRI marker as a network error. Only the first
       // request can authorize. One diagnostic distinguishes transport loss.
       const attempts = state.checks.size - checks;
@@ -1301,7 +1396,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
         ["no-store", "omit", "manual", "same-origin"]);
       assert.deepEqual(await page.evaluate(() => window.markerPolicy), ["no-store", "omit", "error", "same-origin"]);
       assert.deepEqual(await page.evaluate(() => window.fixtureActivity), { storage: 0, provider: 0 });
-      assert.equal(await page.locator("form,input,button").count(), 0);
+      assert.equal(await page.locator("#main-content[inert]").count(), 1);
       state.cache.age = 600;
       state.paths.length = 0;
       await page.reload();
@@ -1353,7 +1448,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     const fixture = await exercisePublicInspection(page, rehearsalOrigin);
     assert.equal(await page.title(), "LOCAL TEST · PinHive");
     assert.equal(await page.locator("#request-panel[inert],#publication-composer[inert]").count(), 2);
-    assert.equal(await page.locator("#download-connect").isDisabled(), true);
+    await downloadLocked(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator("#storage-tab").click();
     await page.locator("#storage-personal-tab").click();
@@ -1361,7 +1456,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     const change = (name, value) => page.evaluate(([event, arg]) => window.fixtureEvent(event, arg), [name, value]);
     const verify = page.locator("#personal-access button");
     await status("MOOP Verified");
-    await page.evaluate(() => { window.fixtureOffset += 301000; window.dispatchEvent(new Event("focus")); });
+    await page.evaluate(() => { window.fixtureOffset += 28_800_000; window.dispatchEvent(new Event("focus")); });
     await status("Verification expired");
     fixture.declineProof = true;
     await verify.click();
@@ -1385,7 +1480,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await status("Insufficient balance");
     assert.ok(await page.locator("#storage-dashboard").isHidden());
     await page.locator("#connect-wallet-button").click();
-    await page.locator("#settings-wallet-button").click();
+    await page.locator("#wallet-provider-select").press("End");
     await page.keyboard.press("Escape");
     await status("Connect an Ethereum wallet");
     assert.deepEqual([fixture.proofs, fixture.attempts, fixture.unexpected], [3, 0, 0]);
@@ -1408,19 +1503,16 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     };
     fixture.chain = "0x89";
     await change("chainChanged", fixture.chain);
-    await guide("Switch to Ethereum mainnet");
+    await guide("Switch your wallet to Ethereum mainnet");
     await closed();
     fixture.failure = true;
     fixture.chain = "0x1";
     await change("chainChanged", fixture.chain);
-    await guide("Balance unavailable");
+    await guide("balance could not be verified");
     await closed();
     fixture.failure = false;
-    await page.locator(".viewer-guide").getByRole("button", { name: "Check MOOP Balance" }).click();
-    await guide("Verify your access");
-    await closed();
     assert.equal(fixture.proofs, 1);
-    await page.locator(".viewer-guide").getByRole("button", { name: "Verify Ownership" }).click();
+    await page.locator(".viewer-guide").getByRole("button", { name: "Connect", exact: true }).click();
     await guide("Offline inspection available");
     await page.locator("#cid-input").press("Enter");
     await page.locator(".viewer-import input").waitFor();
@@ -1438,7 +1530,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
   // Opt in only for qualification. Exercise the real inactivity timer without
   // advancing either clock, refocusing the page or interacting during the wait.
   if (process.env.PINHIVE_ELAPSED_EXPIRY === "1") {
-    test("Pages static Edge expires idle access on the signed deadline", { timeout: 350000 }, async t => {
+    test("Pages static Edge expires idle access on the signed deadline", { timeout: 28_850_000 }, async t => {
       const candidate = await get(true);
       assert.equal(candidate.sha256, "f45d5436ddfc070306f97ad0529d6e21e9793d41cb155bcf29411a4a35f29024");
       const open = await offlineBrowser(t, candidate.files);
@@ -1457,17 +1549,80 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       const dashboard = page.locator("#storage-dashboard");
       assert.ok(await dashboard.isVisible());
       const deadline = fixture.expiresAtMs;
-      assert.ok(deadline >= start + 299000 && deadline <= Date.now() + 300000);
-      await status.filter({ hasText: "Verification expired" }).waitFor({ timeout: 315000 });
+      assert.ok(deadline >= start + 28_799_000 && deadline <= Date.now() + 28_800_000);
+      await status.filter({ hasText: "Verification expired" }).waitFor({ timeout: 28_815_000 });
       const end = Date.now();
       t.diagnostic("Elapsed " + (end - start) + " ms. Expired display observed " + (end - deadline) + " ms after signed deadline.");
       assert.ok(end >= deadline && end - deadline < 5000);
       assert.ok(await dashboard.isHidden());
-      assert.match(await page.locator(".viewer-guide").textContent(), /Verify your access.*Verification expired/);
+      assert.match(await page.locator(".viewer-guide").textContent(), /Account detected.*Verification expired/);
       assert.deepEqual([fixture.proofs, fixture.attempts, fixture.unexpected], [1, 0, 0]);
       assert.deepEqual([errors, state.blocked], [[], []]);
     });
   }
+
+  test("Pages static Edge paints dark before CSS on first visit and refresh, without a fallback", async t => {
+    const open = await offlineBrowser(t, (await get(true)).files);
+    const { browser } = await open();
+    const { page, context, state } = await sampleTab(browser, true);
+    t.after(() => context.close());
+    // Capture the compositor directly. page.screenshot waits for fonts,
+    // which also waits for the very stylesheet this test deliberately holds.
+    const capture = await context.newCDPSession(page);
+    const pixel = async () => {
+      const { data } = await capture.send("Page.captureScreenshot", {
+        format:"png", clip:{x:2, y:2, width:1, height:1, scale:1}
+      });
+      const png = Buffer.from(data, "base64");
+      return page.evaluate(async bytes => {
+        const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], {type:"image/png"}));
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      }, Array.from(png));
+    };
+    for (const refresh of [false, true]) {
+      const hold = Promise.withResolvers();
+      state.styleDelay = hold.promise;
+      const loading = page.waitForRequest(r => r.url().endsWith("/style.css"));
+      try {
+        const options = {waitUntil:"domcontentloaded"};
+        if (refresh) await page.reload(options);
+        else await page.goto(site, options);
+        await loading;
+        assert.deepEqual(await pixel(), [13, 16, 32, 255]);
+        assert.equal(await page.locator("body > [role=alert],noscript").count(), 0);
+        assert.deepEqual(await page.evaluate(() => window.fixtureActivity), {storage:0, provider:0});
+      } finally { hold.resolve(); }
+      await page.locator("html[data-local-pin-interface=guest] body:not([inert]) #pin-tab").waitFor();
+      // The Digital Network gradient tints the corner after CSS arrives.
+      const [r, g, b, alpha] = await pixel();
+      assert.ok(Math.max(r, g, b) < 80 && alpha === 255);
+    }
+  });
+
+  test("Pages static Edge recovers after the initial retry window without an online signal", {timeout:55000}, async t => {
+    const open = await offlineBrowser(t, (await get(true)).files);
+    const { browser } = await open();
+    const { page, context, state } = await sampleTab(browser, true);
+    t.after(() => context.close());
+    await page.goto(site);
+    await page.locator("html[data-local-pin-interface=guest] #pin-tab").waitFor();
+    await page.locator("#request-preservation").click();
+    await page.locator("#cid-input").fill(FOUNDING_PUBLICATION_SOURCE.checkpoint);
+    await page.locator("#cid-title").fill("Keep this draft");
+    state.outage = "busy";
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.locator("html[data-release-paused]").waitFor({state:"attached"});
+    await page.waitForTimeout(14000);
+    assert.equal(await page.locator("#cid-title").inputValue(), "Keep this draft");
+    state.outage = null;
+    await page.locator("html:not([data-release-paused]) #cid-title").waitFor({timeout:35000});
+    assert.equal(await page.locator("#cid-title").inputValue(), "Keep this draft");
+    assert.equal(await page.locator("#cid-input").inputValue(), FOUNDING_PUBLICATION_SOURCE.checkpoint);
+    assert.equal(await page.locator("body > [role=alert]").count(), 0);
+  });
 
   test("Pages static Edge pending status keeps all application code inert and rejects a late update", async t => {
     const open = await offlineBrowser(t, (await get(true)).files);
@@ -1480,14 +1635,16 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     try {
       await page.goto(site, { waitUntil: "domcontentloaded" });
       await requested;
-      assert.deepEqual(await page.evaluate(() => [getComputedStyle(document.body).backgroundColor,
-        document.body.innerText.trim()]), ["rgb(13, 16, 32)", ""]);
-      assert.equal(await page.locator("form,input,button").count(), 0);
+      assert.deepEqual(await page.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor,
+        getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).visibility]),
+        ["rgb(13, 16, 32)", "rgb(13, 16, 32)", "visible"]);
+      assert.equal(await page.locator("#cid-input").isVisible(), true);
+      assert.equal(await page.locator("#main-content[inert]").count(), 1);
       assert.deepEqual(await page.evaluate(() => window.fixtureActivity), { storage: 0, provider: 0 });
-      assert.ok(state.paths.every(p => !p.endsWith(".css") && !p.endsWith(".png")));
+      assert.ok(state.paths.some(p => p.endsWith("/style.css")));
       state.files = alternate.files;
     } finally { release(); }
-    await page.locator('body > p[role="alert"]').filter({ hasText: "could not confirm this version" }).waitFor();
+    await blockedShell(page);
     assert.deepEqual(await page.evaluate(() => window.fixtureActivity), { storage: 0, provider: 0 });
     assert.deepEqual(state.blocked, []);
   });
@@ -1518,7 +1675,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
         await page.goto(site + "/#storage/personal");
         const area = page.locator("#personal-access");
         if (connected) await message(page, "#personal-access [data-access-message]", "Sign a message");
-        else await area.getByRole("button", { name: "Connect Wallet" }).waitFor();
+        else await area.getByRole("button", { name: "Connect", exact: true }).waitFor();
         const checks = state.checks.size;
         // Change the release while the provider is reading eth_accounts.
         await page.exposeFunction("changeReview", () => { state.files = alternate.files; });
@@ -1530,7 +1687,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
           };
         });
         await area.locator("button").click();
-        await page.locator('body > p[role="alert"]').filter({ hasText: "could not confirm this version" }).waitFor();
+        await blockedShell(page);
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.ok(state.checks.size > checks);
         assert.deepEqual([fixture.connections ?? 0, fixture.proofs, fixture.attempts, fixture.unexpected], [0, 0, 0, 0]);
@@ -1550,11 +1707,9 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     fixture.address = null;
     await page.goto(site + "/#storage/personal");
     const area = page.locator("#personal-access");
-    await area.getByRole("button", { name: "Connect Wallet" }).click();
-    await message(page, "#personal-access [data-access-message]", "Sign a message");
-    assert.equal(fixture.connections, 1);
-    await area.locator("button").click();
+    await area.getByRole("button", { name: "Connect", exact: true }).click();
     await message(page, "#personal-access [data-access-message]", "MOOP Verified");
+    assert.equal(fixture.connections, 1);
     assert.equal(fixture.proofs, 1);
     await page.locator("#pin-tab").click();
     await page.locator("#request-preservation").click();
@@ -1563,7 +1718,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
     await page.locator("#prepare-pin-request-button").click();
     state.files = alternate.files;
     await page.locator("#sign-request-button").click();
-    await page.locator('body > p[role="alert"]').filter({ hasText: "could not confirm this version" }).waitFor();
+    await blockedShell(page);
     await page.evaluate(async () => {
       window.fixtureEvent("accountsChanged", []);
       window.dispatchEvent(new Event("focus"));
@@ -1571,7 +1726,7 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     assert.deepEqual(errors, []);
-    assert.equal(await page.locator("form,input,button").count(), 0);
+    assert.equal(await page.locator("#cid-title").inputValue(), "Offline guest fixture");
     assert.equal(fixture.attempts, 0);
     assert.equal(fixture.unexpected, 0);
     assert.deepEqual(state.blocked, []);

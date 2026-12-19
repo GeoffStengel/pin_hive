@@ -126,8 +126,12 @@ sealed class ReadAccess : IDisposable {
   }
   internal async Task<byte[]> Read(string name,string fingerprint,long stamp,ConnectedOwner held,
       System.Threading.CancellationToken cancel){
-    return await Exchange(Route(name),fingerprint,stamp,held,cancel,
-      name=="roots"||name=="direct"?262144:32768,null,null,false,null);
+    try{
+      return await Exchange(Route(name),fingerprint,stamp,held,cancel,
+        name=="roots"||name=="direct"?262144:32768,null,null,false,null);
+    }catch(InvalidDataException){throw new Unavailable("rpc-response");}
+    catch(IOException){cancel.ThrowIfCancellationRequested();throw new Unavailable("rpc-connect");}
+    catch(ObjectDisposedException){cancel.ThrowIfCancellationRequested();throw new Unavailable("timeout");}
   }
 #if WEBSITE_TRIAL
   internal Task<byte[]> Export(string root,bool local,int limit,string fingerprint,long stamp,ConnectedOwner held,
@@ -183,7 +187,7 @@ sealed class ReadAccess : IDisposable {
   async Task<byte[]> Exchange(string route,string fingerprint,long stamp,ConnectedOwner held,
       System.Threading.CancellationToken cancel,int limit,byte[] body,string boundary,bool car,Action guard){
     Require(fingerprint,stamp);
-    var prefix=Encoding.ASCII.GetBytes("POST /api/v0/"+route+" HTTP/1.1\r\nHost: 127.0.0.1:5001\r\n"+
+    var prefix=Encoding.ASCII.GetBytes("POST /api/v0/"+route+" HTTP/1.1\r\nHost: 127.0.0.1:"+held.RpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture)+"\r\n"+
       (car?"Accept: application/vnd.ipld.car, application/octet-stream\r\n":"Accept: application/json\r\n")+
       (body==null?"":"Content-Type: multipart/form-data; boundary="+boundary+"\r\n")+
       "Content-Length: "+(body==null?"0":body.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))+
@@ -193,7 +197,11 @@ sealed class ReadAccess : IDisposable {
     using(var tcp=new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetwork))
     using(deadline.Token.Register(tcp.Close)){
       deadline.CancelAfter(car?25000:body!=null?20000:2900);
-      await tcp.ConnectAsync(System.Net.IPAddress.Loopback,5001);
+      try{await tcp.ConnectAsync(System.Net.IPAddress.Loopback,held.RpcPort);}
+      catch(System.Net.Sockets.SocketException){
+        cancel.ThrowIfCancellationRequested();
+        throw new Unavailable(deadline.IsCancellationRequested?"timeout":"rpc-connect");
+      }
       var port=((System.Net.IPEndPoint)tcp.Client.LocalEndPoint).Port;
       var stream=tcp.GetStream();
       var pointer=Stock?IntPtr.Zero:Marshal.SecureStringToGlobalAllocUnicode(value);
@@ -310,7 +318,7 @@ public sealed partial class LocalWindow {
       return result;
     }catch(Unavailable error){
       if(ReferenceEquals(access,readAccess)&&(error.Message=="access"||error.Message=="key-expired"||error.Message=="changed"||
-        error.Message=="offline"||error.Message=="image"||error.Message=="mismatch"||
+        error.Message.StartsWith("rpc-",StringComparison.Ordinal)||error.Message=="offline"||error.Message=="image"||error.Message=="mismatch"||
         error.Message.StartsWith("version|",StringComparison.Ordinal))){
         ClearAccess();
         if(!closing&&error.Message=="access"&&check.OwnerStamp!=0)deniedOwner=check.OwnerStamp;

@@ -88,13 +88,13 @@ export function portablePanel(html,entry,pins){
   const header=match[0].split("</h3>")[0]+"</h3>";
   const wrap=s=>s.match(/.{8}/g).join("<wbr>");
   const panel=header+`
-        <p>Windows 11 x64 · Portable ZIP · ${version}${pins.archiveBytes?" · "+(pins.archiveBytes/1048576).toFixed(1)+" MiB":""}</p>
+        <p class="download-version">v${version}</p>
+        <p>Windows 11 · x64 · ZIP</p>
+        <a class="download-action" aria-label="Download PinHive Connect for Windows" id="download-connect" aria-describedby="connect-availability" aria-disabled="true" rel="noopener noreferrer" referrerpolicy="no-referrer"><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#download-arrow"/></svg>Download</a>
         <p id="connect-availability">PinHive authenticates this ZIP with Ed25519. The application has no Windows publisher signature.</p>
-        <a class="button button-outline" id="download-connect" aria-describedby="connect-availability" aria-disabled="true" rel="noopener noreferrer" referrerpolicy="no-referrer">Download for Windows</a>
-        <label>Verify the downloaded ZIP locally <input id="installer-file" disabled type="file" accept=".zip"></label>
-        <p role="status" id="installer-check">Checking release details…</p>
         <details class="help-topic">
-          <summary>Extract and connect</summary>
+          <summary>Verify ZIP and connect <span role="status" id="installer-check">Checking release details…</span></summary>
+          <label>Verify the downloaded ZIP locally${pins.archiveBytes?" ("+(pins.archiveBytes/1048576).toFixed(1)+" MiB)":""} <input id="installer-file" disabled type="file" accept=".zip"></label>
           <ol>
             <li>Check the ZIP above. Windows may show Unknown publisher. Stop on a mismatch, malware alert or security block. Keep protection enabled.</li>
             <li>Choose Extract All into a new folder. Open PinHiveConnect.exe there. Keep the runtime and all other files together.</li>

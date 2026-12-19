@@ -1,9 +1,9 @@
 {
-  "assembly": "0.9.41.57",
+  "assembly": "0.9.41.58",
   "entry": "connect/observer/windows-worker.mjs",
   "output": "operations.cjs",
   "production": false,
-  "assetDigest": "690e1d3828659f0c987ac304410769b60b5bd076a3f8cc3a9fa33f8a7e950039",
+  "assetDigest": "e73fe23b064a6ae46306d283426024bb46e3f350125a7c62208f5a0e010e33eb",
   "builtins": [
     "node:crypto",
     "node:events",
@@ -48,6 +48,6 @@
     "js/vendor/ethereum-and-cid.js",
     "js/wallet.js"
   ],
-  "sourceHash": "F9AD1A128B38EFA8759366ADFFB3669016EFD59483C7618C7A94A5FBE47A16E6",
+  "sourceHash": "A228F96D4F58EFD72261524014BD63D6F3A58C3B7D6444D476758E549427B35F",
   "providersQualified": true
 }

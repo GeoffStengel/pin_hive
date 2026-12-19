@@ -38,58 +38,45 @@
 - Treat localStorage as untrusted browser data.
 - Never automatically pin content without volunteer consent.
 
-## Git Workflow
-- Only the project owner manages Git commits, branches, pushes, and deployments.
-- Coding agents must never stage, commit, push, merge, or deploy changes.
-- Coding agents must never switch branches or modify Git configuration.
-- Read-only Git commands are permitted when necessary.
-- Leave all completed changes unstaged for owner review.
-- Report modified files, test results, and potential concerns.
-- Update CHANGELOG.md after significant changes.
-- Update DIRECTORY_TREE.md when the file structure changes.
-- Preserve README.md and ROADMAP.md without modification unless explicitly approved by the owner.
-- Keep unrelated files untouched..
+## Change review
 
-## Protected Project Documents
-README.md and ROADMAP.md are owner-controlled documents.
+Follow the repository agent instructions for scope, owner approvals and Git restrictions.
+Keep matching START and END comments, preserve meaningful comments, and explain complex
+or sensitive logic. Avoid file-size-only refactors. Cover bug fixes with regression tests.
+Keep dependency pins and lockfiles intact. Review security, maintenance, licensing,
+compatibility, performance and bundle size before proposing dependency changes.
 
-- Do not modify, rewrite, reformat, or automatically update
-  either document without explicit owner approval.
-- Preserve the original project vision and roadmap.
-- Record routine development progress in CHANGELOG.md.
-- Report suggested changes separately for owner review.
+For significant behavior changes, record the outcome in [the changelog](CHANGELOG.md).
+Update the [tree](DIRECTORY_TREE.md) when paths change. Keep implementation details in
+their subject guides. Use the [checkpoint](DEVELOPMENT_HANDOFF.md) only when its
+handoff criteria apply. Keep README.md and ROADMAP.md owner-controlled.
 
-## Agent Resource Conservation
+## Review an affected flow
 
-- Avoid unnecessary full repository inspections.
-- Inspect only files relevant to the current task.
-- Reserve comprehensive reviews for security audits,
-  major architectural changes, and significant releases.
+- For interface changes compare the same viewport, startup phase and access state.
+  Follow the [interface checklist](UI_UX_GUIDELINES.md#before-handoff).
+- For failed operations verify clean recovery and [diagnostic privacy](SECURITY.md#diagnostic-data).
+  Use deliberately fake values and check what is displayed and copied.
+- For network work verify [operation budgets](DESIGN_GUIDELINES.md#network-operation-budgets).
+  Local copying and navigation must remain usable.
+- For security-sensitive changes record the boundary tested and distinguish fixture
+  evidence from a real wallet, node, installation or hosted origin.
 
-  ## Code Comments and Section Organization
+## Section markers
 
-- Organize HTML, CSS, and JavaScript into clearly defined sections.
-- Use matching START and END comment markers for each major section.
-- Use descriptive section names rather than abbreviations.
-- Keep section names consistent between START and END markers.
-- Preserve existing comments when modifying code.
-- Explain complex logic and security-sensitive operations.
-- Avoid unnecessary comments that simply repeat what the code does.
+Use matching labels for major sections. Preserve the surrounding project's style.
 
-### HTML Example
-
+```html
 <!-- ==================== START: Navigation ==================== -->
-<!-- Navigation code -->
 <!-- ==================== END: Navigation ==================== -->
+```
 
-### CSS Example
-
+```css
 /* ==================== START: Navigation ==================== */
-/* Navigation styles */
 /* ==================== END: Navigation ==================== */
+```
 
-### JavaScript Example
-
+```js
 // ==================== START: Wallet Connection ====================
-// Wallet connection functionality
 // ==================== END: Wallet Connection ====================
+```

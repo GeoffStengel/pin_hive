@@ -121,7 +121,7 @@ async function companionCall(path, { data, snapshot, token, deadline = shortDead
   } catch {
     transportFailure();
     if (signal.aborted) throw new CompanionError(0, "The IPFS Desktop connection timed out. Try connecting again.");
-    throw new CompanionError(0, "PinHive could not reach its local connection service. Start it or check the site address in Connection help.");
+    throw new CompanionError(0, "PinHive could not reach its local connection service.\nStart it or check the site address in Connection help.");
   }
   try {
     if (response.ok && rawLimit && response.headers.get("content-type") !== "application/octet-stream") {
@@ -395,7 +395,7 @@ export function initializeLocalPinning({
   const kuboVersion = get("kubo-version-detail");
   const desktopActions = get("ipfs-desktop-actions");
   const advancedActions = get("ipfs-desktop-advanced-actions");
-  const startup = get("local-companion-startup");
+  const inlineHelp = get("inline-connection-help");
   const checkConnection = get("check-companion-connection");
   const pairingForm = get("local-companion-pair-form");
   const pairingPhrase = get("local-companion-phrase");
@@ -429,6 +429,10 @@ export function initializeLocalPinning({
   const supported = !statusOnly && location.protocol === "http:" && location.hostname === COMPANION_HOST && Boolean(location.port);
   document.documentElement.dataset.localPinInterface = supported ? "terminal" : statusOnly ? "native" : "guest";
   if (supported) {
+    // The local check is the primary action here. Keep the guide with the startup steps.
+    const troubleshooting = get("desktop-troubleshooting");
+    troubleshooting.className = "guide-link";
+    get("local-companion-startup").append(troubleshooting);
     // Keep the terminal header steady when a measurement wraps before
     // confirmation and becomes a shorter unknown-size result afterwards.
     const compact = matchMedia("(max-width: 375px)");
@@ -631,7 +635,7 @@ export function initializeLocalPinning({
         ["Local measurement", measured ? exactMeasurement(measured) : "Unavailable"]
       ]);
     }
-    startup.hidden = !startupNeeded;
+    inlineHelp.hidden = !startupNeeded;
     const primaryCheck = !nodeId && pairingForm.hidden;
     const checkActions = primaryCheck ? desktopActions : advancedActions;
     if (checkConnection.parentElement !== checkActions) checkActions.prepend(checkConnection);
@@ -711,6 +715,10 @@ export function initializeLocalPinning({
     connectionIndicator.dataset.connected = String(Boolean(nodeId));
     connectionIndicator.dataset.state = state;
     if (supported) {
+      const desktopState = get("desktop-state");
+      desktopState.dataset.state = state;
+      const statusText = state === "connecting" ? "Connecting…" : nodeId ? "Connected" : "Not connected";
+      if (desktopState.textContent !== statusText) desktopState.textContent = statusText;
       for (const [key, confirmed, label] of [
         ["drive", !!nodeId, "IPFS Desktop · " + (nodeId ? "Detected at last check" : "Not checked")],
         ["identity", !!nodeId, "Node identity · " + (nodeId ? "Verified at last check" : "Unverified")],
@@ -766,6 +774,8 @@ export function initializeLocalPinning({
     nodeId = nextNode;
     nodeRevision++;
     peerDisplay.textContent = nodeId ?? "Unavailable";
+    get("desktop-peer-id").textContent = nodeId ?? "";
+    get("desktop-peer").hidden = !nodeId;
     if (!nodeId) kuboVersion.textContent = "Unavailable";
     evidence.clear();
     inventoryEvidence.clear();

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { preparePagesReview } from "./pages-static.mjs";
+import { pendingWithoutDownload } from "./pages-static.mjs";
 import { productionHeaders, releaseMediaType } from "./release.mjs";
 
 /* START: Bind a local-only derivative of the reviewed public snapshot */
@@ -32,7 +32,7 @@ function replace(text, before, after, count = 1) {
 }
 
 async function snapshot() {
-  const original = await preparePagesReview("wallet-enabled");
+  const original = await pendingWithoutDownload();
   const record = JSON.parse(original.manifest);
   const parent=hash(original.manifest);
   check(original.sha256 === parent && original.files.size === 8 &&
@@ -45,7 +45,6 @@ async function snapshot() {
   // Only rewrite the bound root, display guidance, namespace and integrity
   // chain. Keep the exact signed-data, MOOP and provider logic.
   let app = replace(read("app.js").toString(), publishedOrigin + "/", rehearsalOrigin + "/");
-  app = replace(app, "reopen pinhive.xyz", "stop the local rehearsal");
   app = replace(app, original.revision, revision);
   app = replace(app, sri(original.files.get(marker)), sri(current));
   let start = replace(read("start.js").toString(), publishedOrigin, rehearsalOrigin, 2);
@@ -54,7 +53,6 @@ async function snapshot() {
   let html = replace(original.files.get("index.html").toString(), original.revision, revision, 5);
   html = replace(html, sri(read("start.js")), sri(start));
   html = replace(html, "<title>PinHive</title>", "<title>LOCAL TEST · PinHive</title>");
-  html = replace(html, "Open pinhive.xyz directly with JavaScript enabled.", "Stop the local rehearsal.");
   html = replace(html, 'class="brand-tagline">Explore &amp; preserve IPFS content', 'class="brand-tagline">LOCAL TEST · Ownership only');
   html = replace(html, productionHeaders["Content-Security-Policy"].split("; frame-ancestors")[0],
     policy.split("; frame-ancestors")[0]);

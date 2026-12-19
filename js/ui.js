@@ -42,7 +42,7 @@ function confirmCopy(button, attempt, label) {
   }
   if (!button?.isConnected) return;
   button.classList.add("clipboard-confirmed");
-  const original = button.querySelector("svg");
+  const original = button.hasAttribute("data-copy-corner") ? null : button.querySelector("svg");
   const check = original?.cloneNode(false);
   if (check) {
     check.setAttribute("viewBox", "0 0 24 24");

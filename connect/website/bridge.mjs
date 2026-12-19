@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, timingSafeEqual, verify } from "node:crypto";
 import { once } from "node:events";
 import { parseUniqueJson } from "../../js/json-input.js";
-import { cidIdentity } from "../../js/cid.js";
+import { cidIdentity, isKuboPeerId } from "../../js/cid.js";
 import { kuboCompatibility } from "../kubo-compatibility.mjs";
 import sessionPolicy from "./session-policy.json" with { type: "json" };
 
@@ -89,8 +89,13 @@ export const authenticatedBinding = value => bindings.has(value) && value.curren
 // Only the host supplies an operation capability. Never infer authority from
 // a launch fragment, browser flag, cookie, request field or environment.
 export async function openStatusBridge({ site = websiteOrigin, port = bridgePort, version, report, snapshot, requestReading,
-  nodeHash, operations, intercept, now = () => performance.now(), wall = Date.now }) {
+  nodeHash, peerId, buildVersion, operations, intercept, now = () => performance.now(), wall = Date.now }) {
   const verified = snapshot !== undefined;
+  if (peerId !== undefined || buildVersion !== undefined) {
+    if (!verified || !isKuboPeerId(peerId) || hash(peerId) !== nodeHash ||
+        typeof buildVersion !== "string" || !buildVersion.startsWith(version + ".") ||
+        !/^\d+\.\d+\.\d+\.\d{1,5}$/.test(buildVersion)) throw Error("Invalid node details");
+  }
   const mode = verified ? "verified-local" : "synthetic";
   if (site !== (verified ? integratedOrigin : websiteOrigin) || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
     throw Error("Unexpected trial configuration");
@@ -360,6 +365,7 @@ export async function openStatusBridge({ site = websiteOrigin, port = bridgePort
     const status = { state, version, observedAt };
     if (verified) {
       status.kuboVersion = snapshot.kuboVersion;
+      if (state === "ready" && peerId) Object.assign(status, { peerId, buildVersion });
       status.validForMs = state === "stale" ? 0 :
         Math.max(0, Math.floor(Math.min(monotonicWindow - (now() - observed), freshness - (wall() - observedAt))));
       if (state === "ready") status.readings = currentReadings(session.readings, wall(), now() - session.readingsAt);

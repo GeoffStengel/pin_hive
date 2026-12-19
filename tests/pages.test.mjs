@@ -380,8 +380,18 @@ if (process.env.PINHIVE_STATIC_REVIEW === "1") {
         const data = a.files.get(item.path);
         assert.equal(item.sha256, sha256(data));
         assert.equal(item.bytes, data.length);
-        if (!item.path.endsWith(".png")) assert.doesNotMatch(data.toString(),
-          /preview-palettes|data-palette=|preview-source|previewOpening|pinhive-connect:|127\.0\.0\.1:49|\.msix\b/i);
+        if (!item.path.endsWith(".png")) {
+          let source = data.toString();
+          // The shared verifier contains both filename suffixes. Only the
+          // portable branch can be selected by this generated startup entry.
+          if (item.path === a.revision + "/app.js" && a.files.get("index.html").includes('id="installer-file"')) {
+            assert.match(source, /format:"portable-zip-v1"/);
+            source = source.replace('?"-portable-win-x64.zip":"-win-x64.msix"', "");
+          }
+          assert.doesNotMatch(source,
+            /preview-palettes|data-palette=|preview-source|previewOpening|pinhive-connect:|127\.0\.0\.1:49|\.msix\b/i);
+          assert.doesNotMatch(source, /PinHive could not (?:reach the version check|confirm this version)|Open pinhive\.xyz directly with JavaScript enabled|<noscript>/i);
+        }
       }
       const app = a.files.get(a.revision + "/app.js").toString();
       assert.equal(app.includes("eth_signTypedData_v4"), profile === primary);

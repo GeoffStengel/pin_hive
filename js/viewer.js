@@ -111,19 +111,34 @@ function navButton(label, icon, handle) {
   return button;
 }
 
-function viewerGuide({ mount, disclosure, access, walletState, requestAccess, openConnection }) {
+function viewerGuide({ mount, disclosure, trigger, access, walletState, requestAccess, openConnection }) {
   const card = mount.querySelector(".preview-empty");
   const icon = card.querySelector(".preview-empty-icon");
+  const localPreview = document.documentElement.dataset.localPinInterface === "terminal" ? {
+    path: icon.querySelector("path").getAttribute("d"),
+    title: card.querySelector("strong").textContent,
+    note: card.querySelector(".muted-note").textContent
+  } : null;
   const heading = element("h3");
   heading.setAttribute("aria-live", "polite");
   const note = element("p", "", "muted-note");
-  const next = action("", event => {
+  note.id = "viewer-guide-note";
+  note.setAttribute("role", "status");
+  const next = action("", async event => {
     if (!event.isTrusted) return;
     if (card.dataset.step === "node") {
       if (access.current()) openConnection();
-    } else void requestAccess(event);
+    } else {
+      await requestAccess(event);
+      // The access button disappears on success. Move focus without starting an inspection.
+      if (access.current() && document.activeElement === document.body && disclosure.open) {
+        const target = retrieve && !slot.hidden && !retrieve.hidden && !retrieve.disabled ? retrieve : trigger;
+        target.focus({ preventScroll: true });
+      }
+    }
   });
   next.className = "button button-primary";
+  next.setAttribute("aria-describedby", note.id);
   const badge = element("span", "Content not retrieved", "viewer-progress");
   disclosure.querySelector("summary").append(badge);
   card.classList.add("viewer-guide");
@@ -148,17 +163,19 @@ function viewerGuide({ mount, disclosure, access, walletState, requestAccess, op
     note.textContent = text;
     next.hidden = !label;
     next.textContent = label || "";
-    slot.hidden = !!label;
+    slot.hidden = step !== "ready";
   }
-  let busy = false;
-  function refresh(verifying = busy) {
-    busy = verifying;
+  function refresh() {
     const verified = access.current();
-    const { status, connection, refreshing } = walletState();
-    next.disabled = busy || refreshing || connection === "connecting" || status === "checking";
+    // The paired text preview reports its own availability inside the viewer.
+    if (localPreview) badge.hidden = Boolean(verified);
+    const { status, connection, message, label, disabled } = walletState();
+    next.disabled = disabled;
     const wallet = "M20 8H5a2 2 0 0 1 0-4h12v4M3 6v12a2 2 0 0 0 2 2h15V8m0 4h-5v4h5";
     if (verified) {
-      if (retrieve && !retrieve.hidden && !retrieve.disabled) {
+      if (localPreview) {
+        show("node", localPreview.path, localPreview.title, localPreview.note);
+      } else if (retrieve && !retrieve.hidden && !retrieve.disabled) {
         show("ready", "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5", "Ready to explore",
           "Node connected. Approve retrieval in Connect to verify the content. Viewing does not pin it.");
       } else {
@@ -168,19 +185,14 @@ function viewerGuide({ mount, disclosure, access, walletState, requestAccess, op
           !retrieve ? "Choose a local archive or block below. This public page cannot retrieve content or verify a pin on your node." :
             linked ? "Node detected. This session does not currently offer network retrieval." :
             "Live retrieval needs an approved Connect session. You can inspect an offline archive here without a node.",
-          !retrieve || linked ? "Review Connection" : "Connect My Node");
+          retrieve && !linked ? "Connect My Node" : undefined);
       }
-    } else if (connection !== "connected") {
-      show("wallet", wallet, "Connect your wallet", "Check a CID for free. Viewing files requires MOOP Access.", "Connect Wallet");
-    } else if (["ineligible", "checkFailed", "wrongNetwork"].includes(status)) {
-      show("balance", wallet, "MOOP Access required", status === "wrongNetwork" ?
-        "Switch to Ethereum mainnet and check your balance again." : status === "checkFailed" ?
-        "Balance unavailable. Check your wallet and try again." : "Hold at least 1 MOOP on Ethereum mainnet to view content.", "Check MOOP Balance");
     } else {
-      show("verify", "M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6", "Verify your access",
-        status === "checking" ? "Checking your MOOP balance…" :
-          (status === "expired" ? "Verification expired. " : "") + "Sign a message for five minutes of access. No gas or node permission.",
-        busy ? "Verifying…" : "Verify Ownership");
+      const blocked = ["ineligible", "checkFailed", "wrongNetwork"].includes(status);
+      const connected = connection === "connected";
+      show(blocked ? "balance" : connected ? "verify" : "wallet", wallet,
+        blocked ? "MOOP Access required" : connected ? "Account detected" : "Connect wallet if needed",
+        message, label);
     }
   }
   refresh();
@@ -208,9 +220,10 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
       old.controller.abort();
       if (old.panel.contains(status)) mount.before(status);
       old.panel.remove();
+      guide.badge.hidden = false;
+      guide.refresh();
     }
     trigger.hidden = false;
-    if (guide) guide.badge.hidden = false;
     trigger.setAttribute("aria-expanded", "false");
     status.textContent = message;
     if (focus) trigger.focus();
@@ -231,7 +244,7 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     close();
     mount.dispatchEvent(new Event("pinhive:reset-preview", { bubbles: true }));
     trigger.hidden = true;
-    if (guide) guide.badge.hidden = true;
+    guide.badge.hidden = true;
     trigger.setAttribute("aria-expanded", "true");
     const panel = element("section", "", "content-viewer static-viewer");
     const heading = element("div", "", "preview-heading");
@@ -553,8 +566,7 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     });
   }
   native?.viewer(trigger, open, () => { if (session?.native) close("Connect access ended."); });
-  const guide = document.documentElement.dataset.localPinInterface === "terminal" ? null :
-    viewerGuide({ mount, disclosure, access, walletState, requestAccess, openConnection });
+  const guide = viewerGuide({ mount, disclosure, trigger, access, walletState, requestAccess, openConnection });
   input.addEventListener("input", () => close());
   legacy.addEventListener("click", () => close());
   window.addEventListener("pagehide", () => close());
@@ -574,7 +586,7 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     const cache = disclosure.querySelector('[data-connect-action="cache"]:enabled:not([hidden])');
     const retrieve = disclosure.querySelector('[data-connect-action="viewer"]:enabled:not([hidden])');
     if (!access.current()) {
-      (guide?.next ?? trigger).focus();
+      guide.next.focus();
       return "";
     }
     if (cache || retrieve) {
@@ -584,7 +596,7 @@ export function initializeViewer({ access, input, mount, disclosure, legacy, nat
     open();
     return "Choose a local archive or block below. For node access, use the tab approved in Connect. Live retrieval is unavailable here.";
   }
-  guideInspection.refresh = guide?.refresh;
+  guideInspection.refresh = guide.refresh;
   return guideInspection;
 }
 /* END: Verified static CID viewer */
